@@ -179,6 +179,7 @@ RegistryGlobalRemove(
 		outputList = outPtr->nextPtr;
 	    }
 	    FreeOutput(outPtr);
+	    TkWlOutputScaleChanged();
 	    return;
 	}
 	prevPtr = outPtr;
@@ -265,6 +266,7 @@ OutputScale(
 
     if (factor > 0 && factor != outPtr->scale) {
 	outPtr->scale = factor;
+	TkWlOutputScaleChanged();
     }
 }
 

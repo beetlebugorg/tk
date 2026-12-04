@@ -253,8 +253,6 @@ MODULE_SCOPE const TkWlCallbacks *TkWlGetWindowCallbacks(
 			    TkWlWindow *window);
 MODULE_SCOPE struct wl_surface *TkWlGetSurface(TkWlWindow *window);
 MODULE_SCOPE TkWlWindow *TkWlWindowFromSurface(struct wl_surface *surface);
-MODULE_SCOPE void	TkWlSurfaceEnterOutput(TkWlWindow *window,
-			    struct wl_output *output, int entered);
 MODULE_SCOPE void	TkWlOutputScaleChanged(void);
 
 /*
@@ -267,6 +265,8 @@ MODULE_SCOPE void	TkWlSwapBuffers(TkWlWindow *window);
 MODULE_SCOPE void	TkWlSwapInterval(int interval);
 MODULE_SCOPE EGLDisplay	TkWlGetEGLDisplay(void);
 MODULE_SCOPE EGLSurface	TkWlGetEGLSurface(TkWlWindow *window);
+MODULE_SCOPE void	TkWlNoteCommit(TkWlWindow *window);
+MODULE_SCOPE void	TkWlTerminateEGL(void);
 
 /*
  * Hooks into the keyboard code of Tk (tkWaylandKey.c).
