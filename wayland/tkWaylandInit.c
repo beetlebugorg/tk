@@ -897,10 +897,12 @@ TkWaylandInitialize(Tcl_Interp *interp)
 		return TCL_ERROR;
 	}
 	
+	TkWlTimeMark("display open");
 	if (!TkWaylandClipboardEarlyInit()) {
 		DEBUG_LOG("TkWaylandInitialize: clipboard early-init not ready");
 		/* non-fatal: lazy path retries on first clipboard op */
 	}
+	TkWlTimeMark("clipboard");
 
     /*
      * Create the bootstrap window invisible.  Showing it here (even
@@ -919,8 +921,10 @@ TkWaylandInitialize(Tcl_Interp *interp)
     /*
      *  Make context current BEFORE any GL/EGL assumptions.
      */
+    TkWlTimeMark("bootstrap window");
     TkWlMakeContextCurrent(mainWlWindow);
     TkWlPollEvents();
+    TkWlTimeMark("context");
 
     /*
      * Load fonts BEFORE bootstrap - createWlInfo dereferences sans_data
@@ -958,6 +962,7 @@ TkWaylandInitialize(Tcl_Interp *interp)
         }
         TkWlSetWindowUserPointer(mainWlWindow, bootstrapInfo);
     }
+    TkWlTimeMark("renderer and font files");
 
     /*
      * Popup system only needs:
@@ -1901,15 +1906,22 @@ TkWaylandRApplyGC(TkWlRenderer *r, GC gc)
 int
 TkpInit(Tcl_Interp *interp)
 {
+    TkWlTimeMark("TkpInit");
     if (TkWaylandInitialize(interp) != TCL_OK) return TCL_ERROR;
     Tk_WaylandSetupTkNotifier();
     Tktray_Init(interp);
     SysNotify_Init(interp);
+    TkWlTimeMark("tray and notifications");
     Cups_Init(interp);
+    TkWlTimeMark("cups");
     Icu_Init(interp);
+    TkWlTimeMark("icu");
     TkWaylandAccessibility_Init(interp);
+    TkWlTimeMark("accessibility");
     TkWaylandKeyInit();
+    TkWlTimeMark("keyboard and input method");
     TkWaylandMenuInit();
+    TkWlTimeMark("TkpInit done");
 
     return TCL_OK;
 }

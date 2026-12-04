@@ -4008,6 +4008,11 @@ InitFont(
 {
     TkFontAttributes *fa = &fontPtr->font.fa;
     TkFontMetrics *fm = &fontPtr->font.fm;
+    static int first = 1;
+
+    if (first) {
+	TkWlTimeMark("first font: start");
+    }
     *fa = *faPtr;
     /* Pixel size calculation with proper DPI handling. */
     double ptSize = faPtr->size;
@@ -4626,6 +4631,10 @@ InitFont(
     fontPtr->font.fid  = (Font)(uintptr_t)fontPtr;
 
     WaylandShaper_Init(&fontPtr->shaper);
+    if (first) {
+	first = 0;
+	TkWlTimeMark("first font: done");
+    }
 }
 
 /*

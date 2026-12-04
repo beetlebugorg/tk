@@ -535,10 +535,12 @@ TkWlInit(void)
 	return 1;
     }
     clock_gettime(CLOCK_MONOTONIC, &startTime);
+    TkWlTimeMark("connect");
     tkWl.display = wl_display_connect(NULL);
     if (tkWl.display == NULL) {
 	return 0;
     }
+    TkWlTimeMark("connected");
     tkWl.registry = wl_display_get_registry(tkWl.display);
     wl_registry_add_listener(tkWl.registry, &registryListener, NULL);
 
@@ -548,13 +550,17 @@ TkWlInit(void)
      */
 
     wl_display_roundtrip(tkWl.display);
+    TkWlTimeMark("roundtrip: globals");
     wl_display_roundtrip(tkWl.display);
+    TkWlTimeMark("roundtrip: first events");
+    TkWlDevicePrepare();
     if (tkWl.compositor == NULL || tkWl.wmBase == NULL) {
 	TkWlTerminate();
 	return 0;
     }
     tkWl.popupQueue = wl_display_create_queue(tkWl.display);
     TkWlDecorationsInit();
+    TkWlTimeMark("libdecor");
     return 1;
 }
 
@@ -650,6 +656,63 @@ struct wl_display *
 TkWlGetDisplay(void)
 {
     return tkWl.display;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlTimeMark --
+ *
+ *	With TK_WAYLAND_DEBUG_TIME in the environment, prints one line
+ *	"tkWaylandTime: T ms WHAT" to stderr.  T is the time from the
+ *	start of the process.  The start comes from /proc/self/stat, so it
+ *	is exact only to one clock tick (10 ms on most systems).  The
+ *	steps between two lines are exact.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlTimeMark(
+    const char *what)
+{
+    static int on = -1;
+    static double start;
+    struct timespec now;
+    double t;
+
+    if (on < 0) {
+	FILE *f;
+
+	on = getenv("TK_WAYLAND_DEBUG_TIME") != NULL;
+	start = 0.0;
+	f = on ? fopen("/proc/self/stat", "r") : NULL;
+	if (f) {
+	    char buf[1024];
+	    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+	    char *p;
+	    unsigned long long ticks;
+	    int field;
+
+	    buf[n] = '\0';
+	    p = strrchr(buf, ')');
+
+	    /* Field 22 is the start time; field 3 follows the ')'. */
+	    for (field = 2; p && field < 22; field++) {
+		p = strchr(p + 1, ' ');
+	    }
+	    if (p && sscanf(p + 1, "%llu", &ticks) == 1) {
+		start = (double) ticks / sysconf(_SC_CLK_TCK);
+	    }
+	    fclose(f);
+	}
+    }
+    if (!on) {
+	return;
+    }
+    clock_gettime(CLOCK_BOOTTIME, &now);
+    t = now.tv_sec + now.tv_nsec / 1e9 - start;
+    fprintf(stderr, "tkWaylandTime: %8.1f ms %s\n", t * 1000.0, what);
 }
 
 double
