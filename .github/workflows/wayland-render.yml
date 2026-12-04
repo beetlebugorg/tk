@@ -104,7 +104,7 @@ jobs:
             libharfbuzz-dev libspeechd-dev wl-clipboard libcups2-dev \
             libicu-dev xfonts-75dpi xfonts-100dpi xfonts-scalable libxfont2 unifont \
             dbus dbus-x11 mesa-utils \
-            gnome-shell gnome-shell-common \
+            gnome-shell gnome-shell-common weston \
             libglib2.0-bin dconf-gsettings-backend dconf-service \
             libatk1.0-dev libatk-bridge2.0-dev libglfw3 libglfw3-dev
           mkdir "$HOME/install dir"

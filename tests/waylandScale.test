@@ -1,0 +1,91 @@
+# This file is a Tcl script to test the Wayland port on an output whose
+# scale is not 1.  The target of a window then has more pixels than the
+# window has logical pixels.  The test starts its own headless weston with
+# the scale 2, and runs a child process in it on each device.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2; # needed in mode -singleproc 0
+source [file join [tcltest::configure -testdir] main.tcl]
+
+testConstraint weston [expr {[testConstraint wayland]
+	&& [auto_execok weston] ne "" && [info exists ::env(XDG_RUNTIME_DIR)]}]
+
+# The child draws a red square from 40 to 80 and a label of black text on
+# white.  It prints the color at the center of the square and next to it,
+# and the number of black pixels in the label.
+set scaleScript {
+    wm geometry . 300x200
+    canvas .c -width 120 -height 120 -background white \
+	    -highlightthickness 0
+    .c create rectangle 40 40 80 80 -fill red -outline red
+    label .l -text "Hello world" -foreground black -background white
+    pack .c .l -side left -anchor nw
+    update
+    after 300
+    update
+    set dark 0
+    for {set y 0} {$y < [winfo height .l]} {incr y} {
+	for {set x 0} {$x < [winfo width .l]} {incr x} {
+	    scan [testpixel .l $x $y] #%2x r
+	    if {$r < 200} {
+		incr dark
+	    }
+	}
+    }
+    puts "RESULT [testpixel .c 60 60] [testpixel .c 30 30] [expr {$dark > 10}]"
+    exit
+}
+
+# Runs the child on the device in a headless weston with the scale 2, and
+# returns the RESULT line of the child.
+proc scaleResult {renderer} {
+    set script [makeFile $::scaleScript scale.tcl]
+    set sock tk-scale-test-[pid]
+    set wpid [exec weston --backend=headless --renderer=pixman --scale=2 \
+	    --width=640 --height=400 --socket=$sock --idle-time=0 \
+	    --shell=kiosk >& /dev/null &]
+    set path [file join $::env(XDG_RUNTIME_DIR) $sock]
+    for {set i 0} {$i < 100 && ![file exists $path]} {incr i} {
+	after 50
+    }
+    set saved $::env(WAYLAND_DISPLAY)
+    set ::env(WAYLAND_DISPLAY) $sock
+    set ::env(TK_WAYLAND_RENDERER) $renderer
+    try {
+	set out [exec [interpreter] $script 2>@1]
+    } on error msg {
+	set out $msg
+    } finally {
+	set ::env(WAYLAND_DISPLAY) $saved
+	unset ::env(TK_WAYLAND_RENDERER)
+	exec kill $wpid
+	removeFile scale.tcl
+    }
+    if {[regexp {RESULT ([^\n]*)} $out -> res]} {
+	return $res
+    }
+    return "no result: $out"
+}
+
+test waylandScale-1.1 {a draw covers the same logical pixels at scale 2 (CPU)} -constraints {
+    weston
+} -body {
+    scaleResult cpu
+} -result {#ff0000 #ffffff 1}
+
+test waylandScale-1.2 {a draw covers the same logical pixels at scale 2 (GL)} -constraints {
+    weston
+} -body {
+    scaleResult gl
+} -result {#ff0000 #ffffff 1}
+
+cleanupTests
+return
+
+# Local Variables:
+# mode: tcl
+# End:
