@@ -715,6 +715,73 @@ TkWlTimeMark(
     fprintf(stderr, "tkWaylandTime: %8.1f ms %s\n", t * 1000.0, what);
 }
 
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlNoteInput, TkWlNoteInputCommit --
+ *
+ *	With TK_WAYLAND_DEBUG_LATENCY in the environment, the first commit
+ *	of a window after a key press or a button press prints one line:
+ *	the time from the event (the time of the compositor, in ms of
+ *	CLOCK_MONOTONIC) to its receipt and to the commit.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int latencyDebug = -1;
+static int latencyPending = 0;
+static uint32_t latencyTime;
+static double latencyReceived;
+static const char *latencyWhat;
+
+static double
+MonotonicMs(void)
+{
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return now.tv_sec * 1000.0 + now.tv_nsec / 1e6;
+}
+
+void
+TkWlNoteInput(
+    uint32_t time,
+    const char *what)
+{
+    if (latencyDebug < 0) {
+	latencyDebug = getenv("TK_WAYLAND_DEBUG_LATENCY") != NULL;
+    }
+    if (!latencyDebug) {
+	return;
+    }
+    latencyPending = 1;
+    latencyTime = time;
+    latencyWhat = what;
+    latencyReceived = MonotonicMs();
+}
+
+void
+TkWlNoteInputCommit(void)
+{
+    double now;
+
+    if (!latencyPending) {
+	return;
+    }
+    latencyPending = 0;
+    now = MonotonicMs();
+    if (latencyTime == 0) {
+	/* No time in the event (a virtual keyboard). */
+	fprintf(stderr, "tkWaylandLatency: %s: commit %.1f ms after receipt\n",
+		latencyWhat, now - latencyReceived);
+    } else {
+	fprintf(stderr, "tkWaylandLatency: %s: receipt %.1f ms after the "
+		"event, commit %.1f ms after receipt\n", latencyWhat,
+		(double) (uint32_t) ((uint32_t) latencyReceived - latencyTime),
+		now - latencyReceived);
+    }
+}
+
 double
 TkWlGetTime(void)
 {
@@ -1118,13 +1185,17 @@ KeyboardKey(
     TCL_UNUSED(void *),
     TCL_UNUSED(struct wl_keyboard *),
     uint32_t serial,
-    TCL_UNUSED(uint32_t),	/* time */
+    uint32_t time,
     uint32_t key,
     uint32_t state)
 {
     struct xkb_state *xkbState = TkWaylandKeyGetState();
     int action = (state == WL_KEYBOARD_KEY_STATE_PRESSED)
 	    ? TKWL_PRESS : TKWL_RELEASE;
+
+    if (action == TKWL_PRESS) {
+	TkWlNoteInput(time, "key");
+    }
 
     seat.lastSerial = serial;
     if (action == TKWL_PRESS) {
@@ -1307,11 +1378,15 @@ PointerButton(
     TCL_UNUSED(void *),
     TCL_UNUSED(struct wl_pointer *),
     uint32_t serial,
-    TCL_UNUSED(uint32_t),	/* time */
+    uint32_t time,
     uint32_t button,
     uint32_t state)
 {
     TkWlWindow *win = seat.pointerWin;
+
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+	TkWlNoteInput(time, "button");
+    }
 
     seat.lastSerial = serial;
     if (button >= TKWL_BTN_LEFT && button < TKWL_BTN_LEFT + 32) {
