@@ -30,6 +30,50 @@ typedef struct TkWlOutput TkWlOutput;
 typedef struct TkWlCursor TkWlCursor;
 
 /*
+ * A toplevel window.  Only the client (tkWaylandDisplay.c and
+ * tkWaylandSurface.c) uses the fields.
+ */
+
+#define TKWL_MAX_SURFACE_OUTPUTS 8
+
+struct TkWlWindow {
+    struct wl_surface *surface;
+    struct xdg_surface *xdgSurface;
+    struct xdg_toplevel *xdgToplevel;
+    struct xdg_activation_token_v1 *activationToken;
+    struct wl_egl_window *eglWindow;
+    EGLSurface eglSurface;
+    EGLContext eglContext;
+    int width, height;		/* Size in surface coordinates. */
+    int fbWidth, fbHeight;	/* Size of the framebuffer in pixels. */
+    int bufferScale;		/* Integer scale of the buffer. */
+    char *title;
+    char *appId;
+    int minWidth, minHeight;	/* Size limits, or TKWL_DONT_CARE. */
+    int maxWidth, maxHeight;
+    int aspectNumer, aspectDenom;
+    int visible;		/* Configured and not hidden. */
+    int maximized;
+    int fullscreen;
+    int resizable;
+    int decorated;
+    int floating;
+    int shouldClose;
+    int hasBuffer;		/* A buffer was committed while the
+				 * surface had no role. */
+    int pendingWidth, pendingHeight;
+    int pendingMaximized, pendingFullscreen;
+    TkWlOutput *monitor;	/* Output of the fullscreen state. */
+    struct wl_output *outputs[TKWL_MAX_SURFACE_OUTPUTS];
+    int numOutputs;		/* Outputs that the surface is on. */
+    double cursorX, cursorY;	/* Last pointer position on the window. */
+    TkWlCursor *cursor;		/* Cursor of the window, or NULL. */
+    void *userPointer;
+    const struct TkWlCallbacks *callbacks;
+    struct TkWlWindow *nextPtr;
+};
+
+/*
  * Actions of keys and buttons.
  */
 
@@ -196,6 +240,8 @@ MODULE_SCOPE TkWlCursor *TkWlCreateCursor(const TkWlImage *image,
 			    int xhot, int yhot);
 MODULE_SCOPE void	TkWlDestroyCursor(TkWlCursor *cursor);
 MODULE_SCOPE void	TkWlSetCursor(TkWlWindow *window, TkWlCursor *cursor);
+MODULE_SCOPE void	TkWlSeatInit(void);
+MODULE_SCOPE void	TkWlSeatTerminate(void);
 MODULE_SCOPE void	TkWlSeatForgetWindow(TkWlWindow *window);
 MODULE_SCOPE uint32_t	TkWlLastInputSerial(void);
 

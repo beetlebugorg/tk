@@ -27,6 +27,9 @@
 #include "cursor-shape-v1-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include <errno.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <xkbcommon/xkbcommon-compose.h>
 #include <poll.h>
 #include <string.h>
 #include <time.h>
@@ -121,6 +124,7 @@ RegistryGlobal(
 	    tkWl.seatVersion = MIN(version, 8);
 	    tkWl.seat = (struct wl_seat *) wl_registry_bind(registry, name,
 		    &wl_seat_interface, tkWl.seatVersion);
+	    TkWlSeatInit();
 	}
     } else if (strcmp(interface, wl_output_interface.name) == 0) {
 	AddOutput(name, version);
@@ -560,6 +564,7 @@ TkWlTerminate(void)
     if (tkWl.display == NULL) {
 	return;
     }
+    TkWlSeatTerminate();
     while (outputList) {
 	TkWlOutput *outPtr = outputList;
 
@@ -709,6 +714,685 @@ TkWlPollEvents(void)
     if (wl_display_get_error(display)) {
 	Tcl_Panic("lost the connection to the Wayland compositor: %s",
 		strerror(wl_display_get_error(display)));
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * The seat --
+ *
+ *	The keyboard and the pointer of the seat feed the callbacks of the
+ *	window that has their focus.  The keymap of the compositor goes to
+ *	the XKB state of Tk (tkWaylandKey.c), and the modifiers update that
+ *	state, so that the keysyms of Tk follow the layout and the
+ *	modifiers of the user.
+ *
+ *	The compositor sends no repeats of a held key.  A Tcl timer makes
+ *	them, with the rate and the delay of wl_keyboard.repeat_info.
+ *
+ *----------------------------------------------------------------------
+ */
+
+/*
+ * evdev codes of the pointer buttons (linux/input-event-codes.h).
+ */
+
+#define TKWL_BTN_LEFT 0x110
+
+static struct {
+    struct wl_keyboard *keyboard;
+    struct wl_pointer *pointer;
+    TkWlWindow *keyboardWin;	/* Window with the keyboard focus. */
+    TkWlWindow *pointerWin;	/* Window under the pointer. */
+    uint32_t lastSerial;	/* Serial of the last key or button. */
+    uint32_t enterSerial;	/* Serial of the last pointer enter. */
+    int32_t repeatRate;		/* Repeats per second, 0 for none. */
+    int32_t repeatDelay;	/* Milliseconds before the first repeat. */
+    uint32_t repeatKey;		/* evdev code of the repeating key. */
+    Tcl_TimerToken repeatTimer;
+    double axis[2];		/* Scroll of the current pointer frame,
+				 * from wl_pointer.axis. */
+    int32_t axis120[2];		/* The same from axis_value120. */
+    int hasAxis, hasAxis120;
+} seat;
+
+static void	StopRepeat(void);
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * CurrentMods --
+ *
+ *	The modifiers of the XKB state of Tk as TKWL_MOD_* bits.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+CurrentMods(void)
+{
+    struct xkb_state *state = TkWaylandKeyGetState();
+    int mods = 0;
+
+    if (state == NULL) {
+	return 0;
+    }
+    if (xkb_state_mod_name_is_active(state, XKB_MOD_NAME_SHIFT,
+	    XKB_STATE_MODS_EFFECTIVE) > 0) {
+	mods |= TKWL_MOD_SHIFT;
+    }
+    if (xkb_state_mod_name_is_active(state, XKB_MOD_NAME_CTRL,
+	    XKB_STATE_MODS_EFFECTIVE) > 0) {
+	mods |= TKWL_MOD_CONTROL;
+    }
+    if (xkb_state_mod_name_is_active(state, XKB_MOD_NAME_ALT,
+	    XKB_STATE_MODS_EFFECTIVE) > 0) {
+	mods |= TKWL_MOD_ALT;
+    }
+    if (xkb_state_mod_name_is_active(state, XKB_MOD_NAME_LOGO,
+	    XKB_STATE_MODS_EFFECTIVE) > 0) {
+	mods |= TKWL_MOD_SUPER;
+    }
+    if (xkb_state_mod_name_is_active(state, XKB_MOD_NAME_CAPS,
+	    XKB_STATE_MODS_EFFECTIVE) > 0) {
+	mods |= TKWL_MOD_CAPS_LOCK;
+    }
+    if (xkb_state_mod_name_is_active(state, XKB_MOD_NAME_NUM,
+	    XKB_STATE_MODS_EFFECTIVE) > 0) {
+	mods |= TKWL_MOD_NUM_LOCK;
+    }
+    return mods;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * KeyText --
+ *
+ *	The character that a press of a key gives, after the compose
+ *	sequences of the locale.  0 for none: a dead key, a key of a
+ *	compose sequence that is not complete, a control character, or a
+ *	key with Control or Alt.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static unsigned int
+KeyText(
+    uint32_t key,
+    int mods)
+{
+    struct xkb_state *state = TkWaylandKeyGetState();
+    struct xkb_compose_state *compose = TkWaylandKeyGetComposeState();
+    xkb_keysym_t sym;
+    uint32_t codepoint;
+
+    if (state == NULL) {
+	return 0;
+    }
+    sym = xkb_state_key_get_one_sym(state, key + 8);
+    if (compose && sym != XKB_KEY_NoSymbol
+	    && xkb_compose_state_feed(compose, sym) == XKB_COMPOSE_FEED_ACCEPTED) {
+	switch (xkb_compose_state_get_status(compose)) {
+	case XKB_COMPOSE_COMPOSING:
+	    return 0;
+	case XKB_COMPOSE_COMPOSED:
+	    sym = xkb_compose_state_get_one_sym(compose);
+	    xkb_compose_state_reset(compose);
+	    break;
+	case XKB_COMPOSE_CANCELLED:
+	    xkb_compose_state_reset(compose);
+	    return 0;
+	case XKB_COMPOSE_NOTHING:
+	    break;
+	}
+    }
+    if (mods & (TKWL_MOD_CONTROL | TKWL_MOD_ALT)) {
+	return 0;
+    }
+    codepoint = xkb_keysym_to_utf32(sym);
+    if (codepoint < 32 || (codepoint > 126 && codepoint < 160)) {
+	return 0;
+    }
+    return codepoint;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * DeliverKey --
+ *
+ *	Calls the key callback and, for a press or a repeat, the character
+ *	callback of the window with the keyboard focus.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+DeliverKey(
+    uint32_t key,
+    int action)
+{
+    TkWlWindow *win = seat.keyboardWin;
+    int mods = CurrentMods();
+
+    if (win == NULL) {
+	return;
+    }
+    if (win->callbacks && win->callbacks->key) {
+	win->callbacks->key(win, 0, (int) key, action, mods);
+    }
+    if (action != TKWL_RELEASE && seat.keyboardWin == win) {
+	unsigned int codepoint = KeyText(key, mods);
+
+	if (codepoint && win->callbacks && win->callbacks->character) {
+	    win->callbacks->character(win, codepoint);
+	}
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * RepeatProc, StopRepeat --
+ *
+ *	The timer of the key repeat.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+RepeatProc(
+    TCL_UNUSED(void *))
+{
+    seat.repeatTimer = NULL;
+    if (seat.keyboardWin == NULL || seat.repeatRate <= 0) {
+	return;
+    }
+    seat.repeatTimer = Tcl_CreateTimerHandler(
+	    1000 / seat.repeatRate > 0 ? 1000 / seat.repeatRate : 1,
+	    RepeatProc, NULL);
+    DeliverKey(seat.repeatKey, TKWL_REPEAT);
+}
+
+static void
+StopRepeat(void)
+{
+    if (seat.repeatTimer) {
+	Tcl_DeleteTimerHandler(seat.repeatTimer);
+	seat.repeatTimer = NULL;
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * Keyboard listener --
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+KeyboardKeymap(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_keyboard *),
+    uint32_t format,
+    int32_t fd,
+    uint32_t size)
+{
+    char *map;
+
+    if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
+	map = (char *) mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+	if (map != MAP_FAILED) {
+	    TkWaylandKeySetKeymap(map, size);
+	    munmap(map, size);
+	}
+    }
+    close(fd);
+}
+
+static void
+KeyboardEnter(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_keyboard *),
+    uint32_t serial,
+    struct wl_surface *surface,
+    TCL_UNUSED(struct wl_array *))
+{
+    TkWlWindow *win = TkWlWindowFromSurface(surface);
+
+    if (win == NULL) {
+	return;
+    }
+    seat.lastSerial = serial;
+    seat.keyboardWin = win;
+    if (win->callbacks && win->callbacks->focus) {
+	win->callbacks->focus(win, 1);
+    }
+}
+
+static void
+KeyboardLeave(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_keyboard *),
+    TCL_UNUSED(uint32_t),
+    TCL_UNUSED(struct wl_surface *))
+{
+    TkWlWindow *win = seat.keyboardWin;
+
+    StopRepeat();
+    seat.keyboardWin = NULL;
+    if (win && win->callbacks && win->callbacks->focus) {
+	win->callbacks->focus(win, 0);
+    }
+}
+
+static void
+KeyboardKey(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_keyboard *),
+    uint32_t serial,
+    TCL_UNUSED(uint32_t),	/* time */
+    uint32_t key,
+    uint32_t state)
+{
+    struct xkb_state *xkbState = TkWaylandKeyGetState();
+    int action = (state == WL_KEYBOARD_KEY_STATE_PRESSED)
+	    ? TKWL_PRESS : TKWL_RELEASE;
+
+    seat.lastSerial = serial;
+    if (action == TKWL_PRESS) {
+	StopRepeat();
+	if (seat.repeatRate > 0 && xkbState && xkb_keymap_key_repeats(
+		xkb_state_get_keymap(xkbState), key + 8)) {
+	    seat.repeatKey = key;
+	    seat.repeatTimer = Tcl_CreateTimerHandler(seat.repeatDelay,
+		    RepeatProc, NULL);
+	}
+    } else if (key == seat.repeatKey) {
+	StopRepeat();
+    }
+    DeliverKey(key, action);
+}
+
+static void
+KeyboardModifiers(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_keyboard *),
+    TCL_UNUSED(uint32_t),	/* serial */
+    uint32_t depressed,
+    uint32_t latched,
+    uint32_t locked,
+    uint32_t group)
+{
+    struct xkb_state *state = TkWaylandKeyGetState();
+
+    if (state) {
+	xkb_state_update_mask(state, depressed, latched, locked, 0, 0, group);
+    }
+}
+
+static void
+KeyboardRepeatInfo(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_keyboard *),
+    int32_t rate,
+    int32_t delay)
+{
+    seat.repeatRate = rate;
+    seat.repeatDelay = delay;
+}
+
+static const struct wl_keyboard_listener keyboardListener = {
+    KeyboardKeymap,
+    KeyboardEnter,
+    KeyboardLeave,
+    KeyboardKey,
+    KeyboardModifiers,
+    KeyboardRepeatInfo
+};
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * Pointer listener --
+ *
+ *	The scroll of one frame of the pointer is summed and delivered at
+ *	the frame event.  One step of a wheel is 1.0, from axis_value120
+ *	when the seat has it, else from 10 units of wl_pointer.axis.  The
+ *	signs are those of GLFW: positive is up and left.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+DeliverScroll(void)
+{
+    TkWlWindow *win = seat.pointerWin;
+    double dx, dy;
+
+    if (seat.hasAxis120) {
+	dx = -seat.axis120[1] / 120.0;
+	dy = -seat.axis120[0] / 120.0;
+    } else {
+	dx = -seat.axis[1] / 10.0;
+	dy = -seat.axis[0] / 10.0;
+    }
+    seat.axis[0] = seat.axis[1] = 0.0;
+    seat.axis120[0] = seat.axis120[1] = 0;
+    seat.hasAxis = seat.hasAxis120 = 0;
+    if (win && (dx != 0.0 || dy != 0.0) && win->callbacks
+	    && win->callbacks->scroll) {
+	win->callbacks->scroll(win, dx, dy);
+    }
+}
+
+static void
+PointerEnter(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_pointer *),
+    uint32_t serial,
+    struct wl_surface *surface,
+    wl_fixed_t sx,
+    wl_fixed_t sy)
+{
+    TkWlWindow *win = TkWlWindowFromSurface(surface);
+
+    seat.enterSerial = serial;
+    if (win == NULL) {
+	return;
+    }
+    seat.pointerWin = win;
+    win->cursorX = wl_fixed_to_double(sx);
+    win->cursorY = wl_fixed_to_double(sy);
+    if (win->callbacks && win->callbacks->cursorEnter) {
+	win->callbacks->cursorEnter(win, 1);
+    }
+}
+
+static void
+PointerLeave(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_pointer *),
+    TCL_UNUSED(uint32_t),
+    struct wl_surface *surface)
+{
+    TkWlWindow *win = seat.pointerWin;
+
+    if (win == NULL || win != TkWlWindowFromSurface(surface)) {
+	return;
+    }
+    seat.pointerWin = NULL;
+    if (win->callbacks && win->callbacks->cursorEnter) {
+	win->callbacks->cursorEnter(win, 0);
+    }
+}
+
+static void
+PointerMotion(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_pointer *),
+    TCL_UNUSED(uint32_t),	/* time */
+    wl_fixed_t sx,
+    wl_fixed_t sy)
+{
+    TkWlWindow *win = seat.pointerWin;
+
+    if (win == NULL) {
+	return;
+    }
+    win->cursorX = wl_fixed_to_double(sx);
+    win->cursorY = wl_fixed_to_double(sy);
+    if (win->callbacks && win->callbacks->cursorPos) {
+	win->callbacks->cursorPos(win, win->cursorX, win->cursorY);
+    }
+}
+
+static void
+PointerButton(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_pointer *),
+    uint32_t serial,
+    TCL_UNUSED(uint32_t),	/* time */
+    uint32_t button,
+    uint32_t state)
+{
+    TkWlWindow *win = seat.pointerWin;
+
+    seat.lastSerial = serial;
+    if (win == NULL || button < TKWL_BTN_LEFT
+	    || button > TKWL_BTN_LEFT + TKWL_BUTTON_5) {
+	return;
+    }
+    if (win->callbacks && win->callbacks->mouseButton) {
+	win->callbacks->mouseButton(win, (int) (button - TKWL_BTN_LEFT),
+		state == WL_POINTER_BUTTON_STATE_PRESSED
+		? TKWL_PRESS : TKWL_RELEASE, CurrentMods());
+    }
+}
+
+static void
+PointerAxis(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_pointer *),
+    TCL_UNUSED(uint32_t),	/* time */
+    uint32_t axis,
+    wl_fixed_t value)
+{
+    if (axis > WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
+	return;
+    }
+    seat.axis[axis] += wl_fixed_to_double(value);
+    seat.hasAxis = 1;
+    if (tkWl.seatVersion < WL_POINTER_FRAME_SINCE_VERSION) {
+	DeliverScroll();
+    }
+}
+
+static void
+PointerFrame(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_pointer *))
+{
+    if (seat.hasAxis || seat.hasAxis120) {
+	DeliverScroll();
+    }
+}
+
+static void
+PointerAxisSource(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_pointer *),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+static void
+PointerAxisStop(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_pointer *),
+    TCL_UNUSED(uint32_t),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+static void
+PointerAxisDiscrete(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_pointer *),
+    TCL_UNUSED(uint32_t),
+    TCL_UNUSED(int32_t))
+{
+}
+
+static void
+PointerAxisValue120(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_pointer *),
+    uint32_t axis,
+    int32_t value120)
+{
+    if (axis > WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
+	return;
+    }
+    seat.axis120[axis] += value120;
+    seat.hasAxis120 = 1;
+}
+
+static const struct wl_pointer_listener pointerListener = {
+    PointerEnter,
+    PointerLeave,
+    PointerMotion,
+    PointerButton,
+    PointerAxis,
+    PointerFrame,
+    PointerAxisSource,
+    PointerAxisStop,
+    PointerAxisDiscrete,
+    PointerAxisValue120,
+    NULL			/* axis_relative_direction: version 9. */
+};
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * Seat listener --
+ *
+ *	Creates and releases the keyboard and the pointer when the
+ *	capabilities of the seat change.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+ReleaseKeyboard(void)
+{
+    StopRepeat();
+    seat.keyboardWin = NULL;
+    if (tkWl.seatVersion >= WL_KEYBOARD_RELEASE_SINCE_VERSION) {
+	wl_keyboard_release(seat.keyboard);
+    } else {
+	wl_keyboard_destroy(seat.keyboard);
+    }
+    seat.keyboard = NULL;
+}
+
+static void
+ReleasePointer(void)
+{
+    seat.pointerWin = NULL;
+    if (tkWl.seatVersion >= WL_POINTER_RELEASE_SINCE_VERSION) {
+	wl_pointer_release(seat.pointer);
+    } else {
+	wl_pointer_destroy(seat.pointer);
+    }
+    seat.pointer = NULL;
+}
+
+static void
+SeatCapabilities(
+    TCL_UNUSED(void *),
+    struct wl_seat *wlSeat,
+    uint32_t caps)
+{
+    if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && seat.keyboard == NULL) {
+	seat.keyboard = wl_seat_get_keyboard(wlSeat);
+	wl_keyboard_add_listener(seat.keyboard, &keyboardListener, NULL);
+    } else if (!(caps & WL_SEAT_CAPABILITY_KEYBOARD) && seat.keyboard) {
+	ReleaseKeyboard();
+    }
+    if ((caps & WL_SEAT_CAPABILITY_POINTER) && seat.pointer == NULL) {
+	seat.pointer = wl_seat_get_pointer(wlSeat);
+	wl_pointer_add_listener(seat.pointer, &pointerListener, NULL);
+    } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && seat.pointer) {
+	ReleasePointer();
+    }
+}
+
+static void
+SeatName(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_seat *),
+    TCL_UNUSED(const char *))
+{
+}
+
+static const struct wl_seat_listener seatListener = {
+    SeatCapabilities,
+    SeatName
+};
+
+void
+TkWlSeatInit(void)
+{
+    wl_seat_add_listener(tkWl.seat, &seatListener, NULL);
+}
+
+void
+TkWlSeatTerminate(void)
+{
+    if (seat.keyboard) {
+	ReleaseKeyboard();
+    }
+    if (seat.pointer) {
+	ReleasePointer();
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlSeatForgetWindow --
+ *
+ *	Called when a window is destroyed: the seat no longer sends events
+ *	to it.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlSeatForgetWindow(
+    TkWlWindow *win)
+{
+    if (seat.keyboardWin == win) {
+	StopRepeat();
+	seat.keyboardWin = NULL;
+    }
+    if (seat.pointerWin == win) {
+	seat.pointerWin = NULL;
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlLastInputSerial, TkWlGetCursorPos --
+ *
+ *	The serial of the last key or button event, for requests that need
+ *	one.  The last position of the pointer on a window.
+ *
+ *----------------------------------------------------------------------
+ */
+
+uint32_t
+TkWlLastInputSerial(void)
+{
+    return seat.lastSerial;
+}
+
+void
+TkWlGetCursorPos(
+    TkWlWindow *win,
+    double *xPtr,
+    double *yPtr)
+{
+    if (xPtr) {
+	*xPtr = win ? win->cursorX : 0.0;
+    }
+    if (yPtr) {
+	*yPtr = win ? win->cursorY : 0.0;
     }
 }
 

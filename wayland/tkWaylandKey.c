@@ -15,6 +15,7 @@
 #include "tkInt.h"
 #include "tkUnixInt.h"
 #include "tkWaylandInt.h"
+#include "tkWaylandDisplay.h"
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
 #include <string.h>
@@ -650,8 +651,13 @@ InitializeXKB(void)
 {
     const char *locale;
 
-    /* Create an XKB context. */
-    xkbState.context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    /*
+     * Create an XKB context, unless the keymap of the compositor arrived
+     * first and created it (TkWaylandKeySetKeymap).
+     */
+    if (!xkbState.context) {
+        xkbState.context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    }
     if (!xkbState.context) {
         return false;
     }
@@ -669,6 +675,11 @@ InitializeXKB(void)
     if (xkbState.compose_table) {
         xkbState.compose_state = xkb_compose_state_new(
                 xkbState.compose_table, XKB_COMPOSE_STATE_NO_FLAGS);
+    }
+
+    /* The keymap of the compositor, if it arrived, wins. */
+    if (xkbState.keymap && xkbState.state) {
+        return true;
     }
 
     /* Compile a keymap. */
@@ -694,6 +705,79 @@ InitializeXKB(void)
     }
 
     return true;
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TkWaylandKeySetKeymap --
+ *
+ *         Replace the keymap and the state with the keymap that the
+ *         compositor sent with wl_keyboard.keymap.  The modifiers of
+ *         wl_keyboard.modifiers then update the state.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         Creates the XKB context if there is none yet.  The old keymap and
+ *         state are freed.  On a keymap that does not compile, nothing
+ *         changes.
+ * ----------------------------------------------------------------------------
+ */
+
+void
+TkWaylandKeySetKeymap(
+    const char *map,
+    size_t size)
+{
+    struct xkb_keymap *keymap;
+    struct xkb_state *state;
+
+    if (!xkbState.context) {
+        xkbState.context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+        if (!xkbState.context) {
+            return;
+        }
+    }
+    keymap = xkb_keymap_new_from_buffer(xkbState.context, map,
+            strnlen(map, size), XKB_KEYMAP_FORMAT_TEXT_V1,
+            XKB_KEYMAP_COMPILE_NO_FLAGS);
+    if (!keymap) {
+        return;
+    }
+    state = xkb_state_new(keymap);
+    if (!state) {
+        xkb_keymap_unref(keymap);
+        return;
+    }
+    if (xkbState.state) {
+        xkb_state_unref(xkbState.state);
+    }
+    if (xkbState.keymap) {
+        xkb_keymap_unref(xkbState.keymap);
+    }
+    xkbState.keymap = keymap;
+    xkbState.state = state;
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TkWaylandKeyGetState, TkWaylandKeyGetComposeState --
+ *
+ *         The XKB state and the compose state of Tk, or NULL.
+ * ----------------------------------------------------------------------------
+ */
+
+struct xkb_state *
+TkWaylandKeyGetState(void)
+{
+    return xkbState.state;
+}
+
+struct xkb_compose_state *
+TkWaylandKeyGetComposeState(void)
+{
+    return xkbState.compose_state;
 }
 
 /*
