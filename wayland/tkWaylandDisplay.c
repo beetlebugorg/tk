@@ -551,6 +551,7 @@ TkWlInit(void)
 	TkWlTerminate();
 	return 0;
     }
+    TkWlDecorationsInit();
     return 1;
 }
 
@@ -571,6 +572,7 @@ TkWlTerminate(void)
     if (tkWl.display == NULL) {
 	return;
     }
+    TkWlDecorationsTerminate();
     TkWlSeatTerminate();
     while (outputList) {
 	TkWlOutput *outPtr = outputList;
@@ -718,6 +720,7 @@ TkWlPollEvents(void)
 	wl_display_cancel_read(display);
     }
     wl_display_dispatch_pending(display);
+    TkWlDecorationsDispatch();
     if (wl_display_get_error(display)) {
 	Tcl_Panic("lost the connection to the Wayland compositor: %s",
 		strerror(wl_display_get_error(display)));

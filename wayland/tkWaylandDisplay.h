@@ -40,6 +40,9 @@ struct TkWlWindow {
     struct wl_surface *surface;
     struct xdg_surface *xdgSurface;
     struct xdg_toplevel *xdgToplevel;
+    struct zxdg_toplevel_decoration_v1 *decoration;
+    struct libdecor_frame *frame;	/* Used in place of the xdg objects
+				 * when libdecor decorates the window. */
     struct xdg_activation_token_v1 *activationToken;
     struct wl_egl_window *eglWindow;
     EGLSurface eglSurface;
@@ -187,6 +190,9 @@ MODULE_SCOPE double	TkWlGetTime(void);
 MODULE_SCOPE void	TkWlPollEvents(void);
 MODULE_SCOPE int	TkWlFlush(void);
 MODULE_SCOPE int	TkWlHasServerDecorations(void);
+MODULE_SCOPE void	TkWlDecorationsInit(void);
+MODULE_SCOPE void	TkWlDecorationsTerminate(void);
+MODULE_SCOPE void	TkWlDecorationsDispatch(void);
 
 /*
  * The globals that the compositor offers.  NULL if it does not offer one.
