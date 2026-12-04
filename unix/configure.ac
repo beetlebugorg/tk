@@ -92,7 +92,7 @@ AC_PROG_CPP
 AC_C_INLINE
 
 #------------------------------------------------------------------------
-# pkg-config is used to find HarfBuzz, Xft, Xrender, ATK and libspeechd.
+# pkg-config is used to find HarfBuzz, Xft, Xrender, and ATK.
 # When cross-compiling, PKG_PROG_PKG_CONFIG looks for the pkg-config of the
 # host first (e.g. aarch64-linux-gnu-pkg-config). The macros come from
 # pkg.m4, included by aclocal.m4.
@@ -590,8 +590,7 @@ Please install the ATK and at-spi2-atk development packages:
 
             WAYLAND_CFLAGS="$WAYLAND_CLIENT_CFLAGS $WAYLAND_EGL_CFLAGS $XKBCOMMON_CFLAGS $EGL_CFLAGS $LIBDECOR_CFLAGS $GLES_CFLAGS $FONTCONFIG_CFLAGS $SDBUSD_CFLAGS $HB_CFLAGS $ATK_CFLAGS"
             WAYLAND_LIBS="$WAYLAND_CLIENT_LIBS $WAYLAND_EGL_LIBS $EGL_LIBS $LIBDECOR_LIBS $HB_LIBS $ATK_LIBS"
-            # NOTE: libspeechd is NOT added here.  It is added to LIBS
-            # after the accessibility check below, only if enabled.
+            # Tk loads libspeechd at run time (tkUnixSpeechd.c).
             AC_DEFINE([TK_USE_WAYLAND], [1], [Define if building with Wayland backend])
             TK_WINDOWINGSYSTEM=WAYLAND
 
@@ -1186,11 +1185,12 @@ AS_IF([test $tk_aqua = no], [
 ])
 
 #--------------------------------------------------------------------
-#	Check for accessibility support (ATK + Atk-bridge AND libspeechd)
+#	Check for accessibility support (ATK + Atk-bridge)
 #
 #	On X11, accessibility support is enabled by default.  When enabled,
-#	BOTH ATK/Atk-bridge AND libspeechd are required.  If either of
-#	them is missing, configure emits a warning, sets
+#	ATK/Atk-bridge is required.  Tk loads libspeechd at run time and
+#	needs nothing of it at build time.  If ATK is missing, configure
+#	emits a warning, sets
 #	enable_accessibility=no (equivalent to --disable-accessibility),
 #	and the build continues without accessibility support.
 #
@@ -1199,14 +1199,12 @@ AS_IF([test $tk_aqua = no], [
 
 ATK_CFLAGS=""
 ATK_LIBS=""
-SPEECHD_CFLAGS=""
-SPEECHD_LIBS=""
 
 AS_IF([test "$tk_aqua" = no], [
   AC_MSG_CHECKING([whether to enable accessibility support])
   AC_ARG_ENABLE(accessibility,
       AS_HELP_STRING([--enable-accessibility],
-	  [enable accessibility support using ATK/Atk-bridge and libspeechd (default: yes)]),
+	  [enable accessibility support using ATK/Atk-bridge (default: yes)]),
       [enable_accessibility=$enableval], [enable_accessibility="yes"])
   AC_MSG_RESULT([$enable_accessibility])
 
@@ -1228,30 +1226,9 @@ AS_IF([test "$tk_aqua" = no], [
     ])
   ])
 
-  #------------------------------------------------------------------
-  # libspeechd (Speech Dispatcher) — required for accessibility
-  #------------------------------------------------------------------
-  AS_IF([test "$enable_accessibility" = "yes"], [
-    PKG_CHECK_MODULES([SPEECHD], [speech-dispatcher], [], [
-      AC_MSG_WARN([libspeechd (Speech Dispatcher) was not found.])
-      AC_MSG_WARN([Disabling accessibility support (--disable-accessibility).])
-      AC_MSG_WARN([To enable accessibility, install the Speech Dispatcher development package:])
-      AC_MSG_WARN([  - Debian/Ubuntu:    sudo apt install libspeechd-dev])
-      AC_MSG_WARN([  - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel])
-      AC_MSG_WARN([  - Arch:             sudo pacman -S speech-dispatcher])
-      AC_MSG_WARN([  - macOS (Homebrew): brew install speech-dispatcher])
-      enable_accessibility=no
-      ATK_CFLAGS=""
-      ATK_LIBS=""
-      SPEECHD_CFLAGS=""
-      SPEECHD_LIBS=""
-    ])
-  ])
-
-  # Now that both checks have passed (or not), define the feature macros.
+  # Now that the check has passed (or not), define the feature macro.
   AS_IF([test "$enable_accessibility" = "yes"], [
     AC_DEFINE([HAVE_ATK], [1], [Define if ATK and Atk-bridge are available])
-    AC_DEFINE([HAVE_SPEECHD], [1], [Define if libspeechd is available])
   ])
 ], [
   enable_accessibility=no
@@ -1260,19 +1237,10 @@ AS_IF([test "$tk_aqua" = no], [
 AC_SUBST([enable_accessibility])
 AC_SUBST([ATK_CFLAGS])
 AC_SUBST([ATK_LIBS])
-AC_SUBST([SPEECHD_CFLAGS])
-AC_SUBST([SPEECHD_LIBS])
 
-# Add libspeechd to the link line for X11 and Wayland builds, but only
-# when accessibility is enabled (SPEECHD_LIBS is empty otherwise, and
-# this block is skipped entirely for Aqua, where enable_accessibility=no).
-# LIBS is used by both backends via @LIBS@ in Makefile.in, so a single
-# append here covers X11 and Wayland with no hard-coded "-lspeechd".
-AS_IF([test "$enable_accessibility" = "yes"], [
-  AS_IF([test "$TK_WINDOWINGSYSTEM" = "X11" -o "$TK_WINDOWINGSYSTEM" = "WAYLAND"], [
-    LIBS="$LIBS $SPEECHD_LIBS"
-  ])
-])
+# Tk neither needs the header of libspeechd nor links it.
+# tkUnixSpeechd.c loads it at run time, so Tk builds and starts on a
+# system with no Speech Dispatcher.
 
 #--------------------------------------------------------------------
 # XXX Do this last.
@@ -1606,8 +1574,6 @@ AC_SUBST(FONTSYSTEM)
 
 AC_SUBST(ATK_CFLAGS)
 AC_SUBST(ATK_LIBS)
-AC_SUBST(SPEECHD_CFLAGS)
-AC_SUBST(SPEECHD_LIBS)
 
 AC_CONFIG_FILES([
     Makefile:../unix/Makefile.in
