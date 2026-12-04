@@ -274,6 +274,8 @@ GLFW_CFLAGS=""
 GLFW_LIBS=""
 LIBDECOR_CFLAGS=""
 LIBDECOR_LIBS=""
+WAYLAND_SCANNER=""
+WAYLAND_PROTOCOLS_DIR=""
 GLES_CFLAGS=""
 GLES_LIBS=""
 SDBUSD_CFLAGS=""
@@ -377,6 +379,39 @@ Please install libxkbcommon development package:
   - Debian/Ubuntu:   sudo apt install libxkbcommon-dev
   - Fedora/RHEL:     sudo dnf install libxkbcommon-devel
   - Arch:            sudo pacman -S libxkbcommon])
+        fi
+
+        #--------------------------------------------------------------------
+        # wayland-scanner and wayland-protocols: the Makefile generates the
+        # code of the protocols that Tk uses from their XML files.
+        #--------------------------------------------------------------------
+        AC_MSG_CHECKING([for wayland-scanner])
+        WAYLAND_SCANNER="`pkg-config --variable=wayland_scanner wayland-scanner 2>/dev/null`"
+        if test -z "$WAYLAND_SCANNER"; then
+            WAYLAND_SCANNER="`command -v wayland-scanner 2>/dev/null`"
+        fi
+        if test -n "$WAYLAND_SCANNER"; then
+            AC_MSG_RESULT([$WAYLAND_SCANNER])
+        else
+            AC_MSG_RESULT([no])
+            AC_MSG_ERROR([wayland-scanner is required when building the Wayland backend.
+Please install the Wayland development tools:
+  - Debian/Ubuntu:   sudo apt install libwayland-bin
+  - Fedora/RHEL:     sudo dnf install wayland-devel
+  - Arch:            sudo pacman -S wayland])
+        fi
+
+        AC_MSG_CHECKING([for wayland-protocols >= 1.32])
+        if pkg-config --exists "wayland-protocols >= 1.32"; then
+            WAYLAND_PROTOCOLS_DIR="`pkg-config --variable=pkgdatadir wayland-protocols`"
+            AC_MSG_RESULT([$WAYLAND_PROTOCOLS_DIR])
+        else
+            AC_MSG_RESULT([no])
+            AC_MSG_ERROR([wayland-protocols >= 1.32 is required when building the Wayland backend.
+Please install the wayland-protocols package:
+  - Debian/Ubuntu:   sudo apt install wayland-protocols
+  - Fedora/RHEL:     sudo dnf install wayland-protocols-devel
+  - Arch:            sudo pacman -S wayland-protocols])
         fi
 
         AC_MSG_CHECKING([for glfw3 >= 3.4 with Wayland support])
@@ -624,6 +659,8 @@ AC_SUBST([GLFW_CFLAGS])
 AC_SUBST([GLFW_LIBS])
 AC_SUBST([LIBDECOR_CFLAGS])
 AC_SUBST([LIBDECOR_LIBS])
+AC_SUBST([WAYLAND_SCANNER])
+AC_SUBST([WAYLAND_PROTOCOLS_DIR])
 AC_SUBST([GLES_CFLAGS])
 AC_SUBST([GLES_LIBS])
 AC_SUBST([SDBUSD_CFLAGS])
