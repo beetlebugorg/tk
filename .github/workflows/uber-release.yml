@@ -150,13 +150,14 @@ jobs:
       - name: Build Tcl
         working-directory: tcl/unix
         run: |
-          ./configure "--prefix=$P" || { cat config.log; exit 1; }
+          # No zipfs: install_name_tool cannot change a dylib with a zip at its end.
+          ./configure --disable-zipfs "--prefix=$P" || { cat config.log; exit 1; }
           make -j4 all
           make install
       - name: Build Tk (Aqua)
         working-directory: tk/unix
         run: |
-          ./configure --enable-aqua --with-tcl="$GITHUB_WORKSPACE/tcl/unix" "--prefix=$P" || { cat config.log; exit 1; }
+          ./configure --enable-aqua --disable-zipfs --with-tcl="$GITHUB_WORKSPACE/tcl/unix" "--prefix=$P" || { cat config.log; exit 1; }
           make -j4 binaries libraries
           make install
       - name: Make library paths relative
