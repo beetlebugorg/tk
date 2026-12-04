@@ -301,8 +301,7 @@ jobs:
             while IFS="$(printf '\t')" read -r n oid title; do
               git -C "$2" merge-base --is-ancestor "$oid" HEAD 2>/dev/null &&
                 echo "- $1#$n $title"
-            done
-            true
+            done || true
           }
           tclsha=$(cat tk/uber/tcl.sha)
           {
