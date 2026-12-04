@@ -18,8 +18,10 @@
  *	pixmap, or the buffer of a popup.  A device (TkWlDevice) makes the
  *	targets and the renderers, and puts a target on the screen.  The
  *	GL device (tkWaylandRenderGL.c) has framebuffer objects and EGL
- *	surfaces.  Only the renderer files call NanoVG, OpenGL, or EGL: the
- *	test waylandRenderer.test checks this.
+ *	surfaces.  The CPU device (tkWaylandRenderCPU.c) draws into memory
+ *	and puts the pixels on the screen with wl_shm buffers.  Only the
+ *	renderer files call NanoVG, OpenGL, or EGL: the test
+ *	waylandRenderer.test checks this.
  *
  * Copyright © 2026 Jeremy Collins
  *
@@ -281,6 +283,7 @@ struct TkWlRenderer {
 
 MODULE_SCOPE const TkWlDevice *tkWlDevice;
 MODULE_SCOPE const TkWlDevice tkWlGLDevice;
+MODULE_SCOPE const TkWlDevice tkWlCPUDevice;
 MODULE_SCOPE int	TkWlDeviceInit(void);
 MODULE_SCOPE void	TkWlDeviceTerminate(void);
 MODULE_SCOPE TkWlRenderer *TkWlCreateRenderer(TkWlWindow *owner, int flags);
