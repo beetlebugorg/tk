@@ -24,6 +24,9 @@
  *	scale of the compositor, and a viewport maps the buffer to the size
  *	of the window.  Without them, it is the largest integer scale of the
  *	outputs that the surface is on, as the buffer scale of the surface.
+ *	For tests, TK_WAYLAND_DEBUG_SCALE120 (for example 180 for 1.5) gives
+ *	a fixed fractional scale through a viewport alone, with a compositor
+ *	that has no wp_fractional_scale_v1.
  *
  * Copyright © 2026 Kevin Walzer
  * Copyright © 2026 Marc Culler
@@ -129,7 +132,7 @@ UpdateScale(
 {
     int i, scale = 1;
 
-    if (win->fractionalScale) {
+    if (win->viewport && (win->fractionalScale || win->scale120 > 0)) {
 	return;
     }
     for (i = 0; i < win->numOutputs; i++) {
@@ -250,7 +253,7 @@ static void
 ResizeFramebuffer(
     TkWlWindow *win)
 {
-    if (win->fractionalScale && win->scale120 > 0) {
+    if (win->viewport && win->scale120 > 0) {
 	win->fbWidth = (win->width * win->scale120 + 60) / 120;
 	win->fbHeight = (win->height * win->scale120 + 60) / 120;
 	wp_viewport_set_destination(win->viewport, win->width, win->height);
@@ -757,6 +760,24 @@ TkWlCreateWindow(
 	wp_fractional_scale_v1_add_listener(win->fractionalScale,
 		&fractionalScaleListener, win);
     }
+    if (tkWl.viewporter && getenv("TK_WAYLAND_DEBUG_SCALE120")) {
+	int scale120 = atoi(getenv("TK_WAYLAND_DEBUG_SCALE120"));
+
+	if (scale120 > 480) {
+	    scale120 = 480;		/* Scale 4, as testwaylandscale. */
+	}
+	if (scale120 >= 120) {
+	    if (win->viewport == NULL) {
+		win->viewport = wp_viewporter_get_viewport(tkWl.viewporter,
+			win->surface);
+	    }
+	    if (win->fractionalScale) {
+		wp_fractional_scale_v1_destroy(win->fractionalScale);
+		win->fractionalScale = NULL;
+	    }
+	    win->scale120 = scale120;
+	}
+    }
 
     if (!tkWlDevice->attachWindow(win, share)) {
 	DestroyScaleObjects(win);
@@ -1172,7 +1193,7 @@ TkWlGetWindowContentScale(
     float *xscale,
     float *yscale)
 {
-    float scale = (win->fractionalScale && win->scale120 > 0)
+    float scale = (win->viewport && win->scale120 > 0)
 	    ? win->scale120 / 120.0f : (float) win->bufferScale;
 
     if (xscale) {
