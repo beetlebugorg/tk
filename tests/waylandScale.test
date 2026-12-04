@@ -458,6 +458,26 @@ test waylandScale-4.5 {a withdrawn main window: a shown toplevel gives the scale
     scaleResult cpu $withdrawnScript 0 120
 } -result {1 1}
 
+# Tk measures in logical pixels, so [tk scaling] gives 96 logical pixels
+# per inch at each scale of the output.  The size of the screen in whole
+# millimeters makes it a little different from 96/72.
+set dpiScript {
+    puts "RESULT [expr {abs([tk scaling] - 96 / 72.0) < 0.01}]"
+    exit
+}
+
+test waylandScale-5.1 {tk scaling is 96/72 at the scale 2} -constraints {
+    weston
+} -body {
+    scaleResult cpu $dpiScript
+} -result 1
+
+test waylandScale-5.2 {tk scaling is 96/72 at the scale 1.5} -constraints {
+    weston
+} -body {
+    scaleResult cpu $dpiScript 0 180
+} -result 1
+
 cleanupTests
 return
 
