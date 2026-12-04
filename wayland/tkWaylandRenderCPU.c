@@ -1440,14 +1440,6 @@ MakeBuffer(
 	return 0;
     }
     wl_buffer_add_listener(b->buffer, &bufferListener, b);
-
-    /*
-     * libwayland keeps a copy of the descriptor of the pool until it
-     * sends the request.  Send it now: the Tcl notifier can still watch
-     * the number of a closed descriptor (for example the one of IBus),
-     * and epoll refuses a regular file.
-     */
-    wl_display_flush(tkWl.display);
     return 1;
 }
 

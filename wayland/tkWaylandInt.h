@@ -39,6 +39,7 @@ extern sd_bus *ibus_bus;
  * headers of OpenGL ES and EGL.
  */
 #include "tkWaylandRender.h"
+#include <sys/stat.h>
 
 /*
  * Opaque forward declaration for the Wayland subsurface popup primitive
@@ -715,6 +716,33 @@ MODULE_SCOPE void TkWaylandRApplyGC(TkWlRenderer *r, GC gc);
 MODULE_SCOPE bool  TkWaylandKeyInit();
 MODULE_SCOPE void  TkWaylandKeyCleanup();
 MODULE_SCOPE void  TkWaylandIbusFdClose(void);
+
+/*
+ * A descriptor that the Tcl notifier watches for the port.  Tcl watches a
+ * copy (dup) of the descriptor, so that the number stays valid when the
+ * owner of the descriptor (libwayland, libsystemd, GLib) closes it.  src,
+ * dev, and ino tell whether the owner still has the same descriptor.
+ */
+
+typedef struct TkWlFdWatch {
+    int src;			/* The descriptor of the owner, or -1. */
+    int fd;			/* The copy that Tcl watches, or -1. */
+    dev_t dev;
+    ino_t ino;
+} TkWlFdWatch;
+
+#define TKWL_FD_WATCH_INIT {-1, -1, 0, 0}
+
+MODULE_SCOPE void	TkWlWatchFd(TkWlFdWatch *watch, int fd,
+			    Tcl_FileProc *proc, void *clientData);
+MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
+
+/*
+ * For tkTest.c, which tktest links outside the library: so it is not
+ * MODULE_SCOPE.
+ */
+
+extern DLLEXPORT int	TkWlTestFdReuse(void);
 MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
 MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int keyMods);
 MODULE_SCOPE void  TkWaylandStoreText(TkWindow *winPtr, unsigned int codepoint);

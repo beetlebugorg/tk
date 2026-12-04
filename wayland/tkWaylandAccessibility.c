@@ -17,6 +17,7 @@
 
 #include <stdlib.h>
 #include "tkInt.h"
+#include "tkWaylandInt.h"
 
 #ifdef HAVE_ATK
 #include <atk/atk.h>
@@ -229,7 +230,7 @@ static void tk_atk_window_interface_init(TCL_UNUSED(AtkWindowIface *)) /* iface 
  */
 #define ATK_POLL_MS 10
 #define ATK_MAX_WATCH_FDS 16
-static int atk_watched_fds[ATK_MAX_WATCH_FDS];
+static TkWlFdWatch atk_watched[ATK_MAX_WATCH_FDS];
 static int atk_n_watched = 0;
 
 /* No-op, but still a required parameter
@@ -288,20 +289,48 @@ static gint AtkWatchGLibFds(void)
 	}
     }
 
+    /*
+     * Tcl watches copies of the descriptors of GLib (TkWlWatchFd), so a
+     * descriptor that GLib closed and whose number went to a new file is
+     * dropped safely.
+     */
+    int kept = 0;
+
     for (int i = 0; i < atk_n_watched; i++) {
-	if (!AtkFdInList(newFds, nNew, atk_watched_fds[i])) {
-	    Tcl_DeleteFileHandler(atk_watched_fds[i]);
+	int keep = 0;
+
+	for (int j = 0; j < nNew; j++) {
+	    if (TkWlFdWatchIs(&atk_watched[i], newFds[j])) {
+		keep = 1;
+		break;
+	    }
+	}
+	if (keep) {
+	    atk_watched[kept++] = atk_watched[i];
+	} else {
+	    TkWlWatchFd(&atk_watched[i], -1, NULL, NULL);
 	}
     }
+    atk_n_watched = kept;
     for (int i = 0; i < nNew; i++) {
-	if (!AtkFdInList(atk_watched_fds, atk_n_watched, newFds[i])) {
-	    Tcl_CreateFileHandler(newFds[i], TCL_READABLE, AtkFdProc, NULL);
+	int have = 0;
+
+	for (int j = 0; j < atk_n_watched; j++) {
+	    if (TkWlFdWatchIs(&atk_watched[j], newFds[i])) {
+		have = 1;
+		break;
+	    }
+	}
+	if (!have && atk_n_watched < ATK_MAX_WATCH_FDS) {
+	    TkWlFdWatch *w = &atk_watched[atk_n_watched];
+
+	    w->src = w->fd = -1;
+	    TkWlWatchFd(w, newFds[i], AtkFdProc, NULL);
+	    if (w->fd >= 0) {
+		atk_n_watched++;
+	    }
 	}
     }
-    for (int i = 0; i < nNew; i++) {
-	atk_watched_fds[i] = newFds[i];
-    }
-    atk_n_watched = nNew;
     return timeout;
 }
 
