@@ -906,6 +906,12 @@ SetOverrideInfo(
 	Tcl_InitHashTable(&overridePopupTable, TCL_ONE_WORD_KEYS);
 	overridePopupTableReady = 1;
     }
+    /*
+     * The hidden window draws at the scale of the popup's parent.
+     */
+
+    TkWlSetWindowScaleParent(TkWaylandGetWlWindow(winPtr),
+	    popup ? parent : NULL);
     if (popup == NULL) {
 	hPtr = Tcl_FindHashEntry(&overridePopupTable, (char *) winPtr);
 	if (hPtr) {
@@ -1452,6 +1458,7 @@ MapOverridePopup(
      */
     winPtr->changes.x = x;
     winPtr->changes.y = y;
+    TkWlSetWindowScaleParent(TkWaylandGetWlWindow(winPtr), parent);
     SyncBackingStoreSize(winPtr, w, h);
 
     popup = TkWaylandXdgPopupCreate(parent, NULL, TKWAYLAND_POPUP_AT,

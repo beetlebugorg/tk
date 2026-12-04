@@ -191,6 +191,7 @@ static Tcl_ObjCmdProc2 TestxfocusObjCmd;
 #if defined(TK_USE_WAYLAND)
 static Tcl_ObjCmdProc2 TestwaylandfdObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandkeyObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandscaleObjCmd;
 #endif
 static void		TrivialCmdDeletedProc(void *clientData);
 static Tcl_ObjCmdProc2 TrivialConfigObjCmd;
@@ -290,6 +291,8 @@ Tktest_Init(
     Tcl_CreateObjCommand2(interp, "testwaylandfd", TestwaylandfdObjCmd,
 	    NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testwaylandkey", TestwaylandkeyObjCmd,
+	    Tk_MainWindow(interp), NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandscale", TestwaylandscaleObjCmd,
 	    Tk_MainWindow(interp), NULL);
 #endif
 #endif /* _WIN32 */
@@ -2172,6 +2175,57 @@ TestwaylandkeyObjCmd(
     if (!TkWlTestKey(tkwin, code, mods)) {
 	Tcl_SetObjResult(interp, Tcl_NewStringObj(
 		"the window has no Wayland window", TCL_INDEX_NONE));
+	return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandscaleObjCmd --
+ *
+ *	Usage: testwaylandscale window scale120.  Acts as if the compositor
+ *	sent the fractional scale scale120 (the scale times 120) for the
+ *	toplevel of window.
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	Changes the scale of the framebuffer of the toplevel.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandscaleObjCmd(
+    void *clientData,		/* Main window of the application. */
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+    int scale120;
+
+    if (objc != 3) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window scale120");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    (Tk_Window) clientData);
+    if (tkwin == NULL
+	    || Tcl_GetIntFromObj(interp, objv[2], &scale120) != TCL_OK) {
+	return TCL_ERROR;
+    }
+    if (scale120 < 120 || scale120 > 480) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj(
+		"the scale must be from 120 to 480", TCL_INDEX_NONE));
+	return TCL_ERROR;
+    }
+    if (!TkWlTestScale(tkwin, scale120)) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj(
+		"no fractional scale for this window", TCL_INDEX_NONE));
 	return TCL_ERROR;
     }
     return TCL_OK;

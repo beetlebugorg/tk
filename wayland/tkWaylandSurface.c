@@ -60,6 +60,8 @@ static void	ResizeFramebuffer(TkWlWindow *win);
 static void	SetOpaqueRegion(TkWlWindow *win);
 static void	UpdateSizeLimits(TkWlWindow *win);
 static void	UpdateScale(TkWlWindow *win);
+static int	WindowScale120(TkWlWindow *win);
+static void	ScaleChildren(TkWlWindow *win);
 
 /*
  *----------------------------------------------------------------------
@@ -157,6 +159,7 @@ UpdateScale(
     if (win->visible && CALLBACK(win, refresh)) {
 	win->callbacks->refresh(win);
     }
+    ScaleChildren(win);
 }
 
 /*
@@ -192,11 +195,105 @@ PreferredScale(
     if (win->visible && CALLBACK(win, refresh)) {
 	win->callbacks->refresh(win);
     }
+    ScaleChildren(win);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * WindowScale120, ScaleChildren, TkWlSetWindowScaleParent --
+ *
+ *	The hidden window of an override-redirect toplevel or a menu is
+ *	never shown, so the compositor sends no scale for it.  It takes
+ *	the scale of the window of its popup, from the first draw on, and
+ *	follows each change of that scale.
+ *
+ * Results:
+ *	WindowScale120 returns the scale of a window times 120.
+ *
+ * Side effects:
+ *	ScaleChildren and TkWlSetWindowScaleParent resize the framebuffer
+ *	of the hidden windows.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+WindowScale120(
+    TkWlWindow *win)
+{
+    int depth;
+
+    for (depth = 0; win->scaleParent && depth < 8; depth++) {
+	win = win->scaleParent;
+    }
+    if (win->viewport && win->scale120 > 0) {
+	return win->scale120;
+    }
+    return win->bufferScale * 120;
+}
+
+static void
+ScaleChildren(
+    TkWlWindow *win)
+{
+    TkWlWindow *child;
+
+    for (child = windowList; child; child = child->nextPtr) {
+	if (child->scaleParent == win) {
+	    ResizeFramebuffer(child);
+	}
+    }
+}
+
+void
+TkWlSetWindowScaleParent(
+    TkWlWindow *win,
+    TkWlWindow *parent)
+{
+    if (win == NULL || parent == win || win->scaleParent == parent) {
+	return;
+    }
+    win->scaleParent = parent;
+    ResizeFramebuffer(win);
 }
 
 static const struct wp_fractional_scale_v1_listener fractionalScaleListener = {
     PreferredScale
 };
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlTestSetWindowScale --
+ *
+ *	For the tests: acts as if the compositor sent the preferred scale
+ *	scale120.  Gives the window a viewport if it has none.  Returns 0
+ *	when the compositor has no viewporter.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkWlTestSetWindowScale(
+    TkWlWindow *win,
+    int scale120)
+{
+    if (scale120 <= 0 || (win->viewport == NULL && tkWl.viewporter == NULL)) {
+	return 0;
+    }
+    if (win->viewport == NULL) {
+	win->viewport = wp_viewporter_get_viewport(tkWl.viewporter,
+		win->surface);
+    }
+    if (win->fractionalScale) {
+	/* The scale of the compositor must not replace the test scale. */
+	wp_fractional_scale_v1_destroy(win->fractionalScale);
+	win->fractionalScale = NULL;
+    }
+    PreferredScale(win, NULL, (uint32_t) scale120);
+    return 1;
+}
 
 /*
  *----------------------------------------------------------------------
@@ -256,7 +353,12 @@ static void
 ResizeFramebuffer(
     TkWlWindow *win)
 {
-    if (win->viewport && win->scale120 > 0) {
+    if (win->scaleParent) {
+	int scale120 = WindowScale120(win);
+
+	win->fbWidth = (win->width * scale120 + 60) / 120;
+	win->fbHeight = (win->height * scale120 + 60) / 120;
+    } else if (win->viewport && win->scale120 > 0) {
 	win->fbWidth = (win->width * win->scale120 + 60) / 120;
 	win->fbHeight = (win->height * win->scale120 + 60) / 120;
 	wp_viewport_set_destination(win->viewport, win->width, win->height);
@@ -827,6 +929,15 @@ TkWlDestroyWindow(
 	    break;
 	}
     }
+    {
+	TkWlWindow *child;
+
+	for (child = windowList; child; child = child->nextPtr) {
+	    if (child->scaleParent == win) {
+		TkWlSetWindowScaleParent(child, NULL);
+	    }
+	}
+    }
     win->callbacks = NULL;
     if (win->frameCallback) {
 	wl_callback_destroy(win->frameCallback);
@@ -1197,8 +1308,7 @@ TkWlGetWindowContentScale(
     float *xscale,
     float *yscale)
 {
-    float scale = (win->viewport && win->scale120 > 0)
-	    ? win->scale120 / 120.0f : (float) win->bufferScale;
+    float scale = WindowScale120(win) / 120.0f;
 
     if (xscale) {
 	*xscale = scale;
