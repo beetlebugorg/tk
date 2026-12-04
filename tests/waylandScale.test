@@ -116,7 +116,8 @@ testConstraint screenshooter [expr {[testConstraint weston]
 # that is on, and a radio entry that is on.  It takes a picture of the
 # screen, and counts the dark pixels (red < 160) in the left part of each
 # entry, where the indicator is: an indicator that is off has a border.
-# It prints the size of the menu in logical pixels.
+# Then it activates the first entry, and checks that a pixel of that
+# entry changes.  It prints the size of the menu in logical pixels.
 set menuScript {
     set off 0; set on 1; set r a
     menu .m -tearoff 0
@@ -154,18 +155,35 @@ set menuScript {
 	}
 	lappend counts [expr {$dark > 0}]
     }
+    # A script activates the first entry: the popup shows its fill.
+    set hx [expr {$x0 + 2 * ([winfo width .m] - 12)}]
+    set hy [expr {$y0 + 2 * ([.m yposition 0] + 4)}]
+    set before [shot get $hx $hy]
+    .m activate 0
+    update
+    after 300
+    update
+    exec env -u WAYLAND_DEBUG sh -c "cd '$dir' && weston-screenshooter" 2>@1
+    set shot2 [lindex [glob -dir $dir wayland-screenshot*.png] 0]
+    image create photo shot2 -file $shot2
+    file delete $shot2
+    lappend counts [expr {[shot2 get $hx $hy] ne $before}]
     puts "RESULT [winfo width .m] [winfo height .m] $counts"
     exit
 }
 
-# Runs the menu child and returns: the counts of the child, then whether
-# the buffer of the menu has twice the logical size and a viewport that
-# shows it at the logical size.
+# Runs the menu child and returns: the results of the child, then whether
+# the viewport shows the buffer at a size that holds the menu (the menu
+# plus the room for its shadow), and the buffer has twice that size.
 proc menuResult {renderer} {
     lassign [scaleResult $renderer $::menuScript 1] res out
     lassign $res w h
-    set buffer [regexp "create_buffer\\(new id wl_buffer#\\d+, 0, [expr {2 * $w}], [expr {2 * $h}]," $out]
-    set dest [regexp "set_destination\\($w, $h\\)" $out]
+    set dest 0
+    set buffer 0
+    if {[regexp {set_destination\((\d+), (\d+)\)} $out -> dw dh]} {
+	set dest [expr {$dw >= $w && $dh >= $h}]
+	set buffer [regexp "create_buffer\\(new id wl_buffer#\\d+, 0, [expr {2 * $dw}], [expr {2 * $dh}]," $out]
+    }
     list {*}[lrange $res 2 end] $buffer $dest
 }
 
@@ -173,13 +191,13 @@ test waylandScale-2.1 {a menu draws at scale 2 with indicators that have a borde
     screenshooter
 } -body {
     menuResult cpu
-} -result {1 1 1 1 1}
+} -result {1 1 1 1 1 1}
 
 test waylandScale-2.2 {a menu draws at scale 2 with indicators that have a border (GL)} -constraints {
     screenshooter
 } -body {
     menuResult gl
-} -result {1 1 1 1 1}
+} -result {1 1 1 1 1 1}
 
 cleanupTests
 return

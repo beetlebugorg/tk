@@ -1455,7 +1455,7 @@ MapOverridePopup(
     SyncBackingStoreSize(winPtr, w, h);
 
     popup = TkWaylandXdgPopupCreate(parent, NULL, TKWAYLAND_POPUP_AT,
-	    x, y, 0, 0, w, h, 0);
+	    x, y, 0, 0, w, h, 0, 0);
     if (popup == NULL) {
 	DEBUG_LOG("MapOverridePopup: popup creation failed for %s",
 		Tk_PathName(winPtr));
