@@ -523,21 +523,23 @@ test waylandTheme-9.2 {another theme gives the classic widgets their defaults ag
     tk::colorscheme light
     button .b
 } -body {
-    set out [list [.b cget -background]]
+    set out [list [.b cget -background] [option get .b modernLook ModernLook]]
     ttk::style theme use clam
     update idletasks
     button .c
-    lappend out [.b cget -background] [.c cget -background]
+    lappend out [.b cget -background] [.c cget -background] \
+	    [option get .b modernLook ModernLook]
     ttk::style theme use modern
     update idletasks
-    join [lappend out [.b cget -background]]
+    join [lappend out [.b cget -background] \
+	    [option get .b modernLook ModernLook]]
 } -cleanup {
     destroy .b .c
     ttk::style theme use modern
     update idletasks
     tk::colorscheme $saved
     unset saved out
-} -result {#fdfcf8 #d9d9d9 #d9d9d9 #fdfcf8}
+} -result {#fdfcf8 1 #d9d9d9 #d9d9d9 0 #fdfcf8 1}
 
 rename childResult {}
 test waylandTheme-10.1 {the main window follows a switch of the scheme} -constraints {

@@ -148,6 +148,10 @@ typedef struct {
 				 * sides that are taken up by XPAD,
 				 * borderWidth (if any), and highlightWidth
 				 * (if any). */
+    int innerPad;		/* Pixels of INSET that the look of the
+				 * platform adds on each side between the
+				 * border and the text: 0 for the classic
+				 * look. */
     Tk_TextLayout textLayout;	/* Cached text layout information. */
     int layoutX, layoutY;	/* Origin for layout. */
     int leftX;			/* X position at which character at leftIndex

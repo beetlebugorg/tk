@@ -73,6 +73,33 @@ dictionary above. An empty \fIcommand\fR stops the calls. With no
 \fIcommand\fR, returns the command in use. The modern theme sets the
 command \fBttk::theme::modern::SettingChanged\fR. A safe interpreter
 gets no calls.
+.SH "CLASSIC WIDGETS"
+.PP
+While \fBmodern\fR is the ttk theme in use, the classic buttons, check
+buttons, radio buttons, menu buttons, entries, spin boxes, list boxes, text
+widgets, label frames, scales, and scroll bars also get the modern look:
+round edges, a focus ring, and the accent color. The theme sets these
+names in the option database, at the priority \fBwidgetDefault\fR:
+.TP
+\fBmodernLook\fR
+.
+\fB1\fR turns the modern look on. Another ttk theme sets it to \fB0\fR,
+and gives the color options of the classic widgets their defaults again.
+.TP
+\fBhighContrast\fR
+.
+\fB1\fR in the high contrast sets.
+.TP
+\fBsurroundColor\fR, \fBborderColor\fR, \fBcontrolBorderColor\fR, \fBaccentColor\fR, \fBaccentForeground\fR, \fBringColor\fR, \fBhoverColor\fR, \fBfieldColor\fR, \fBchevronColor\fR, \fBthumbColor\fR, \fBthumbHoverColor\fR, \fBtrackColor\fR, \fBknobColor\fR
+.
+The colors of the parts of the modern look.
+.PP
+A widget draws the classic way when its \fB\-relief\fR,
+\fB\-borderwidth\fR, or \fB\-background\fR has a value other than the
+default. A label frame draws only its edge, so it checks only
+\fB\-relief\fR and \fB\-borderwidth\fR. A menu button has the modern
+look only with an indicator (an option menu), and it does not check
+\fB\-relief\fR, because \fBtk_optionMenu\fR sets it.
 .SH ENVIRONMENT
 .PP
 These variables have an effect only on Wayland.
