@@ -517,8 +517,14 @@ AQUA_OBJS = tkMacOSXAccessibility.o tkMacOSXBitmap.o tkMacOSXButton.o tkMacOSXCl
 
 AQUA_TKTEST_OBJS = tkMacOSXTest.o
 
-WAYLAND_OBJS            = \
-    nanovg.o  SheenBidi.o $(WAYLAND_PROTOCOL_OBJS) \
+WAYLAND_OBJS            = $(WAYLAND_PORT_OBJS) SheenBidi.o tkPointer.o $(WAYLAND_UNIX_OBJS)
+
+# The objects of the Wayland port only.  The X11 and Aqua builds also use
+# SheenBidi.o, tkPointer.o, and the objects of WAYLAND_UNIX_OBJS, so the
+# rules that need the protocol headers and the Wayland headers name only
+# these objects.
+WAYLAND_PORT_OBJS       = \
+    nanovg.o $(WAYLAND_PROTOCOL_OBJS) \
     tkWaylandDisplay.o tkWaylandSurface.o tkWaylandInit.o tkWayland.o  \
     tkWayland3D.o tkWaylandAccessibility.o tkWaylandButton.o tkWaylandColor.o \
     tkWaylandConfig.o tkWaylandClipboard.o tkWaylandCursor.o tkWaylandDraw.o \
@@ -527,7 +533,7 @@ WAYLAND_OBJS            = \
     tkWaylandMouseEvent.o tkWaylandNotify.o tkWaylandPopup.o tkWaylandRenderCPU.o tkWaylandRenderGL.o tkWaylandRenderNVG.o tkWaylandScale.o \
     tkWaylandScrlbr.o tkWaylandSend.o tkWaylandSubwindows.o \
     tkWaylandSysTray.o tkWaylandXId.o tkWaylandXlib.o tkWaylandWm.o \
-    ttkWaylandTheme.o tkPointer.o $(WAYLAND_UNIX_OBJS)
+    ttkWaylandTheme.o
 
 # Re-use some unix files (the ones that are backend-agnostic)
 # The code of the Wayland protocols that Tk uses is generated from the XML
@@ -1661,7 +1667,7 @@ text-input-unstable-v3-protocol.o: text-input-unstable-v3-protocol.c
 	$(CC) -c $(CC_SWITCHES) text-input-unstable-v3-protocol.c
 
 # Each object of the Wayland port can include a generated header.
-$(WAYLAND_OBJS): $(WAYLAND_PROTOCOL_HEADERS)
+$(WAYLAND_PORT_OBJS): $(WAYLAND_PROTOCOL_HEADERS)
 
 xdg-decoration-unstable-v1-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
 	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml $@
@@ -2000,7 +2006,7 @@ ttkImage.o: $(TTK_DIR)/ttkImage.c
 # a header of ttk or of the Wayland port compile the files that use it.
 $(TTK_OBJS): $(TTK_DIR)/ttkTheme.h $(TTK_DIR)/ttkThemeInt.h \
 	$(TTK_DIR)/ttkWidget.h $(TTK_DIR)/ttkManager.h
-$(WAYLAND_OBJS): $(WAYLAND_DIR)/tkWaylandInt.h $(WAYLAND_DIR)/tkWaylandDisplay.h \
+$(WAYLAND_PORT_OBJS): $(WAYLAND_DIR)/tkWaylandInt.h $(WAYLAND_DIR)/tkWaylandDisplay.h \
 	$(WAYLAND_DIR)/tkWaylandRender.h $(WAYLAND_DIR)/tkWaylandWm.h \
 	$(WAYLAND_DIR)/tkWaylandPort.h $(WAYLAND_DIR)/tkWaylandDefault.h
 
