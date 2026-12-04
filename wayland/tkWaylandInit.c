@@ -54,6 +54,7 @@
 
 static int wlIsInitialized = 0;
 int shutdownInProgress = 0;
+static void CheckMeasureScale(float scale);
 
 /*
  * Wayland app_id to apply to newly created toplevels - see
@@ -1399,6 +1400,7 @@ TkWaylandBeginDraw(
      */
     float scale;
     TkWlGetWindowContentScale(wlWindow, &scale, NULL);
+    CheckMeasureScale(scale);
 
     /* Check if the clipRect for the child is correct. */
     if (! Tk_IsTopLevel(childPtr)) {
@@ -1732,6 +1734,72 @@ TkWaylandWaitForWindowVisible(
 /*
  *----------------------------------------------------------------------
  *
+ * CheckMeasureScale, RecomputeWidgets, RecomputeAllWidgets --
+ *
+ *	The width of a text depends on the scale of the frame: the font
+ *	engine rounds the advance of each glyph to whole pixels of the
+ *	buffer.  A
+ *	widget that measured its text before the compositor sent the scale
+ *	of the window has widths of scale 1, and its text is cut off.  So Tk
+ *	measures at the scale of the last window that it drew.  When that
+ *	scale changes, each widget computes its geometry again, as after a
+ *	change of a named font.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static float measureScale = 0.0f;
+static int recomputePending = 0;
+
+static void
+RecomputeWidgets(
+    TkWindow *winPtr)
+{
+    Tk_ClassWorldChangedProc *proc =
+	    Tk_GetClassProc(winPtr->classProcsPtr, worldChangedProc);
+    TkWindow *childPtr;
+
+    if (proc != NULL) {
+	proc(winPtr->instanceData);
+    }
+    for (childPtr = winPtr->childList; childPtr != NULL;
+	    childPtr = childPtr->nextPtr) {
+	RecomputeWidgets(childPtr);
+    }
+}
+
+static void
+RecomputeAllWidgets(
+    TCL_UNUSED(void *))
+{
+    TkMainInfo *mainPtr;
+
+    recomputePending = 0;
+    for (mainPtr = TkGetMainInfoList(); mainPtr != NULL;
+	    mainPtr = mainPtr->nextPtr) {
+	if (mainPtr->winPtr != NULL) {
+	    RecomputeWidgets(mainPtr->winPtr);
+	}
+    }
+}
+
+static void
+CheckMeasureScale(
+    float scale)		/* The scale of a window that Tk draws. */
+{
+    if (scale <= 0.0f || scale == measureScale || shutdownInProgress) {
+	return;
+    }
+    if (measureScale != 0.0f && !recomputePending) {
+	recomputePending = 1;
+	Tcl_DoWhenIdle(RecomputeAllWidgets, NULL);
+    }
+    measureScale = scale;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * TkWaylandGetRendererForMeasure --
  *
  *	Return the renderer of the root window with its context current,
@@ -1791,6 +1859,9 @@ TkWaylandGetRendererForMeasure(void)
         float scale;
         int   winW, winH;
         TkWlGetWindowContentScale(mainWlWindow, &scale, NULL);
+        if (measureScale > 0.0f) {
+            scale = measureScale;
+        }
         TkWlGetWindowSize(mainWlWindow, &winW, &winH);
         TkWlRResetTransform(vg);
         TkWlRBeginFrame(vg, winW, winH, scale);
