@@ -54,6 +54,9 @@ typedef struct {
     int ncolors;
     int firstColor;
     UnixFtColorList colors[MAX_CACHED_COLORS];
+    short widths[256];		/* The advance width of each character below
+				 * 256, or -1 if Tk_MeasureChars has not
+				 * measured it yet. */
 } UnixFtFont;
 
 /*
@@ -415,6 +418,9 @@ InitFont(
     fontPtr->ftDraw = 0;
     fontPtr->ncolors = 0;
     fontPtr->firstColor = -1;
+    for (i = 0; i < 256; i++) {
+	fontPtr->widths[i] = -1;
+    }
 
     /*
      * Fill in platform-specific fields of TkFont.
@@ -844,16 +850,28 @@ Tk_MeasureChars(
 #if DEBUG_FONTSEL
 	string[len++] = (char) c;
 #endif /* DEBUG_FONTSEL */
-	ftFont = GetFont(fontPtr, c, 0.0);
 
-	if (!tsdPtr->errorFlag) {
-	    LOCK;
-	    XftTextExtents32(fontPtr->display, ftFont, &c, 1, &extents);
-	    UNLOCK;
-	}
-	if (tsdPtr->errorFlag) {
-	    extents.xOff = 0;
-	    tsdPtr->errorFlag = 0;
+	/*
+	 * Each character is measured alone, with no kerning, so the width of
+	 * a character below 256 is kept in the font and used again.
+	 */
+
+	if (c < 256 && fontPtr->widths[c] >= 0) {
+	    extents.xOff = fontPtr->widths[c];
+	} else {
+	    ftFont = GetFont(fontPtr, c, 0.0);
+
+	    if (!tsdPtr->errorFlag) {
+		LOCK;
+		XftTextExtents32(fontPtr->display, ftFont, &c, 1, &extents);
+		UNLOCK;
+	    }
+	    if (tsdPtr->errorFlag) {
+		extents.xOff = 0;
+		tsdPtr->errorFlag = 0;
+	    } else if (c < 256) {
+		fontPtr->widths[c] = extents.xOff;
+	    }
 	}
 
 	newX = curX + extents.xOff;
