@@ -2001,6 +2001,14 @@ ttkFrame.o: $(TTK_DIR)/ttkFrame.c
 ttkImage.o: $(TTK_DIR)/ttkImage.c
 	$(CC) -c $(CC_SWITCHES) $(TTK_DIR)/ttkImage.c
 
+# The rules above name only the source file.  These lines make a change of
+# a header of ttk or of the Wayland port compile the files that use it.
+$(TTK_OBJS): $(TTK_DIR)/ttkTheme.h $(TTK_DIR)/ttkThemeInt.h \
+	$(TTK_DIR)/ttkWidget.h $(TTK_DIR)/ttkManager.h
+$(WAYLAND_PORT_OBJS): $(WAYLAND_DIR)/tkWaylandInt.h $(WAYLAND_DIR)/tkWaylandDisplay.h \
+	$(WAYLAND_DIR)/tkWaylandRender.h $(WAYLAND_DIR)/tkWaylandWm.h \
+	$(WAYLAND_DIR)/tkWaylandPort.h $(WAYLAND_DIR)/tkWaylandDefault.h
+
 ttkInit.o: $(TTK_DIR)/ttkInit.c
 	$(CC) -c $(CC_SWITCHES) $(TTK_DIR)/ttkInit.c
 
