@@ -2,7 +2,7 @@
  * tkWaylandFocus.c --
  *
  *	This file contains platform specific functions that manage focus for
- *	Tk on Wayland/GLFW.
+ *	Tk on Wayland.
  *
  * Copyright © 1997 Sun Microsystems, Inc.
  * Copyright © 2026 Kevin Walzer
@@ -12,7 +12,6 @@
  */
 
 #include "tkWaylandInt.h"
-#include <GLFW/glfw3.h>
 
 /*
  *----------------------------------------------------------------------
@@ -53,19 +52,19 @@ TkpChangeFocus(
     }
 
     /*
-     * Get the GLFW window associated with this Tk window using the
+     * Get the Wayland window associated with this Tk window using the
      * accessor function from the header.
      */
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
-    if (glfwWindow == NULL) {
-        Tcl_Panic("TkpChangeFocus: No GLFW window found for Tk window");
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
+    if (wlWindow == NULL) {
+        Tcl_Panic("TkpChangeFocus: No Wayland window found for Tk window");
     }
 
     if (!force) {
         /*
          * Check if the current focused window belongs to the same application.
          */
-        GLFWwindow *currentFocused = glfwGetCurrentContext();
+        TkWlWindow *currentFocused = TkWlGetCurrentContext();
         if (currentFocused != NULL) {
             TkWindow *currentWinPtr = TkWaylandGetTkWindow(currentFocused);
             if (currentWinPtr == NULL || currentWinPtr->mainPtr != winPtr->mainPtr) {
@@ -82,7 +81,7 @@ TkpChangeFocus(
     /*
      * Request focus for the target window. This has no effect with Wayland.
      */
-    glfwFocusWindow(glfwWindow);
+    TkWlFocusWindow(wlWindow);
 
     /*
      * Generate a serial number to indicate focus changed.

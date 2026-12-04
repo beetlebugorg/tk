@@ -1,11 +1,11 @@
 /*
  * tkWaylandClipboard.c --
  *
- *      Native Wayland clipboard for the Tk/GLFW backend.
+ *      Native Wayland clipboard for the Tk Wayland backend.
  *
  *      Tk owns the Wayland selection itself via wl_data_device /
  *      wl_data_source / wl_data_offer, using the same wl_display and
- *      wl_surface GLFW already owns. Supports both external integration
+ *      wl_surface that Tk already owns. Supports both external integration
  *      with Wayland system clipboard and Tk's internal clipboard.
  *
  *
@@ -18,8 +18,6 @@
 #include "tkInt.h"
 #include "tkSelect.h"
 #include "tkWaylandInt.h"
-#include <GLFW/glfw3.h>
-#include <GLFW/glfw3native.h>
 #include <wayland-client.h>
 #include <wayland-client-protocol.h>
 
@@ -231,13 +229,109 @@ SourceCancelled(void *data, struct wl_data_source *source)
     }
 }
 
+/*
+ *----------------------------------------------------------------------
+ *
+ * The events that Tk does not use --
+ *
+ *	libwayland aborts the process when an event comes for a listener
+ *	slot that is NULL.  Tk binds wl_data_device_manager at version 3,
+ *	so the compositor sends the drag-and-drop events and the actions of
+ *	version 3, for example wl_data_offer.source_actions for each offer
+ *	of the selection.  Tk does not use them: these handlers do nothing.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+SourceTarget(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *),
+    TCL_UNUSED(const char *))
+{
+}
+
+static void
+SourceDndDropPerformed(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *))
+{
+}
+
+static void
+SourceDndFinished(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *))
+{
+}
+
+static void
+SourceAction(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+static void
+OfferSourceActions(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_offer *),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+static void
+OfferAction(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_offer *),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+static void
+DeviceEnter(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_device *),
+    TCL_UNUSED(uint32_t),	/* serial */
+    TCL_UNUSED(struct wl_surface *),
+    TCL_UNUSED(wl_fixed_t),
+    TCL_UNUSED(wl_fixed_t),
+    TCL_UNUSED(struct wl_data_offer *))
+{
+}
+
+static void
+DeviceLeave(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_device *))
+{
+}
+
+static void
+DeviceMotion(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_device *),
+    TCL_UNUSED(uint32_t),	/* time */
+    TCL_UNUSED(wl_fixed_t),
+    TCL_UNUSED(wl_fixed_t))
+{
+}
+
+static void
+DeviceDrop(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_device *))
+{
+}
+
 static const struct wl_data_source_listener sourceListener = {
-    .target = NULL,
+    .target = SourceTarget,
     .send = SourceSend,
     .cancelled = SourceCancelled,
-    .dnd_drop_performed = NULL,
-    .dnd_finished = NULL,
-    .action = NULL,
+    .dnd_drop_performed = SourceDndDropPerformed,
+    .dnd_finished = SourceDndFinished,
+    .action = SourceAction,
 };
 
 /*
@@ -281,8 +375,8 @@ OfferOffer(void *data,
 
 static const struct wl_data_offer_listener offerListener = {
     .offer = OfferOffer,
-    .source_actions = NULL,
-    .action = NULL,
+    .source_actions = OfferSourceActions,
+    .action = OfferAction,
 };
 
 /*
@@ -417,10 +511,10 @@ DeviceSelection(void *data, struct wl_data_device *device,
 
 static const struct wl_data_device_listener deviceListener = {
     .data_offer = DeviceDataOffer,
-    .enter = NULL,
-    .leave = NULL,
-    .motion = NULL,
-    .drop = NULL,
+    .enter = DeviceEnter,
+    .leave = DeviceLeave,
+    .motion = DeviceMotion,
+    .drop = DeviceDrop,
     .selection = DeviceSelection,
 };
 
@@ -586,7 +680,7 @@ KeyboardModifiers(void *data,
  *      Info on keyboard repeating.
  *
  * Results:
- *      None. No-op with GLFW.
+ *      None. No-op.
  *
  * Side effects:
  *      None.
@@ -695,7 +789,7 @@ SeatCapabilities(void *data, struct wl_seat *seat, uint32_t caps)
  *      wl_seat identifier.
  *
  * Results:
- *      None. No-op with GLFW.
+ *      None. No-op.
  *
  * Side effects:
  *      None.
@@ -780,7 +874,7 @@ RegistryGlobal(void *data, struct wl_registry *registry, uint32_t name,
  *      wl_registry "global_remove" handler.
  *
  * Results:
- *      None. No-op with GLFW.
+ *      None. No-op.
  *
  * Side effects:
  *      None.
@@ -834,7 +928,7 @@ WaylandSetupQueueAndRegistry(void)
     struct wl_display *wrapper;
 
     if (clip.display == NULL) {
-	clip.display = glfwGetWaylandDisplay();
+	clip.display = TkWlGetDisplay();
 	DEBUG_LOG("WaylandSetupQueueAndRegistry: display=%p",
 		  (void *)clip.display);
 	if (clip.display == NULL) {
@@ -875,7 +969,7 @@ WaylandSetupQueueAndRegistry(void)
  *
  * TkWaylandClipboardEarlyInit --
  *
- *      Called from TkWaylandInitialize() right after glfwInit() and
+ *      Called from TkWaylandInitialize() right after TkWlInit() and
  *      after the wl_display is available, but BEFORE any window is
  *      created.  Bind the registry, wl_seat and wl_data_device
  *      synchronously so the data device exists before the first
@@ -883,9 +977,9 @@ WaylandSetupQueueAndRegistry(void)
  *      what makes Mutter deliver the current selection to us when the
  *      window is focused later.
  *
- *      Uses wl_display_roundtrip() on GLFW's display; this is safe
+ *      Uses wl_display_roundtrip() on the display; this is safe
  *      here because we are on the main thread before the event loop
- *      has started and before any GLFW window exists.  The number of
+ *      has started and before any Wayland window exists.  The number of
  *      iterations is bounded; if the compositor is unusually slow the
  *      function returns 0 and the lazy path retries later.
  *
@@ -991,10 +1085,10 @@ WaylandEnsureInitialized(void)
  *
  *      Run the callbacks of events already queued for the clipboard's
  *      private queue, then flush outgoing requests.  Never reads the
- *      socket and never touches the default queue, so GLFW callbacks
+ *      socket and never touches the default queue, so window callbacks
  *      cannot run from here (e.g. inside [clipboard get]).  Events reach
  *      the clipboard queue whenever anyone reads the display fd, which
- *      GLFW/the notifier already does.
+ *      the notifier already does.
  *
  * Results:
  *      None.
@@ -1022,9 +1116,9 @@ WaylandDispatch(void)
  *
  *      Tcl event source for the clipboard queue.  Setup keeps the event
  *      loop from sleeping while events are queued (or when
- *      WaylandReadOffer left GLFW events in the default queue); check
+ *      WaylandReadOffer left Wayland events in the default queue); check
  *      dispatches the clipboard queue from Tk's event loop, never from
- *      inside glfwPollEvents().
+ *      inside TkWlPollEvents().
  *
  * Results:
  *      None.
@@ -1078,7 +1172,7 @@ ClipSourceCheck(
  *
  *      Public entry point; dispatches already-queued clipboard events.
  *      Safe to call often; never blocks, never reads the socket, never
- *      runs GLFW callbacks.
+ *      runs window callbacks.
  *
  * Results:
  *      None.
@@ -1103,11 +1197,11 @@ TkWaylandClipboardPump(void)
  *      Destroy every Wayland object the clipboard created, then its
  *      event queue, and unregister the event source.  Idempotent.
  *
- *      MUST run before glfwTerminate() closes the wl_display.  The
+ *      MUST run before TkWlTerminate() closes the wl_display.  The
  *      backend's shutdown path should call this directly, immediately
- *      before glfwTerminate(); the thread exit handler registered at
+ *      before TkWlTerminate(); the thread exit handler registered at
  *      initialization is only a safety net, and its ordering relative
- *      to glfwTerminate() is not guaranteed.
+ *      to TkWlTerminate() is not guaranteed.
  *
  * Results:
  *      None.
@@ -1194,7 +1288,7 @@ TkWaylandClipboardCleanup(void)
  *      Thread exit handler; a safety net that calls
  *      TkWaylandClipboardCleanup().  Direct cleanup from the shutdown
  *      path is preferred; the ordering of thread exit handlers relative
- *      to glfwTerminate() is not guaranteed.
+ *      to TkWlTerminate() is not guaranteed.
  *
  * Results:
  *      None.
@@ -1585,11 +1679,11 @@ done:
     close(pipefd[0]);
 
     /*
-     * We may have read GLFW's events off the socket while waiting for
+     * We may have read the events of the windows off the socket while waiting for
      * the clipboard data.  They now sit, undispatched, in the default
      * queue, and the socket will not look readable again.  Make the next
      * pass through Tcl's event loop run without blocking so whoever
-     * services GLFW gets to them.  Nothing is dispatched from here.
+     * services, the notifier gets to them.  Nothing is dispatched from here.
      */
     if (wl_display_prepare_read(clip.display) != 0) {
 	clip.kickLoop = 1;
@@ -1849,7 +1943,7 @@ TkSelEventProc(Tk_Window tkwin, XEvent *eventPtr)
  *
  * TkSelPropProc --
  *
- *      Stub -- not needed with GLFW/Wayland backend.
+ *      Stub -- not needed with Wayland backend.
  *
  * Results:
  *      None.

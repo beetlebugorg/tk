@@ -1,0 +1,38 @@
+# This file is a Tcl script to test the notifier of the Wayland port
+# (wayland/tkWaylandNotify.c): the descriptors that the Tcl notifier
+# watches for the port.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint testwaylandfd [llength [info commands testwaylandfd]]
+
+# A library (libsystemd for IBus, GLib for accessibility) can close a
+# descriptor that the Tcl notifier watches, and the number can go to a
+# regular file.  Then the port drops the watch.  When Tcl watched the
+# number itself, epoll refused the regular file and Tcl crashed.
+
+test waylandNotify-1.1 {a watched descriptor is closed and its number goes to a regular file} -constraints {
+    testwaylandfd
+} -body {
+    list [testwaylandfd reuse] [testwaylandfd reuse] [update] ok
+} -result {1 1 {} ok}
+
+test waylandNotify-1.2 {testwaylandfd: usage} -constraints {
+    testwaylandfd
+} -body {
+    testwaylandfd
+} -returnCodes error -result {wrong # args: should be "testwaylandfd reuse"}
+
+cleanupTests
+return
+
+# Local Variables:
+# mode: tcl
+# End:

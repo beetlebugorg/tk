@@ -1,0 +1,124 @@
+# This file is a Tcl script to test the place of the popups of the Wayland
+# port: menus and override-redirect toplevels are xdg_popups, and the
+# compositor places them next to an anchor rectangle.  The test runs a child
+# process with TK_WAYLAND_DEBUG_POPUP, which prints the anchor and the place
+# that the compositor chose for each popup.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2; # needed in mode -singleproc 0
+
+# Load the main script main.tcl, which takes care of:
+# - setup for the application and the root window
+# - importing commands from the tcltest namespace
+# - loading of the testutils mechanism along with its utility procs
+# - loading of Tk specific test constraints (additionally to constraints
+#   provided by the package tcltest)
+source [file join [tcltest::configure -testdir] main.tcl]
+
+# The child posts three popups in a 300x200 window:
+#   small: a menu of 3 entries at (40, 50);
+#   tall: a menu of 60 entries at (40, 180), which does not fit below the
+#	anchor on the output;
+#   override: an override-redirect toplevel at +30+40.
+set popupScript {
+    wm geometry . 300x200
+    frame .f -width 300 -height 200
+    pack .f
+    update
+    after 500
+    update
+    menu .small -tearoff 0
+    foreach l {One Two Three} {
+	.small add command -label $l
+    }
+    puts stderr "TKMARK small"
+    .small post 40 50
+    update
+    .small unpost
+    update
+    menu .tall -tearoff 0
+    for {set i 0} {$i < 60} {incr i} {
+	.tall add command -label "Item $i"
+    }
+    puts stderr "TKMARK tall"
+    .tall post 40 180
+    update
+    .tall unpost
+    update
+    puts stderr "TKMARK override"
+    toplevel .t -width 60 -height 30
+    wm overrideredirect .t 1
+    wm geometry .t +30+40
+    update
+    after 200
+    update
+    puts stderr "TKMARK geometry [winfo x .t] [winfo y .t]"
+    exit
+}
+
+# Runs the child.  Returns a dict: for each phase, the list of the popups,
+# each a dict with the keys of the TKPOPUP line (place, anchor, size, at,
+# parent, grab).
+proc popupPlaces {} {
+    set script [makeFile $::popupScript popup.tcl]
+    set ::env(TK_WAYLAND_DEBUG_POPUP) 1
+    try {
+	set out [exec [interpreter] $script 2>@1]
+    } finally {
+	unset ::env(TK_WAYLAND_DEBUG_POPUP)
+	removeFile popup.tcl
+    }
+    set phase none
+    set result {}
+    foreach line [split $out \n] {
+	if {[regexp {TKMARK (\w+)(.*)} $line -> phase rest]} {
+	    dict set result $phase [string trim $rest]
+	    continue
+	}
+	if {[regexp {TKPOPUP place (\d+) anchor (-?\d+) (-?\d+) (\d+) (\d+) size (\d+) (\d+) at (-?\d+) (-?\d+) parent (\w+) grab (\d)} \
+		$line -> place ax ay aw ah w h x y parent grab]} {
+	    dict lappend result $phase [dict create place $place \
+		    anchor [list $ax $ay $aw $ah] size [list $w $h] \
+		    at [list $x $y] parent $parent grab $grab]
+	}
+    }
+    return $result
+}
+
+test waylandPopup-1.1 {popups are placed next to their anchor} -constraints {
+    wayland
+} -setup {
+    set places [popupPlaces]
+    puts "waylandPopup-1.1: $places"
+} -body {
+    set small [lindex [dict get $places small] 0]
+    set tall [lindex [dict get $places tall] 0]
+    set over [lindex [dict get $places override] 0]
+    lassign [dict get $tall at] tx ty
+    lassign [dict get $tall size] tw th
+    list \
+	[dict get $small place] [dict get $small anchor] [dict get $small at] \
+	[dict get $small parent] [dict get $small grab] \
+	[dict get $tall anchor] [expr {$ty < 181}] \
+	[dict get $over place] [dict get $over anchor] [dict get $over at] \
+	[dict get $places geometry]
+} -cleanup {
+    unset -nocomplain places small tall over tx ty tw th
+} -result {1 {40 50 1 1} {40 51} window 0 {40 180 1 1} 1 0 {30 40 0 0} {30 40} {30 40}}
+
+#
+# CLEANUP
+#
+
+rename popupPlaces {}
+unset popupScript
+cleanupTests
+return
+
+# Local variables:
+# mode: tcl
+# End:

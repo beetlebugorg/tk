@@ -1,0 +1,144 @@
+# This file tests the "modern" ttk theme of the Wayland port and its
+# color schemes (library/ttk/modernTheme.tcl, wayland/ttkWaylandTheme.c).
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint wayland [expr {[tk windowingsystem] eq "wayland"}]
+
+test waylandTheme-1.1 {modern is the default theme on Wayland} -constraints {
+    wayland
+} -body {
+    list [ttk::style theme use] [expr {"modern" in [ttk::style theme names]}]
+} -result {modern 1}
+
+test waylandTheme-1.2 {the elements of the theme} -constraints {
+    wayland
+} -body {
+    set names [ttk::style theme settings modern {ttk::style element names}]
+    set out {}
+    foreach e {Modern.border Modern.field Modern.pill Modern.trough
+	    Modern.underline Modern.downchevron Button.border Entry.field
+	    Checkbutton.indicator Scrollbar.thumb} {
+	lappend out [expr {$e in $names}]
+    }
+    set out
+} -result {1 1 1 1 1 1 1 1 1 1}
+
+test waylandTheme-2.1 {tk::colorscheme switches the colors} -constraints {
+    wayland
+} -setup {
+    set saved [tk::colorscheme]
+} -body {
+    tk::colorscheme dark
+    set dark [ttk::style lookup . -background]
+    tk::colorscheme light
+    list $dark [ttk::style lookup . -background] [tk::colorscheme]
+} -cleanup {
+    tk::colorscheme $saved
+} -result {{#1e1e1e} #f5f5f7 light}
+
+test waylandTheme-2.2 {tk::colorscheme refuses a bad name} -constraints {
+    wayland
+} -body {
+    tk::colorscheme blue
+} -returnCodes error -result {bad scheme "blue": must be dark or light}
+
+test waylandTheme-3.1 {the classic widgets take the colors of the scheme} -constraints {
+    wayland
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme light
+} -body {
+    entry .e
+    button .b -background #123456
+    list [.e cget -background] [.b cget -background]
+} -cleanup {
+    destroy .e .b
+    tk::colorscheme $saved
+} -result {{#ffffff} #123456}
+
+test waylandTheme-3.2 {a style option of a script wins} -constraints {
+    wayland
+} -setup {
+    ttk::style configure My.TButton -background #abcdef
+} -body {
+    ttk::style lookup My.TButton -background
+} -result {#abcdef}
+
+test waylandTheme-4.1 {the focus ring shows after a key moves the focus} -constraints {
+    wayland
+} -setup {
+    # An earlier test file can remove the bindings of the tag "all".
+    ttk::theme::modern::BindFocus
+} -body {
+    ttk::button .b -text B
+    pack .b
+    update
+    event generate .b <<TraverseIn>>
+    set on [.b instate user1]
+    event generate .b <ButtonPress-1>
+    list $on [.b instate user1]
+} -cleanup {
+    destroy .b
+} -result {1 0}
+
+test waylandTheme-5.1 {a posted menu: rows of the text height and 8 pixels} -constraints {
+    wayland
+} -body {
+    menu .m -tearoff 0
+    foreach l {One Two Three} {
+	.m add command -label $l
+    }
+    .m post 20 20
+    update
+    set row [expr {[.m yposition 2] - [.m yposition 1]}]
+    .m unpost
+    expr {$row - [font metrics [.m cget -font] -linespace]}
+} -cleanup {
+    destroy .m
+} -result 8
+
+test waylandTheme-5.2 {the menu of a menubutton is as wide as the button} -constraints {
+    wayland
+} -setup {
+    set v One
+} -body {
+    set m [tk_optionMenu .mb v One Two]
+    .mb configure -width 30
+    pack .mb
+    update
+    tk::MbPost .mb
+    update
+    set r [list [expr {[winfo reqwidth $m] + 8 >= [winfo width .mb]}] \
+	    [expr {[winfo rootx $m] == [winfo rootx .mb]}]]
+    tk::MenuUnpost {}
+    update
+    set r
+} -cleanup {
+    destroy .mb
+} -result {1 1}
+
+test waylandTheme-5.3 {menus and option menus take the modern look} -constraints {
+    wayland
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme dark
+} -body {
+    menu .m
+    menubutton .mb
+    list [.m cget -activeforeground] [option get .mb modernLook ModernLook] \
+	[expr {[option get .mb borderColor BorderColor] ne ""}]
+} -cleanup {
+    destroy .m .mb
+    tk::colorscheme $saved
+} -result {{#ffffff} 1 1}
+
+cleanupTests
+return

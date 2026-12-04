@@ -680,8 +680,6 @@ MACHER_PROG
 EXEEXT_FOR_BUILD
 CC_FOR_BUILD
 enable_accessibility
-SPEECHD_LIBS
-SPEECHD_CFLAGS
 CUPS_LIBS
 CUPS_CFLAGS
 XRENDER_LIBS
@@ -704,10 +702,12 @@ SDBUSD_LIBS
 SDBUSD_CFLAGS
 GLES_LIBS
 GLES_CFLAGS
+WAYLAND_PROTOCOLS_DIR
+WAYLAND_SCANNER
 LIBDECOR_LIBS
 LIBDECOR_CFLAGS
-GLFW_LIBS
-GLFW_CFLAGS
+EGL_LIBS
+EGL_CFLAGS
 XKBCOMMON_LIBS
 XKBCOMMON_CFLAGS
 WAYLAND_EGL_LIBS
@@ -863,9 +863,7 @@ XFT_LIBS
 XRENDER_CFLAGS
 XRENDER_LIBS
 ATK_CFLAGS
-ATK_LIBS
-SPEECHD_CFLAGS
-SPEECHD_LIBS'
+ATK_LIBS'
 
 
 # Initialize some variables set by options.
@@ -1504,8 +1502,7 @@ Optional Features:
                           on)
   --enable-symbols        build with debugging symbols (default: off)
   --enable-aqua=yes|no    use Aqua windowingsystem on Mac OS X (default: no)
-  --enable-wayland        use Wayland (with GLFW) instead of X11 (default:
-                          off)
+  --enable-wayland        use Wayland instead of X11 (default: off)
   --enable-bidi           enable bidirectional/RTL text support using
                           SheenBidi (default: yes)
   --enable-xft            use freetype/fontconfig/xft for antialiased fonts
@@ -1518,7 +1515,7 @@ Optional Features:
                           (default: yes)
   --enable-libcups        use libcups (default: on)
   --enable-accessibility  enable accessibility support using ATK/Atk-bridge
-                          and libspeechd (default: yes)
+                          (default: yes)
   --enable-xss            use XScreenSaver for activity timer (default: on)
   --enable-xrandr         use XRandR to track screen size changes (default:
                           on)
@@ -1559,10 +1556,6 @@ Some influential environment variables:
               linker flags for XRENDER, overriding pkg-config
   ATK_CFLAGS  C compiler flags for ATK, overriding pkg-config
   ATK_LIBS    linker flags for ATK, overriding pkg-config
-  SPEECHD_CFLAGS
-              C compiler flags for SPEECHD, overriding pkg-config
-  SPEECHD_LIBS
-              linker flags for SPEECHD, overriding pkg-config
 
 Use these variables to override the choices made by 'configure' or to help
 it to find libraries and programs with nonstandard names/locations.
@@ -4454,7 +4447,7 @@ esac
 
 
 #------------------------------------------------------------------------
-# pkg-config is used to find HarfBuzz, Xft, Xrender, ATK and libspeechd.
+# pkg-config is used to find HarfBuzz, Xft, Xrender, and ATK.
 # When cross-compiling, PKG_PROG_PKG_CONFIG looks for the pkg-config of the
 # host first (e.g. aarch64-linux-gnu-pkg-config). The macros come from
 # pkg.m4, included by aclocal.m4.
@@ -8250,10 +8243,12 @@ WAYLAND_EGL_CFLAGS=""
 WAYLAND_EGL_LIBS=""
 XKBCOMMON_CFLAGS=""
 XKBCOMMON_LIBS=""
-GLFW_CFLAGS=""
-GLFW_LIBS=""
+EGL_CFLAGS=""
+EGL_LIBS=""
 LIBDECOR_CFLAGS=""
 LIBDECOR_LIBS=""
+WAYLAND_SCANNER=""
+WAYLAND_PROTOCOLS_DIR=""
 GLES_CFLAGS=""
 GLES_LIBS=""
 SDBUSD_CFLAGS=""
@@ -8404,36 +8399,126 @@ Please install libxkbcommon development package:
   - Arch:            sudo pacman -S libxkbcommon" "$LINENO" 5
         fi
 
-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for glfw3 >= 3.4 with Wayland support" >&5
-printf %s "checking for glfw3 >= 3.4 with Wayland support... " >&6; }
-        if pkg-config --exists "glfw3 >= 3.4"; then
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: glfw3 found" >&5
-printf '%s\n' "glfw3 found" >&6; }
-            GLFW_CFLAGS="$(pkg-config --cflags glfw3)"
-            GLFW_LIBS="$(pkg-config --libs glfw3)"
-            GLFW_LIBS="$GLFW_LIBS -lEGL"
-            GLFW_CFLAGS="$GLFW_CFLAGS -DGLFW_EXPOSE_NATIVE_WAYLAND -DGLFW_EXPOSE_NATIVE_EGL"
-            if pkg-config --exists wayland-client; then
-                found_glfw=yes
-
-printf '%s\n' "#define HAVE_GLFW 1" >>confdefs.h
-
-            else
-                found_glfw=no
-                as_fn_error $? "GLFW found but Wayland support not detected (missing wayland-client)
-Please rebuild GLFW with Wayland support enabled." "$LINENO" 5
-                GLFW_CFLAGS=""
-                GLFW_LIBS=""
-            fi
+        #--------------------------------------------------------------------
+        # wayland-scanner and wayland-protocols: the Makefile generates the
+        # code of the protocols that Tk uses from their XML files.
+        #--------------------------------------------------------------------
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for wayland-scanner" >&5
+printf %s "checking for wayland-scanner... " >&6; }
+        WAYLAND_SCANNER="`pkg-config --variable=wayland_scanner wayland-scanner 2>/dev/null`"
+        if test -z "$WAYLAND_SCANNER"; then
+            WAYLAND_SCANNER="`command -v wayland-scanner 2>/dev/null`"
+        fi
+        if test -n "$WAYLAND_SCANNER"; then
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $WAYLAND_SCANNER" >&5
+printf '%s\n' "$WAYLAND_SCANNER" >&6; }
         else
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: glfw3 not found" >&5
-printf '%s\n' "glfw3 not found" >&6; }
-            found_glfw=no
-            as_fn_error $? "glfw3 >= 3.4 with Wayland support is required when building the Wayland backend.
-Please install GLFW development package with Wayland support:
-  - Debian/Ubuntu:   sudo apt install libglfw3-dev
-  - Fedora/RHEL:     sudo dnf install glfw-devel
-  - Arch:            sudo pacman -S glfw-wayland" "$LINENO" 5
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+            as_fn_error $? "wayland-scanner is required when building the Wayland backend.
+Please install the Wayland development tools:
+  - Debian/Ubuntu:   sudo apt install libwayland-bin
+  - Fedora/RHEL:     sudo dnf install wayland-devel
+  - Arch:            sudo pacman -S wayland" "$LINENO" 5
+        fi
+
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for wayland-protocols >= 1.32" >&5
+printf %s "checking for wayland-protocols >= 1.32... " >&6; }
+        if pkg-config --exists "wayland-protocols >= 1.32"; then
+            WAYLAND_PROTOCOLS_DIR="`pkg-config --variable=pkgdatadir wayland-protocols`"
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $WAYLAND_PROTOCOLS_DIR" >&5
+printf '%s\n' "$WAYLAND_PROTOCOLS_DIR" >&6; }
+        else
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+            as_fn_error $? "wayland-protocols >= 1.32 is required when building the Wayland backend.
+Please install the wayland-protocols package:
+  - Debian/Ubuntu:   sudo apt install wayland-protocols
+  - Fedora/RHEL:     sudo dnf install wayland-protocols-devel
+  - Arch:            sudo pacman -S wayland-protocols" "$LINENO" 5
+        fi
+
+        # EGL (the GL contexts of the windows, on wl_egl_window surfaces)
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for EGL" >&5
+printf %s "checking for EGL... " >&6; }
+        if pkg-config --exists egl; then
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+            EGL_CFLAGS="`pkg-config --cflags egl`"
+            EGL_LIBS="`pkg-config --libs egl`"
+            found_egl=yes
+        else
+            ac_fn_c_check_header_compile "$LINENO" "EGL/egl.h" "ac_cv_header_EGL_egl_h" "$ac_includes_default"
+if test "x$ac_cv_header_EGL_egl_h" = xyes
+then :
+  have_egl_header=yes
+else case e in #(
+  e) have_egl_header=no ;;
+esac
+fi
+
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for eglGetDisplay in -lEGL" >&5
+printf %s "checking for eglGetDisplay in -lEGL... " >&6; }
+if test ${ac_cv_lib_EGL_eglGetDisplay+y}
+then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e) ac_check_lib_save_LIBS=$LIBS
+LIBS="-lEGL  $LIBS"
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.
+   The 'extern "C"' is for builds by C++ compilers;
+   although this is not generally supported in C code supporting it here
+   has little cost and some practical benefit (sr 110532).  */
+#ifdef __cplusplus
+extern "C"
+#endif
+char eglGetDisplay (void);
+int
+main (void)
+{
+return eglGetDisplay ();
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_lib_EGL_eglGetDisplay=yes
+else case e in #(
+  e) ac_cv_lib_EGL_eglGetDisplay=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+LIBS=$ac_check_lib_save_LIBS ;;
+esac
+fi
+{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_EGL_eglGetDisplay" >&5
+printf '%s\n' "$ac_cv_lib_EGL_eglGetDisplay" >&6; }
+if test "x$ac_cv_lib_EGL_eglGetDisplay" = xyes
+then :
+  have_egl_lib=yes
+else case e in #(
+  e) have_egl_lib=no ;;
+esac
+fi
+
+            if test "$have_egl_header" = yes && test "$have_egl_lib" = yes; then
+                EGL_LIBS="-lEGL"
+                found_egl=yes
+            else
+                found_egl=no
+                as_fn_error $? "EGL is required when building the Wayland backend.
+Please install the EGL development package:
+  - Debian/Ubuntu:   sudo apt install libegl-dev
+  - Fedora/RHEL:     sudo dnf install mesa-libEGL-devel
+  - Arch:            sudo pacman -S libglvnd" "$LINENO" 5
+            fi
         fi
 
         #--------------------------------------------------------------------
@@ -8668,7 +8753,7 @@ printf '%s\n' "$as_me: NanoVG will be built from bundled sources in wayland/nano
         if test "$found_wayland" = yes \
            && test "$found_wayland_egl" = yes \
            && test "$found_xkbcommon" = yes \
-           && test "$found_glfw" = yes \
+           && test "$found_egl" = yes \
            && test "$found_libdecor" = yes \
            && test "$found_gles" = yes \
            && test "$found_fontconfig" = yes \
@@ -8678,17 +8763,16 @@ printf '%s\n' "$as_me: NanoVG will be built from bundled sources in wayland/nano
 
             TK_USE_WAYLAND=1
 
-            WAYLAND_CFLAGS="$WAYLAND_CLIENT_CFLAGS $WAYLAND_EGL_CFLAGS $XKBCOMMON_CFLAGS $GLFW_CFLAGS $LIBDECOR_CFLAGS $GLES_CFLAGS $FONTCONFIG_CFLAGS $SDBUSD_CFLAGS $HB_CFLAGS $ATK_CFLAGS"
-            WAYLAND_LIBS="$WAYLAND_CLIENT_LIBS $WAYLAND_EGL_LIBS $LIBDECOR_LIBS $HB_LIBS $ATK_LIBS"
-            # NOTE: libspeechd is NOT added here.  It is added to LIBS
-            # after the accessibility check below, only if enabled.
+            WAYLAND_CFLAGS="$WAYLAND_CLIENT_CFLAGS $WAYLAND_EGL_CFLAGS $XKBCOMMON_CFLAGS $EGL_CFLAGS $LIBDECOR_CFLAGS $GLES_CFLAGS $FONTCONFIG_CFLAGS $SDBUSD_CFLAGS $HB_CFLAGS $ATK_CFLAGS"
+            WAYLAND_LIBS="$WAYLAND_CLIENT_LIBS $WAYLAND_EGL_LIBS $EGL_LIBS $LIBDECOR_LIBS $HB_LIBS $ATK_LIBS"
+            # Tk loads libspeechd at run time (tkUnixSpeechd.c).
 
 printf '%s\n' "#define TK_USE_WAYLAND 1" >>confdefs.h
 
             TK_WINDOWINGSYSTEM=WAYLAND
 
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: Wayland backend enabled with GLFW + libdecor + OpenGL ES + fontconfig + sd-bus + wayland-egl + HarfBuzz + ATK + native clipboard" >&5
-printf '%s\n' "$as_me: Wayland backend enabled with GLFW + libdecor + OpenGL ES + fontconfig + sd-bus + wayland-egl + HarfBuzz + ATK + native clipboard" >&6;}
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: Wayland backend enabled with libwayland-client + libdecor + EGL + OpenGL ES + fontconfig + sd-bus + wayland-egl + HarfBuzz + ATK + native clipboard" >&5
+printf '%s\n' "$as_me: Wayland backend enabled with libwayland-client + libdecor + EGL + OpenGL ES + fontconfig + sd-bus + wayland-egl + HarfBuzz + ATK + native clipboard" >&6;}
         else
             as_fn_error $? "Wayland backend requested but one or more required components missing.
 
@@ -8697,18 +8781,18 @@ Required (all mandatory when --enable-wayland is used):
   - wayland-cursor >= 1.18
   - wayland-egl >= 1.18
   - xkbcommon >= 0.5.0
-  - glfw3 >= 3.4 with Wayland support
+  - EGL
   - libdecor-0 >= 0.1.0
   - glesv2 (OpenGL ES 3.0)
   - fontconfig >= 2.12
   - libsystemd (sd-bus)
   - HarfBuzz >= 2.8.2
   - ATK + Atk-bridge (accessibility)
-  - wayland-protocols
+  - wayland-protocols >= 1.32 and wayland-scanner
 
 On Debian/Ubuntu:
   sudo apt install wayland-protocols libwayland-dev \
-    libxkbcommon-dev libglfw3-dev libgles2-mesa-dev \
+    libxkbcommon-dev libegl-dev libgles2-mesa-dev \
     libdecor-0-dev libfontconfig-dev libsystemd-dev \
     libharfbuzz-dev libatk1.0-dev libatk-bridge2.0-dev \
     libwayland-egl1
@@ -8740,6 +8824,8 @@ fi
 # there, leaving literal @VAR@ in the generated Makefile which clang then
 # tries to open as filenames. Initialised to "" above; filled in only when
 # --enable-wayland actually runs.
+
+
 
 
 
@@ -10420,11 +10506,12 @@ fi
 fi
 
 #--------------------------------------------------------------------
-#	Check for accessibility support (ATK + Atk-bridge AND libspeechd)
+#	Check for accessibility support (ATK + Atk-bridge)
 #
 #	On X11, accessibility support is enabled by default.  When enabled,
-#	BOTH ATK/Atk-bridge AND libspeechd are required.  If either of
-#	them is missing, configure emits a warning, sets
+#	ATK/Atk-bridge is required.  Tk loads libspeechd at run time and
+#	needs nothing of it at build time.  If ATK is missing, configure
+#	emits a warning, sets
 #	enable_accessibility=no (equivalent to --disable-accessibility),
 #	and the build continues without accessibility support.
 #
@@ -10433,8 +10520,6 @@ fi
 
 ATK_CFLAGS=""
 ATK_LIBS=""
-SPEECHD_CFLAGS=""
-SPEECHD_LIBS=""
 
 if test "$tk_aqua" = no
 then :
@@ -10569,135 +10654,12 @@ fi
 
 fi
 
-  #------------------------------------------------------------------
-  # libspeechd (Speech Dispatcher) — required for accessibility
-  #------------------------------------------------------------------
-  if test "$enable_accessibility" = "yes"
-then :
-
-
-pkg_failed=no
-{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for speech-dispatcher" >&5
-printf %s "checking for speech-dispatcher... " >&6; }
-
-if test -n "$SPEECHD_CFLAGS"; then
-    pkg_cv_SPEECHD_CFLAGS="$SPEECHD_CFLAGS"
- elif test -n "$PKG_CONFIG"; then
-    if test -n "$PKG_CONFIG" && \
-    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"speech-dispatcher\""; } >&5
-  ($PKG_CONFIG --exists --print-errors "speech-dispatcher") 2>&5
-  ac_status=$?
-  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
-  test $ac_status = 0; }; then
-  pkg_cv_SPEECHD_CFLAGS=`$PKG_CONFIG --cflags "speech-dispatcher" 2>/dev/null`
-		      test "x$?" != "x0" && pkg_failed=yes
-else
-  pkg_failed=yes
-fi
- else
-    pkg_failed=untried
-fi
-if test -n "$SPEECHD_LIBS"; then
-    pkg_cv_SPEECHD_LIBS="$SPEECHD_LIBS"
- elif test -n "$PKG_CONFIG"; then
-    if test -n "$PKG_CONFIG" && \
-    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"speech-dispatcher\""; } >&5
-  ($PKG_CONFIG --exists --print-errors "speech-dispatcher") 2>&5
-  ac_status=$?
-  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
-  test $ac_status = 0; }; then
-  pkg_cv_SPEECHD_LIBS=`$PKG_CONFIG --libs "speech-dispatcher" 2>/dev/null`
-		      test "x$?" != "x0" && pkg_failed=yes
-else
-  pkg_failed=yes
-fi
- else
-    pkg_failed=untried
-fi
-
-
-
-if test $pkg_failed = yes; then
-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
-printf '%s\n' "no" >&6; }
-
-if $PKG_CONFIG --atleast-pkgconfig-version 0.20; then
-        _pkg_short_errors_supported=yes
-else
-        _pkg_short_errors_supported=no
-fi
-        if test $_pkg_short_errors_supported = yes; then
-                SPEECHD_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "speech-dispatcher" 2>&1`
-        else
-                SPEECHD_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "speech-dispatcher" 2>&1`
-        fi
-        # Put the nasty error message in config.log where it belongs
-        echo "$SPEECHD_PKG_ERRORS" >&5
-
-
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: libspeechd (Speech Dispatcher) was not found." >&5
-printf '%s\n' "$as_me: WARNING: libspeechd (Speech Dispatcher) was not found." >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: Disabling accessibility support (--disable-accessibility)." >&5
-printf '%s\n' "$as_me: WARNING: Disabling accessibility support (--disable-accessibility)." >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&5
-printf '%s\n' "$as_me: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&5
-printf '%s\n' "$as_me: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&5
-printf '%s\n' "$as_me: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&5
-printf '%s\n' "$as_me: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&5
-printf '%s\n' "$as_me: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&2;}
-      enable_accessibility=no
-      ATK_CFLAGS=""
-      ATK_LIBS=""
-      SPEECHD_CFLAGS=""
-      SPEECHD_LIBS=""
-
-elif test $pkg_failed = untried; then
-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
-printf '%s\n' "no" >&6; }
-
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: libspeechd (Speech Dispatcher) was not found." >&5
-printf '%s\n' "$as_me: WARNING: libspeechd (Speech Dispatcher) was not found." >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: Disabling accessibility support (--disable-accessibility)." >&5
-printf '%s\n' "$as_me: WARNING: Disabling accessibility support (--disable-accessibility)." >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&5
-printf '%s\n' "$as_me: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&5
-printf '%s\n' "$as_me: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&5
-printf '%s\n' "$as_me: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&5
-printf '%s\n' "$as_me: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&5
-printf '%s\n' "$as_me: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&2;}
-      enable_accessibility=no
-      ATK_CFLAGS=""
-      ATK_LIBS=""
-      SPEECHD_CFLAGS=""
-      SPEECHD_LIBS=""
-
-else
-        SPEECHD_CFLAGS=$pkg_cv_SPEECHD_CFLAGS
-        SPEECHD_LIBS=$pkg_cv_SPEECHD_LIBS
-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
-printf '%s\n' "yes" >&6; }
-
-fi
-
-fi
-
-  # Now that both checks have passed (or not), define the feature macros.
+  # Now that the check has passed (or not), define the feature macro.
   if test "$enable_accessibility" = "yes"
 then :
 
 
 printf '%s\n' "#define HAVE_ATK 1" >>confdefs.h
-
-
-printf '%s\n' "#define HAVE_SPEECHD 1" >>confdefs.h
 
 
 fi
@@ -10713,24 +10675,9 @@ fi
 
 
 
-
-
-# Add libspeechd to the link line for X11 and Wayland builds, but only
-# when accessibility is enabled (SPEECHD_LIBS is empty otherwise, and
-# this block is skipped entirely for Aqua, where enable_accessibility=no).
-# LIBS is used by both backends via @LIBS@ in Makefile.in, so a single
-# append here covers X11 and Wayland with no hard-coded "-lspeechd".
-if test "$enable_accessibility" = "yes"
-then :
-
-  if test "$TK_WINDOWINGSYSTEM" = "X11" -o "$TK_WINDOWINGSYSTEM" = "WAYLAND"
-then :
-
-    LIBS="$LIBS $SPEECHD_LIBS"
-
-fi
-
-fi
+# Tk neither needs the header of libspeechd nor links it.
+# tkUnixSpeechd.c loads it at run time, so Tk builds and starts on a
+# system with no Speech Dispatcher.
 
 #--------------------------------------------------------------------
 # XXX Do this last.
@@ -11480,8 +11427,6 @@ eval "TK_DEMO_DIR=\"`echo ${DEMO_DIR} | tr '()' '{}'`\""
 
 
 TK_SHARED_BUILD=${SHARED_BUILD}
-
-
 
 
 

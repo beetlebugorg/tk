@@ -1,7 +1,7 @@
 /*
  * tkWaylandFont.c --
  *
- *   Wayland/GLFW/NanoVG platform font implementation with full HarfBuzz
+ *   Wayland/NanoVG platform font implementation with full HarfBuzz
  *   shaping, SheenBidi bidirectional analysis, and Fontconfig multi-face
  *   fallback.
  *
@@ -27,7 +27,6 @@
 #include "tkInt.h"
 #include "tkWaylandInt.h"
 #include <fontconfig/fontconfig.h>
-#include <nanovg.h>
 #include <hb.h>
 #include <hb-ot.h>
 #include <SheenBidi/SheenBidi.h>
@@ -59,8 +58,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The root GLFWwindow, defined in TkWaylandInit.c. */
-extern GLFWwindow *mainGlfwWindow;
+/* The root TkWlWindow, defined in TkWaylandInit.c. */
+extern TkWlWindow *mainWlWindow;
 
 /*
  * Defines for tkTextDisp.c and tkFont.c
@@ -87,7 +86,7 @@ static FcConfig *cachedFamiliesConfig = NULL;
 
 /*
  * Clip state set by TkUnixSetXftClipRegion() and consumed by
- * TkpDrawAngledCharsInContext() via nvgScissor(). ttk's TextDraw()
+ * TkpDrawAngledCharsInContext() via TkWlRScissor(). ttk's TextDraw()
  * (ttkLabel.c) only ever builds a single-rect region -- a bounding
  * box is sufficient here, no need for real multi-rect region support.
  */
@@ -107,8 +106,8 @@ static int        EmojiKindAt(const FcChar32 *ucs4, int idx, int count);
 static int        PickEmojiFaceForRun(WaylandFont *fontPtr,
 				      const FcChar32 *ucs4, int start, int end,
 				      int count);
-static void       ColorGlyphContextDestroyed(NVGcontext *vg);
-static bool       DrawColorGlyph(NVGcontext *vg, WaylandFont *fontPtr,
+static void       ColorGlyphContextDestroyed(TkWlRenderer *vg);
+static bool       DrawColorGlyph(TkWlRenderer *vg, WaylandFont *fontPtr,
 				   int faceIndex, hb_codepoint_t gid,
 				   float penX, float penY, float advancePx);
 static void       EnsureColorEmojiFace(WaylandFont *fontPtr);
@@ -120,11 +119,11 @@ static hb_font_t *GetHbFont(WaylandFont *fontPtr, int faceIndex);
 static void       MakeNvgFaceName(WaylandFont *fontPtr, int faceIndex,
 			    char *buf, size_t bufSize);
 static int        EnsureNvgFaceFont(WaylandFont *fontPtr, int faceIndex,
-				    NVGcontext *vg);
+				    TkWlRenderer *vg);
 static void       InitFont(Tk_Window tkwin, const TkFontAttributes *faPtr,
 			   WaylandFont *fontPtr);
 static void       DeleteFont(WaylandFont *fontPtr);
-static NVGcolor   ColorFromGC(GC gc);
+static TkWlColor   ColorFromGC(GC gc);
 static bool       IsSerifFace(FcPattern *pat);
 static bool       IsSansSerifFace(FcPattern *pat);
 static bool       IsMonospaceFace(FcPattern *pat);
@@ -273,7 +272,7 @@ IsMonospaceFace(FcPattern *pat)
  * IsLoadableOutlineFace --
  *
  *   True if a Fontconfig pattern refers to a scalable outline font in a
- *   container that nvgCreateFont()/stb_truetype can load (.ttf, .otf, or
+ *   container that TkWlRCreateFont()/stb_truetype can load (.ttf, .otf, or
  *   face 0 of a .ttc).  Bitmap fonts such as the PCF "fixed" family are
  *   fixed-pitch but unusable here; if one ends up as faces[0] the load
  *   fails and the primary face silently degrades to DejaVu Sans.
@@ -1344,13 +1343,13 @@ GetHbFont(
  *   2. For each shaped glyph, hb_ot_color_glyph_reference_png() returns
  *      the PNG strike, stb_image decodes it, and the pixels are
  *      premultiplied once and cached on the CPU.
- *   3. The bitmap is uploaded to the current NVGcontext on demand
+ *   3. The bitmap is uploaded to the current renderer on demand
  *      (nvgCreateImageRGBA) and drawn as an image-pattern quad.  It is
  *      therefore affected by the same nvgScissor / nvgTranslate /
  *      nvgRotate state as ordinary text, and is not tinted by the GC
  *      foreground color.
  *
- * Image handles belong to one NVGcontext.  Popups destroy and recreate
+ * Image handles belong to one renderer.  Popups destroy and recreate
  * their context, so every cached handle is purged from
  * TkWaylandFontContextDestroyed() (via ColorGlyphContextDestroyed()).
  *
@@ -1624,7 +1623,7 @@ PickEmojiFaceForRun(
  *   font size.  Fixed number of slots, least recently used replaced.
  *
  *   GPU side: each slot remembers one NanoVG image handle per
- *   NVGcontext.  Handles of an evicted slot are not deleted at once: a
+ *   renderer.  Handles of an evicted slot are not deleted at once: a
  *   frame may still have queued draw calls that reference them, so
  *   deletion is deferred by COLOR_DELETE_DELAY draw calls and performed
  *   from DrawColorGlyph() while that context is current.
@@ -1647,13 +1646,13 @@ typedef struct ColorGlyphSlot {
     unsigned long  stamp;       /* LRU clock.                             */
     int            nextTex;
     struct {
-        NVGcontext *vg;
+        TkWlRenderer *vg;
         int         id;
     } tex[COLOR_TEX_PER_SLOT];
 } ColorGlyphSlot;
 
 typedef struct ColorPendingDelete {
-    NVGcontext *vg;
+    TkWlRenderer *vg;
     int         id;
     unsigned long due;
     struct ColorPendingDelete *next;
@@ -1681,7 +1680,7 @@ static unsigned long       gColorClock = 0;
  *----------------------------------------------------------------------
  */
 static void
-ColorQueueDelete(NVGcontext *vg, int id)
+ColorQueueDelete(TkWlRenderer *vg, int id)
 {
     ColorPendingDelete *p;
 
@@ -1707,19 +1706,19 @@ ColorQueueDelete(NVGcontext *vg, int id)
  *   None.
  *
  * Side effects:
- *   Calls nvgDeleteImage() and frees list nodes.
+ *   Calls TkWlRDeleteImage() and frees list nodes.
  *----------------------------------------------------------------------
  */
 
 static void
-ColorFlushPending(NVGcontext *vg)
+ColorFlushPending(TkWlRenderer *vg)
 {
     ColorPendingDelete **pp = &gColorPending;
 
     while (*pp) {
         ColorPendingDelete *p = *pp;
         if (p->vg == vg && gColorClock >= p->due) {
-            nvgDeleteImage(vg, p->id);
+            TkWlRDeleteImage(vg, p->id);
             *pp = p->next;
             free(p);
             continue;
@@ -1762,7 +1761,7 @@ ColorFreeSlot(ColorGlyphSlot *s)
  *
  *   Forget every image handle that belongs to vg.  Must be called
  *   before the context is destroyed (the renderer frees the textures
- *   itself); otherwise a recycled NVGcontext address would resolve to
+ *   itself); otherwise a recycled renderer address would resolve to
  *   a handle that was never created in the new context.
  *
  * Results:
@@ -1774,7 +1773,7 @@ ColorFreeSlot(ColorGlyphSlot *s)
  */
 
 static void
-ColorGlyphContextDestroyed(NVGcontext *vg)
+ColorGlyphContextDestroyed(TkWlRenderer *vg)
 {
     ColorPendingDelete **pp = &gColorPending;
 
@@ -1920,7 +1919,7 @@ GetColorGlyphSlot(
  * ColorSlotImage --
  *
  *   Return the NanoVG image handle for the slot in the given context,
- *   uploading the decoded RGBA pixels via nvgCreateImageRGBA() on
+ *   uploading the decoded RGBA pixels via TkWlRCreateImageFlags() on
  *   first use.  Each slot caches up to COLOR_TEX_PER_SLOT per-context
  *   handles; when that many distinct contexts have been seen, the
  *   oldest handle is queued for deletion and reused.
@@ -1936,7 +1935,7 @@ GetColorGlyphSlot(
 
 static int
 ColorSlotImage(
-    NVGcontext *vg,
+    TkWlRenderer *vg,
     ColorGlyphSlot *s)
 {
     int empty = -1;
@@ -1945,9 +1944,9 @@ ColorSlotImage(
         if (s->tex[i].vg == vg) return s->tex[i].id;
         if (!s->tex[i].vg && empty < 0) empty = i;
     }
-    int id = nvgCreateImageRGBA(vg, s->w, s->h,
-                                NVG_IMAGE_PREMULTIPLIED |
-                                NVG_IMAGE_GENERATE_MIPMAPS, s->px);
+    int id = TkWlRCreateImageFlags(vg, s->w, s->h,
+                                TKWL_IMAGE_PREMULTIPLIED |
+                                TKWL_IMAGE_GENERATE_MIPMAPS, s->px);
     if (id <= 0) return -1;
     if (empty < 0) {
         empty = s->nextTex++ % COLOR_TEX_PER_SLOT;
@@ -1976,7 +1975,7 @@ ColorSlotImage(
  */
 
 static void
-ColorGlyphContextDestroyed(NVGcontext *vg)
+ColorGlyphContextDestroyed(TkWlRenderer *vg)
 {
     (void)vg;
 }
@@ -2007,7 +2006,7 @@ ColorGlyphContextDestroyed(NVGcontext *vg)
 
 static bool
 DrawColorGlyph(
-    NVGcontext *vg,
+    TkWlRenderer *vg,
     WaylandFont *fontPtr,
     int faceIndex,
     hb_codepoint_t gid,
@@ -2075,11 +2074,10 @@ DrawColorGlyph(
         }
     }
 
-    NVGpaint paint = nvgImagePattern(vg, dx, dy, dw, dh, 0.0f, img, 1.0f);
-    nvgBeginPath(vg);
-    nvgRect(vg, dx, dy, dw, dh);
-    nvgFillPaint(vg, paint);
-    nvgFill(vg);
+    TkWlRFillImage(vg, dx, dy, dw, dh, img, 1.0f);
+    TkWlRBeginPath(vg);
+    TkWlRRect(vg, dx, dy, dw, dh);
+    TkWlRFill(vg);
     return true;
 #else
     (void)vg; (void)fontPtr; (void)faceIndex; (void)gid;
@@ -2354,9 +2352,9 @@ WaylandShaper_ShapeString(
      * Fast path: simple LTR text (Latin, Kana, basic punctuation) with NO
      * combining marks. This path assigns x/y/advanceX = 0 for every glyph
      * -- real positions are computed by the caller via NanoVG (e.g. a
-     * single nvgText()/nvgTextGlyphPositions() call over the whole run).
+     * single TkWlRText()/TkWlRTextGlyphPositions() call over the whole run).
      * That means it must never be used for text containing combining
-     * marks, composable or not: this function has no NVGcontext of its
+     * marks, composable or not: this function has no renderer of its
      * own, so it cannot compute the real per-glyph pen positions that a
      * multi-cluster draw (base + attached mark) needs. Combining-mark
      * text always goes through genuine HarfBuzz shaping below, which
@@ -2398,7 +2396,7 @@ WaylandShaper_ShapeString(
             int g = buffer->glyphCount++;
             buffer->glyphs[g].faceIndex  = fi;
             buffer->glyphs[g].glyphId    = uc;
-            buffer->glyphs[g].x          = 0;   /* NVG computes position. */
+            buffer->glyphs[g].x          = 0;   /* The renderer computes position. */
             buffer->glyphs[g].y          = 0;
             buffer->glyphs[g].advanceX   = 0;
             buffer->glyphs[g].byteOffset = i;
@@ -3101,7 +3099,7 @@ GetFontFileData(
  *----------------------------------------------------------------------
  * Outline drawing for joining scripts (Arabic, Syriac, N'Ko)
  *
- *   NanoVG/fontstash cannot draw a glyph by glyph ID, and nvgText() on a
+ *   NanoVG/fontstash cannot draw a glyph by glyph ID, and TkWlRText() on a
  *   cluster's text does a plain cmap lookup, so every Arabic letter comes
  *   out in its isolated form and the GSUB joining/ligature work done by
  *   HarfBuzz is thrown away.  For clusters of these scripts we therefore
@@ -3477,7 +3475,7 @@ OutlineFaceUsable(
 
 static bool
 DrawOutlineGlyph(
-    NVGcontext *vg,
+    TkWlRenderer *vg,
     WaylandFont *fontPtr,
     int faceIndex,
     hb_codepoint_t gid,
@@ -3515,7 +3513,7 @@ DrawOutlineGlyph(
     /*
      * NanoVG normalizes the orientation of every subpath to its winding
      * (default solid) before filling, so counters (the loops of ه و ف ق ص
-     * ع ...) would be filled in unless they are marked NVG_HOLE.  TrueType
+     * ع ...) would be filled in unless they are marked TKWL_CW.  TrueType
      * and CFF use opposite orientations, so rather than assuming one,
      * take the largest contour as solid and treat opposite-signed
      * contours as holes.  Pass 1: signed area of each contour.
@@ -3563,7 +3561,7 @@ DrawOutlineGlyph(
     /* Pass 2: emit.  HarfBuzz output is y-up, NanoVG is y-down. */
 #define OLX(v) (penX + (v) * k)
 #define OLY(v) (penY - (v) * k)
-    nvgBeginPath(vg);
+    TkWlRBeginPath(vg);
     c = -1;
     for (i = 0; i < rec.count; i++) {
 	OutlineOp *o = &rec.ops[i];
@@ -3571,28 +3569,28 @@ DrawOutlineGlyph(
 	switch (o->type) {
 	case OL_MOVE:
 	    c++;
-	    nvgMoveTo(vg, OLX(o->v[0]), OLY(o->v[1]));
-	    nvgPathWinding(vg, (area[c] * ref >= 0.0f) ? NVG_SOLID : NVG_HOLE);
+	    TkWlRMoveTo(vg, OLX(o->v[0]), OLY(o->v[1]));
+	    TkWlRPathWinding(vg, (area[c] * ref >= 0.0f) ? TKWL_CCW : TKWL_CW);
 	    break;
 	case OL_LINE:
-	    nvgLineTo(vg, OLX(o->v[0]), OLY(o->v[1]));
+	    TkWlRLineTo(vg, OLX(o->v[0]), OLY(o->v[1]));
 	    break;
 	case OL_QUAD:
-	    nvgQuadTo(vg, OLX(o->v[0]), OLY(o->v[1]),
+	    TkWlRQuadTo(vg, OLX(o->v[0]), OLY(o->v[1]),
 		    OLX(o->v[2]), OLY(o->v[3]));
 	    break;
 	case OL_CUBIC:
-	    nvgBezierTo(vg, OLX(o->v[0]), OLY(o->v[1]),
+	    TkWlRBezierTo(vg, OLX(o->v[0]), OLY(o->v[1]),
 		    OLX(o->v[2]), OLY(o->v[3]), OLX(o->v[4]), OLY(o->v[5]));
 	    break;
 	case OL_CLOSE:
-	    nvgClosePath(vg);
+	    TkWlRClosePath(vg);
 	    break;
 	}
     }
 #undef OLX
 #undef OLY
-    nvgFill(vg);
+    TkWlRFill(vg);
 
   done:
     if (area != areaBuf) {
@@ -3670,7 +3668,7 @@ static int
 EnsureNvgFaceFont(
     WaylandFont *fontPtr,
     int faceIndex,
-    NVGcontext *vg)
+    TkWlRenderer *vg)
 {
     if (faceIndex < 0 || faceIndex >= fontPtr->nfaces || !vg) return -1;
     WaylandFtFace *face = &fontPtr->faces[faceIndex];
@@ -3697,7 +3695,7 @@ EnsureNvgFaceFont(
     MakeNvgFaceName(fontPtr, faceIndex, face->nvgName,
 	    sizeof(face->nvgName));
 
-    int id = nvgFindFont(vg, face->nvgName);
+    int id = TkWlRFindFont(vg, face->nvgName);
     if (id >= 0) {
         face->nvgFontId = id;
         return id;
@@ -3707,7 +3705,7 @@ EnsureNvgFaceFont(
         int size;
         unsigned char *data = GetFontFileData(face->filePath, &size);
 
-        id = data ? nvgCreateFontMemAtIndex(vg, face->nvgName, data, size,
+        id = data ? TkWlRCreateFontMem(vg, face->nvgName, data, size,
                 0, face->faceIndex) : -1;
 	GL_DEBUG_LOG("nvgCreatFont %s\n", face->filePath);
     }
@@ -3720,10 +3718,10 @@ EnsureNvgFaceFont(
  *----------------------------------------------------------------------
  * gNvgFontRegistry --
  *
- *   Cross-font side table recording, for every (WaylandFont, NVGcontext)
+ *   Cross-font side table recording, for every (WaylandFont, renderer)
  *   pair cached in a WaylandFont's own nvgContexts list, which WaylandFont
  *   owns that cache entry. This lets TkWaylandFontContextDestroyed() purge
- *   every stale cache entry for a given NVGcontext* across ALL fonts right
+ *   every stale cache entry for a given TkWlRenderer * across ALL fonts right
  *   before that context's address can be recycled by a later
  *   nvgCreateGLES3() call (see comment there for why this matters).
  *
@@ -3732,7 +3730,7 @@ EnsureNvgFaceFont(
  *   contained registry local to this file.
  */
 typedef struct NvgFontRegEntry {
-    NVGcontext *vg;
+    TkWlRenderer *vg;
     WaylandFont *owner;
     struct NvgFontRegEntry *next;
 } NvgFontRegEntry;
@@ -3743,20 +3741,20 @@ static NvgFontRegEntry *gNvgFontRegistry = NULL;
  *----------------------------------------------------------------------
  * TkWaylandFontContextDestroyed --
  *
- *   Must be called BEFORE an NVGcontext created via nvgCreateGLES3() is
+ *   Must be called BEFORE a renderer created via TkWlCreateRenderer() is
  *   handed to nvgDeleteGLES3()/freed. Purges every cached NvgFontContext
  *   entry (across every WaylandFont) that refers to this context pointer.
  *
  *   Why this is necessary: EnsureNvgFont() caches loaded font IDs keyed
- *   by raw NVGcontext* pointer identity. Popup menus destroy and
- *   recreate their NVGcontext on essentially every open/close/resize
+ *   by raw TkWlRenderer * pointer identity. Popup menus destroy and
+ *   recreate their renderer on essentially every open/close/resize
  *   (TkWaylandPopupCreateRenderer/DestroyRenderer). Because these
  *   allocations are all the same size and happen in a tight churn, a
  *   freed context's heap address is frequently reused by the very next
  *   nvgCreateGLES3() call. Without this purge, EnsureNvgFont() sees a
  *   pointer match against the stale cache entry and returns a fontId
  *   that was never loaded into the NEW (visually unrelated) context's
- *   font atlas. nvgFontFaceId() then silently selects nothing, so text
+ *   font atlas. TkWlRFontFace() then silently selects nothing, so text
  *   stops rendering - reproducing exactly as "works the first time,
  *   blank on every subsequent open."
  *
@@ -3770,7 +3768,7 @@ static NvgFontRegEntry *gNvgFontRegistry = NULL;
 
 MODULE_SCOPE void
 TkWaylandFontContextDestroyed(
-    NVGcontext *vg)
+    TkWlRenderer *vg)
 {
     if (!vg) return;
 
@@ -3811,7 +3809,7 @@ TkWaylandFontContextDestroyed(
  *   fallback chain: face[0] → face[1] → … → face[n] (Fontconfig-discovered,
  *   including emoji coverage if a system emoji font is available).
  *
- *   Font IDs are per-NVG-context. We must track which
+ *   Font IDs are per renderer. We must track which
  *   fonts have been loaded for each context separately.
  *
  * Results:
@@ -3825,11 +3823,11 @@ TkWaylandFontContextDestroyed(
 MODULE_SCOPE int
 EnsureNvgFont(
     WaylandFont *fontPtr,
-    NVGcontext *vg)
+    TkWlRenderer *vg)
 {
     if (!vg || !fontPtr) return -1;
 
-    /* Check if already loaded for this specific NVG context. */
+    /* Check if already loaded for this specific renderer. */
     NvgFontContext *ctx = fontPtr->nvgContexts;
     while (ctx) {
         if (ctx->vg == vg) {
@@ -3847,7 +3845,7 @@ EnsureNvgFont(
     if (fontPtr->nfaces > 0) {
 	char name[64];
 	MakeNvgFaceName(fontPtr, 0, name, sizeof(name));
-	primaryExisted = (nvgFindFont(vg, name) >= 0);
+	primaryExisted = (TkWlRFindFont(vg, name) >= 0);
     }
 
     /* Load each face into this context. */
@@ -3880,7 +3878,7 @@ EnsureNvgFont(
             if (fallback_paths[i] && access(fallback_paths[i], R_OK) == 0) {
                 char name[64];
                 snprintf(name, sizeof(name), "__fallback_%p", (void*)vg);
-                primaryId = nvgCreateFont(vg, name, fallback_paths[i]);
+                primaryId = TkWlRCreateFont(vg, name, fallback_paths[i]);
 		GL_DEBUG_LOG("nvgCreatFont %s\n", fallback_paths[i]);
                 if (primaryId >= 0) {
                     break;
@@ -3888,9 +3886,9 @@ EnsureNvgFont(
             }
         }
         if (primaryId < 0) {
-            primaryId = nvgFindFont(vg, "sans");
+            primaryId = TkWlRFindFont(vg, "sans");
             if (primaryId < 0) {
-                primaryId = nvgCreateFont(vg, "sans",
+                primaryId = TkWlRCreateFont(vg, "sans",
                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
 		GL_DEBUG_LOG("nvgCreatFont DejaVuSans\n");
             }
@@ -3906,14 +3904,14 @@ EnsureNvgFont(
      * GetRunFaceIndex() walking fontPtr->faces[] - a chain built purely
      * from Fontconfig (see InitFont/FcFontSort). A NanoVG-level fallback
      * font registered here would only ever be reachable by NanoVG's own
-     * internal nvgText() fallback, which the shaped path never calls, so
+     * internal TkWlRText() fallback, which the shaped path never calls, so
      * it would sit dead.
      */
     if (primaryId >= 0 && !(primaryExisted && primaryFace == 0)) {
         for (int i = 0; i < fontPtr->nfaces; i++) {
             int fb = fontPtr->faces[i].nvgFontId;
             if (i != primaryFace && fb >= 0) {
-                nvgAddFallbackFontId(vg, primaryId, fb);
+                TkWlRAddFallbackFont(vg, primaryId, fb);
             }
         }
     }
@@ -4010,6 +4008,11 @@ InitFont(
 {
     TkFontAttributes *fa = &fontPtr->font.fa;
     TkFontMetrics *fm = &fontPtr->font.fm;
+    static int first = 1;
+
+    if (first) {
+	TkWlTimeMark("first font: start");
+    }
     *fa = *faPtr;
     /* Pixel size calculation with proper DPI handling. */
     double ptSize = faPtr->size;
@@ -4022,7 +4025,7 @@ InitFont(
      * EnsureNvgFaceFont() names each face "__wlfont_%p_%d" from fontPtr's
      * (unchanging) address and the face index alone. Without this,
      * reconfiguring a font to a new family regenerates the identical
-     * name, nvgFindFont() finds the OLD glyph data still registered
+     * name, TkWlRFindFont() finds the OLD glyph data still registered
      * under it in this vg's fontstash table, and the new file is never
      * loaded -- the font never visibly updates. Bumping the generation
      * here and folding it into the name guarantees each reconfigure gets
@@ -4036,7 +4039,7 @@ InitFont(
     fontPtr->generation = ++fontGenerationCounter;
 
     if (!tkwin) {
-	tkwin = (Tk_Window) TkWaylandGetTkWindow(mainGlfwWindow);
+	tkwin = (Tk_Window) TkWaylandGetTkWindow(mainWlWindow);
     }
 
     /* Default dpi in case the screen info does not exist or tkwin is NULL
@@ -4628,6 +4631,10 @@ InitFont(
     fontPtr->font.fid  = (Font)(uintptr_t)fontPtr;
 
     WaylandShaper_Init(&fontPtr->shaper);
+    if (first) {
+	first = 0;
+	TkWlTimeMark("first font: done");
+    }
 }
 
 /*
@@ -4692,25 +4699,25 @@ DeleteFont(WaylandFont *fontPtr)
  *----------------------------------------------------------------------
  * ColorFromGC --
  *
- *   Convert an X GC foreground color to an NVGcolor.
+ *   Convert an X GC foreground color to an TkWlColor.
  *
  * Results:
- *   NVGcolor value.
+ *   TkWlColor value.
  *
  * Side effects:
  *   None.
  *----------------------------------------------------------------------
  */
 
-static NVGcolor
+static TkWlColor
 ColorFromGC(GC gc)
 {
     if (gc) {
         XGCValues vals;
-        NVGcolor c;
+        TkWlColor c;
 
         TkWaylandGetGCValues(gc, GCForeground, &vals);
-        c = TkWaylandPixelToNVG(vals.foreground);
+        c = TkWaylandPixelToColor(vals.foreground);
         /*
          * Stippled GCs (canvas text -stipple, ...): the glyph atlas cannot
          * take an image-pattern paint, so approximate the stipple by the
@@ -4719,7 +4726,7 @@ ColorFromGC(GC gc)
         c.a *= TkWaylandStippleDensity(gc);
         return c;
     }
-    return nvgRGBA(0, 0, 0, 255);
+    return TkWlRGBA(0, 0, 0, 255);
 }
 
 /*
@@ -5252,9 +5259,9 @@ Tk_MeasureCharsInContext(
 
     /* Simple LTR path: for strings WITHOUT combining characters or emoji. */
     if (IsSimpleOnly(source + start, end - start) && !hasCombining && !hasEmoji) {
-        NVGcontext *vg = TkWaylandGetNVGContextForMeasure();
+        TkWlRenderer *vg = TkWaylandGetRendererForMeasure();
         if (!vg || EnsureNvgFont(fontPtr, vg) < 0) {
-            /* No NVG context: rough per-character estimate. */
+            /* No renderer: rough per-character estimate. */
             int         width          = 0;
             const char *p              = source + start;
             const char *endPtr         = source + end;
@@ -5286,10 +5293,10 @@ Tk_MeasureCharsInContext(
             return (int)(p - source - start);
         }
 
-        nvgSave(vg);
-        nvgFontFaceId(vg, fontPtr->nvgFontId);
-        nvgFontSize(vg, (float)fontPtr->pixelSize);
-        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
+        TkWlRSave(vg);
+        TkWlRFontFace(vg, fontPtr->nvgFontId);
+        TkWlRFontSize(vg, (float)fontPtr->pixelSize);
+        TkWlRTextAlign(vg, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
 
         const char *rangePtr = source + start;
         const char *rangeEnd = source + end;
@@ -5300,15 +5307,15 @@ Tk_MeasureCharsInContext(
         }
         if (nchars == 0) {
             *lengthPtr = 0;
-            nvgRestore(vg);
+            TkWlRRestore(vg);
             return 0;
         }
 
-        NVGglyphPosition  stackPos[256];
-        NVGglyphPosition *positions = stackPos;
+        TkWlGlyphPosition  stackPos[256];
+        TkWlGlyphPosition *positions = stackPos;
         if (nchars > 256)
-            positions = (NVGglyphPosition *)
-		Tcl_Alloc(nchars * sizeof(NVGglyphPosition));
+            positions = (TkWlGlyphPosition *)
+		Tcl_Alloc(nchars * sizeof(TkWlGlyphPosition));
 
         /*
          * With a limit, lay out only a prefix of the range: 64 characters,
@@ -5330,7 +5337,7 @@ Tk_MeasureCharsInContext(
                 int ch;
                 layoutEnd += Tcl_UtfToUniChar(layoutEnd, &ch);
             }
-            npos = nvgTextGlyphPositions(vg, 0, 0, rangePtr, layoutEnd,
+            npos = TkWlRTextGlyphPositions(vg, 0, 0, rangePtr, layoutEnd,
                                          positions, n);
             if (n >= nchars || npos <= 0
                     || positions[npos - 1].x > maxLength) {
@@ -5371,7 +5378,7 @@ Tk_MeasureCharsInContext(
              * (maxx), which can be wider and is not what Tk measures.
              */
             float glyphRight = (pos + 1 < npos) ? positions[pos + 1].x :
-                    nvgTextBounds(vg, 0, 0, rangePtr, next, NULL);
+                    TkWlRTextBounds(vg, 0, 0, rangePtr, next, NULL);
             int newWidth = (int)ceil(glyphRight);
             if (maxLength >= 0 && newWidth > maxLength) {
                 if ((flags & TK_PARTIAL_OK)
@@ -5393,13 +5400,13 @@ Tk_MeasureCharsInContext(
             int ch;
             const char *next = rangePtr + Tcl_UtfToUniChar(rangePtr, &ch);
             float glyphRight = (npos > 1) ? positions[1].x :
-                    nvgTextBounds(vg, 0, 0, rangePtr, next, NULL);
+                    TkWlRTextBounds(vg, 0, 0, rangePtr, next, NULL);
             pixelWidth = (int)ceil(glyphRight);
             p = next;
         }
 
         if (positions != stackPos) Tcl_Free(positions);
-        nvgRestore(vg);
+        TkWlRRestore(vg);
         *lengthPtr = pixelWidth;
         return (int)(p - rangePtr);
     }
@@ -5657,7 +5664,7 @@ TkpDrawAngledCharsInContext(
 	goto done;
     }
 
-    NVGcontext *vg = dc.vg;
+    TkWlRenderer *vg = dc.r;
 
     /* Ensure the primary font face is loaded in NanoVG and get its ID. */
     int primaryId = EnsureNvgFont(fontPtr, vg);
@@ -5665,9 +5672,9 @@ TkpDrawAngledCharsInContext(
 	goto done;
     }
 
-    nvgFontSize(vg, (float)fontPtr->pixelSize);
-    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
-    nvgFillColor(vg, ColorFromGC(gc));
+    TkWlRFontSize(vg, (float)fontPtr->pixelSize);
+    TkWlRTextAlign(vg, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
+    TkWlRFillColor(vg, ColorFromGC(gc));
 
     /* Pointers to the start and end of the substring we're rendering. */
     const char *rangePtr = source + rangeStart;
@@ -5804,7 +5811,7 @@ TkpDrawAngledCharsInContext(
 
 
         if (IsSimpleOnly(source, drawStart)) {
-            nvgFontFaceId(vg, primaryId);
+            TkWlRFontFace(vg, primaryId);
             /* Measure a precomposed copy: NanoVG has no mark-attachment
              * support, so measuring raw base+mark sequences directly
              * would overcount the width by the marks' own advances. This
@@ -5813,12 +5820,12 @@ TkpDrawAngledCharsInContext(
              * elsewhere is unaffected. */
             char *composedPrefix = ComposeUTF8String(source, drawStart);
             if (composedPrefix) {
-                float advance = nvgTextBounds(vg, 0, 0, composedPrefix,
+                float advance = TkWlRTextBounds(vg, 0, 0, composedPrefix,
                                               composedPrefix + strlen(composedPrefix), NULL);
                 drawX += (double)advance;
                 free(composedPrefix);
             } else {
-                float advance = nvgTextBounds(vg, 0, 0, source, source + drawStart, NULL);
+                float advance = TkWlRTextBounds(vg, 0, 0, source, source + drawStart, NULL);
                 drawX += (double)advance;
             }
         } else {
@@ -5844,15 +5851,15 @@ TkpDrawAngledCharsInContext(
     }
 
     /* Save the current transformation state and apply rotation/clipping. */
-    nvgSave(vg);
+    TkWlRSave(vg);
     if (wsClipActive) {
-        nvgScissor(vg, (float)wsClipBox.x, (float)wsClipBox.y,
+        TkWlRScissor(vg, (float)wsClipBox.x, (float)wsClipBox.y,
                 (float)wsClipBox.width, (float)wsClipBox.height);
     }
-    nvgTranslate(vg, (float)drawX, (float)y);
+    TkWlRTranslate(vg, (float)drawX, (float)y);
     if (angle != 0.0) {
         /* NanoVG uses radians, so convert from degrees (clockwise). */
-        nvgRotate(vg, (float)(-angle * NVG_PI / 180.0));
+        TkWlRRotate(vg, (float)(-angle * TKWL_PI / 180.0));
     }
 
     /*
@@ -5866,27 +5873,27 @@ TkpDrawAngledCharsInContext(
      * composes cleanly, so this never silently drops an uncomposable
      * mark; text with an uncomposable mark falls through to the HarfBuzz
      * path below. The precomposed copy is a local scratch buffer used
-     * only for this single nvgText() call -- `source`/rangePtr and every
+     * only for this single TkWlRText() call -- `source`/rangePtr and every
      * byte-offset-based cursor/selection/bidi computation elsewhere in
      * this function still operate on the untouched original text, and a
-     * single nvgText() call advances its own pen internally, so no
+     * single TkWlRText() call advances its own pen internally, so no
      * manual per-glyph position bookkeeping is needed.
      */
     if (fullIsSimple && IsSimpleOnly(rangePtr, (int)(rangeEnd - rangePtr)) && !hasEmoji) {
-        nvgFontFaceId(vg, primaryId);
+        TkWlRFontFace(vg, primaryId);
         if (hasCombining) {
             char *composedRange = ComposeUTF8String(rangePtr, (int)(rangeEnd - rangePtr));
             if (composedRange) {
-                nvgText(vg, 0.0f, 0.0f, composedRange,
+                TkWlRText(vg, 0.0f, 0.0f, composedRange,
                         composedRange + strlen(composedRange));
                 free(composedRange);
             } else {
-                nvgText(vg, 0.0f, 0.0f, rangePtr, rangeEnd);
+                TkWlRText(vg, 0.0f, 0.0f, rangePtr, rangeEnd);
             }
         } else {
-            nvgText(vg, 0.0f, 0.0f, rangePtr, rangeEnd);
+            TkWlRText(vg, 0.0f, 0.0f, rangePtr, rangeEnd);
         }
-        nvgRestore(vg);
+        TkWlRRestore(vg);
         goto decorations;
     }
 
@@ -5908,7 +5915,7 @@ TkpDrawAngledCharsInContext(
 
         if (!WaylandShaper_ShapeString(&fontPtr->shaper, fontPtr, source, (int)numBytes, &sbuf)) {
 
-            nvgRestore(vg);
+            TkWlRRestore(vg);
 
             goto done;
 
@@ -5956,7 +5963,7 @@ TkpDrawAngledCharsInContext(
 
         bool rendered[MAX_GLYPHS] = {0};
 
-        NVGcolor fillCol = ColorFromGC(gc);
+        TkWlColor fillCol = ColorFromGC(gc);
 
         for (int i = 0; i < cluster_count; i++) {
 
@@ -5987,7 +5994,7 @@ TkpDrawAngledCharsInContext(
                     if (!OutlineFaceUsable(fontPtr, clusters[groupIdx[gg]].face_idx)) { usable = false; break; }
                 }
                 if (usable) {
-                    nvgFillColor(vg, fillCol);
+                    TkWlRFillColor(vg, fillCol);
                     for (int gg = 0; gg < groupN; gg++) {
                         int gi = groupIdx[gg];
                         DrawOutlineGlyph(vg, fontPtr, clusters[gi].face_idx,
@@ -6020,19 +6027,19 @@ TkpDrawAngledCharsInContext(
 
                     for (int gg=0; gg<groupN; gg++) { int gi=groupIdx[gg]; if (DrawColorGlyph(vg, fontPtr, faceIdx, (hb_codepoint_t)clusters[gi].glyph_id, (float)clusters[gi].pen_x, (float)clusters[gi].pen_y, (float)clusters[gi].advance_x)) drew=true; }
 
-                    nvgFillColor(vg, fillCol); if (drew) { for (int k=0;k<groupN;k++) rendered[groupIdx[k]]=true; continue; }
+                    TkWlRFillColor(vg, fillCol); if (drew) { for (int k=0;k<groupN;k++) rendered[groupIdx[k]]=true; continue; }
 
                 }
 
-                int faceId = fontPtr->faces[faceIdx].nvgFontId; if (faceId < 0) faceId = primaryId; nvgFontFaceId(vg, faceId); nvgFontSize(vg, (float)fontPtr->pixelSize);
+                int faceId = fontPtr->faces[faceIdx].nvgFontId; if (faceId < 0) faceId = primaryId; TkWlRFontFace(vg, faceId); TkWlRFontSize(vg, (float)fontPtr->pixelSize);
 
-                nvgText(vg, (float)clusters[g].pen_x, (float)clusters[g].pen_y, clusters[g].text, clusters[g].text + strlen(clusters[g].text));
+                TkWlRText(vg, (float)clusters[g].pen_x, (float)clusters[g].pen_y, clusters[g].text, clusters[g].text + strlen(clusters[g].text));
 
                 for (int k=0;k<groupN;k++) rendered[groupIdx[k]]=true;
 
             } else {
                 /* Base+mark case: Thai/Lao/Khmer marks must stay attached.
-                 * The old per-codepoint nvgText() split the cluster into
+                 * The old per-codepoint TkWlRText() split the cluster into
                  * spacing glyphs (e.g. Thai  ิ +  ่ rendered to the side).
                  * Draw the whole cluster as one unit at the base pen position
                  * so HarfBuzz y_offset and zero-advance marks overlay correctly.
@@ -6050,27 +6057,27 @@ TkpDrawAngledCharsInContext(
                     int faceIdx = clusters[g0].face_idx; if (faceIdx < 0 || faceIdx >= fontPtr->nfaces) faceIdx = 0;
                     if (!IsColorBitmapFace(fontPtr, faceIdx)) {
                         int faceId = fontPtr->faces[faceIdx].nvgFontId; if (faceId < 0) faceId = primaryId;
-                        nvgFontFaceId(vg, faceId); nvgFontSize(vg, (float)fontPtr->pixelSize);
+                        TkWlRFontFace(vg, faceId); TkWlRFontSize(vg, (float)fontPtr->pixelSize);
                         /* Draw whole cluster text once at base pen */
                         const char *cstart = source + clusters[i].start_byte;
                         const char *cend = source + clusters[i].end_byte;
-                        nvgText(vg, (float)clusters[g0].pen_x, (float)clusters[g0].pen_y, cstart, cend);
+                        TkWlRText(vg, (float)clusters[g0].pen_x, (float)clusters[g0].pen_y, cstart, cend);
                     } else {
                         for (int kk=0; kk<groupN; kk++) {
                             int gi=groupIdx[kk];
                             DrawColorGlyph(vg, fontPtr, clusters[gi].face_idx, (hb_codepoint_t)clusters[gi].glyph_id,
                                            (float)clusters[gi].pen_x, (float)clusters[gi].pen_y, (float)clusters[gi].advance_x);
                         }
-                        nvgFillColor(vg, fillCol);
+                        TkWlRFillColor(vg, fillCol);
                     }
                     for (int kk=0;kk<groupN;kk++) rendered[groupIdx[kk]]=true;
                 } else {
                     for (int k=0; k<groupN && k<cpn; k++) {
                         int gi=groupIdx[k]; int faceIdx=clusters[gi].face_idx; if (faceIdx < 0 || faceIdx >= fontPtr->nfaces) faceIdx=0;
-                        if (IsColorBitmapFace(fontPtr, faceIdx)) { if (DrawColorGlyph(vg, fontPtr, faceIdx, (hb_codepoint_t)clusters[gi].glyph_id, (float)clusters[gi].pen_x, (float)clusters[gi].pen_y, (float)clusters[gi].advance_x)) { nvgFillColor(vg, fillCol); rendered[gi]=true; continue; } }
-                        int faceId = fontPtr->faces[faceIdx].nvgFontId; if (faceId < 0) faceId = primaryId; nvgFontFaceId(vg, faceId); nvgFontSize(vg, (float)fontPtr->pixelSize);
+                        if (IsColorBitmapFace(fontPtr, faceIdx)) { if (DrawColorGlyph(vg, fontPtr, faceIdx, (hb_codepoint_t)clusters[gi].glyph_id, (float)clusters[gi].pen_x, (float)clusters[gi].pen_y, (float)clusters[gi].advance_x)) { TkWlRFillColor(vg, fillCol); rendered[gi]=true; continue; } }
+                        int faceId = fontPtr->faces[faceIdx].nvgFontId; if (faceId < 0) faceId = primaryId; TkWlRFontFace(vg, faceId); TkWlRFontSize(vg, (float)fontPtr->pixelSize);
                         char single[16]={0}; int sl=cpLens[k]; if (sl>15) sl=15; memcpy(single, cpStarts[k], sl);
-                        nvgText(vg, (float)clusters[gi].pen_x, (float)clusters[gi].pen_y, single, single+sl);
+                        TkWlRText(vg, (float)clusters[gi].pen_x, (float)clusters[gi].pen_y, single, single+sl);
                         rendered[gi]=true;
                     }
                 }
@@ -6084,21 +6091,21 @@ TkpDrawAngledCharsInContext(
 
     /* Restore the transformation state. */
 
-    nvgRestore(vg);
+    TkWlRRestore(vg);
 
 decorations:
     /* Render underline and overstrike decorations if requested by the font. */
     if (fontPtr->font.fa.underline || fontPtr->font.fa.overstrike) {
         float runWidth;
 
-        nvgSave(vg);
+        TkWlRSave(vg);
         if (wsClipActive) {
-            nvgScissor(vg, (float)wsClipBox.x, (float)wsClipBox.y,
+            TkWlRScissor(vg, (float)wsClipBox.x, (float)wsClipBox.y,
                     (float)wsClipBox.width, (float)wsClipBox.height);
         }
 
-        nvgFontFaceId(vg, primaryId);
-        nvgFontSize(vg, (float)fontPtr->pixelSize);
+        TkWlRFontFace(vg, primaryId);
+        TkWlRFontSize(vg, (float)fontPtr->pixelSize);
 
         /* Skip newlines when measuring for decorations. */
         const char *decoStart = rangePtr;
@@ -6107,28 +6114,28 @@ decorations:
         while (decoStart < decoEnd && (*decoStart == '\n' || *decoStart == '\r')) decoStart++;
         while (decoEnd > decoStart && (*(decoEnd-1) == '\n' || *(decoEnd-1) == '\r')) decoEnd--;
 
-        runWidth = nvgTextBounds(vg, 0, 0, decoStart, decoEnd, NULL);
+        runWidth = TkWlRTextBounds(vg, 0, 0, decoStart, decoEnd, NULL);
 
-        nvgStrokeColor(vg, ColorFromGC(gc));
-        nvgStrokeWidth(vg, (float)fontPtr->barHeight);
+        TkWlRStrokeColor(vg, ColorFromGC(gc));
+        TkWlRStrokeWidth(vg, (float)fontPtr->barHeight);
 
         if (fontPtr->font.fa.underline) {
             float uy = (float)(y + fontPtr->underlinePos);
-            nvgBeginPath(vg);
-            nvgMoveTo(vg, (float)drawX, uy);
-            nvgLineTo(vg, (float)(drawX + runWidth), uy);
-            nvgStroke(vg);
+            TkWlRBeginPath(vg);
+            TkWlRMoveTo(vg, (float)drawX, uy);
+            TkWlRLineTo(vg, (float)(drawX + runWidth), uy);
+            TkWlRStroke(vg);
         }
 
         if (fontPtr->font.fa.overstrike) {
             float oy = (float)(y - fontPtr->font.fm.ascent / 2);
-            nvgBeginPath(vg);
-            nvgMoveTo(vg, (float)drawX, oy);
-            nvgLineTo(vg, (float)(drawX + runWidth), oy);
-            nvgStroke(vg);
+            TkWlRBeginPath(vg);
+            TkWlRMoveTo(vg, (float)drawX, oy);
+            TkWlRLineTo(vg, (float)(drawX + runWidth), oy);
+            TkWlRStroke(vg);
         }
 
-        nvgRestore(vg);
+        TkWlRRestore(vg);
     }
 done:
     /* Release the Wayland drawing context. */
@@ -6237,7 +6244,7 @@ TkpMeasureCharsInContext(
  *   Called by ttk's TextDraw() (ttkLabel.c) and other Xft-path callers
  *   to constrain subsequent text drawing to a clip region. On X11 this
  *   feeds Xft directly; here it captures the region's bounding box so
- *   TkpDrawAngledCharsInContext() can apply it as an nvgScissor() around
+ *   TkpDrawAngledCharsInContext() can apply it as an TkWlRScissor() around
  *   the NanoVG glyph and decoration draws. ttk only ever unions a single
  *   rectangle into the region it passes in, so a bounding box loses
  *   nothing versus true multi-rect clipping.
@@ -6267,7 +6274,7 @@ TkUnixSetXftClipRegion(
  * TkWaylandLoadNamedFontIntoContext --
  *
  *   Loads a Tk named font (or creates one on demand) into a specific
- *   NVG context. This is the unified entry point for all drawing code.
+ *   renderer. This is the unified entry point for all drawing code.
  *
  * Results:
  *   NanoVG font ID (>=0) on success.
@@ -6279,7 +6286,7 @@ TkUnixSetXftClipRegion(
 
 MODULE_SCOPE int
 TkWaylandLoadNamedFontIntoContext(
-    NVGcontext *vg,
+    TkWlRenderer *vg,
     const char *tkFontName)   /* e.g. "TkMenuFont", "TkDefaultFont", "sans" */
 {
     if (!vg || !tkFontName) return -1;
@@ -6305,31 +6312,31 @@ TkWaylandLoadNamedFontIntoContext(
  * TkWaylandDrawMenuText --
  *
  *   Draw a menu label string with full color-emoji support via
- *   HarfBuzz shaping.  Used by tkWaylandMenu.c: the default nvgText()
+ *   HarfBuzz shaping.  Used by tkWaylandMenu.c: the default TkWlRText()
  *   path bypassed the color-emoji pipeline (DrawColorGlyph) and fell
  *   back to the monochrome emoji face, so labels like "📋 Copy"
  *   appeared monochrome.  This wrapper reuses the same shaping +
  *   color-glyph cache as TkpDrawCharsInContext(), but draws at an
- *   explicit NVG position with an explicit NVGcolor.
+ *   explicit position with an explicit TkWlColor.
  *
  * Results:
  *   None.
  *
  * Side effects:
- *   Renders text into the given NVGcontext; may populate the color
+ *   Renders text into the given renderer; may populate the color
  *   glyph cache and upload textures.
  *----------------------------------------------------------------------
  */
 
 MODULE_SCOPE void
 TkWaylandDrawMenuText(
-    NVGcontext *vg,
+    TkWlRenderer *vg,
     Tk_Font tkfont,
     float x,
     float y,
     const char *text,
     int len,
-    NVGcolor color)
+    TkWlColor color)
 {
     if (!vg || !tkfont || !text || len <= 0) return;
     WaylandFont *fontPtr = (WaylandFont *)tkfont;
@@ -6339,8 +6346,8 @@ TkWaylandDrawMenuText(
     bool hasEmoji = ContainsEmoji(text, len);
     bool plain = !hasEmoji && IsSimpleOnly(text, len);
 
-    nvgSave(vg);
-    nvgFillColor(vg, color);
+    TkWlRSave(vg);
+    TkWlRFillColor(vg, color);
 
     ShapedGlyphBuffer sbuf;
 
@@ -6357,11 +6364,11 @@ TkWaylandDrawMenuText(
             || sbuf.glyphCount <= 0 || sbuf.totalAdvance <= 0) {
         int fid = fontPtr->nvgFontId >= 0 ? fontPtr->nvgFontId
                 : EnsureNvgFont(fontPtr, vg);
-        if (fid >= 0) nvgFontFaceId(vg, fid);
-        nvgFontSize(vg, (float)fontPtr->pixelSize);
-        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
-        nvgText(vg, x, y, text, text + len);
-        nvgRestore(vg);
+        if (fid >= 0) TkWlRFontFace(vg, fid);
+        TkWlRFontSize(vg, (float)fontPtr->pixelSize);
+        TkWlRTextAlign(vg, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
+        TkWlRText(vg, x, y, text, text + len);
+        TkWlRRestore(vg);
         return;
     }
 
@@ -6376,7 +6383,7 @@ TkWaylandDrawMenuText(
                            sbuf.glyphs[i].glyphId,
                            gx, gy,
                            (float)sbuf.glyphs[i].advanceX);
-            nvgFillColor(vg, color);
+            TkWlRFillColor(vg, color);
         } else {
             WaylandFtFace *face = &fontPtr->faces[faceIdx];
             int nvgId = face->nvgFontId;
@@ -6384,9 +6391,9 @@ TkWaylandDrawMenuText(
                 nvgId = EnsureNvgFaceFont(fontPtr, faceIdx, vg);
             }
             if (nvgId < 0) continue;
-            nvgFontFaceId(vg, nvgId);
-            nvgFontSize(vg, (float)fontPtr->pixelSize);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
+            TkWlRFontFace(vg, nvgId);
+            TkWlRFontSize(vg, (float)fontPtr->pixelSize);
+            TkWlRTextAlign(vg, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
             int bo = sbuf.glyphs[i].byteOffset;
             int clen = sbuf.glyphs[i].clusterLen;
             if (bo < 0 || bo + clen > len) continue;
@@ -6404,10 +6411,10 @@ TkWaylandDrawMenuText(
             if (i > 0 && sbuf.glyphs[i].byteOffset == sbuf.glyphs[i-1].byteOffset) {
                 continue;
             }
-            nvgText(vg, gx, gy, text + bo, text + bo + clen);
+            TkWlRText(vg, gx, gy, text + bo, text + bo + clen);
         }
     }
-    nvgRestore(vg);
+    TkWlRRestore(vg);
 }
 
 /*
