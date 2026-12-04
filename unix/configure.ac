@@ -1263,16 +1263,9 @@ AC_SUBST([ATK_LIBS])
 AC_SUBST([SPEECHD_CFLAGS])
 AC_SUBST([SPEECHD_LIBS])
 
-# Add libspeechd to the link line for X11 and Wayland builds, but only
-# when accessibility is enabled (SPEECHD_LIBS is empty otherwise, and
-# this block is skipped entirely for Aqua, where enable_accessibility=no).
-# LIBS is used by both backends via @LIBS@ in Makefile.in, so a single
-# append here covers X11 and Wayland with no hard-coded "-lspeechd".
-AS_IF([test "$enable_accessibility" = "yes"], [
-  AS_IF([test "$TK_WINDOWINGSYSTEM" = "X11" -o "$TK_WINDOWINGSYSTEM" = "WAYLAND"], [
-    LIBS="$LIBS $SPEECHD_LIBS"
-  ])
-])
+# Tk does not link libspeechd.  tkSpeechd.h opens it at run time with
+# dlopen, so Tk starts on a system with no Speech Dispatcher.  The check
+# above finds only its header (SPEECHD_CFLAGS).
 
 #--------------------------------------------------------------------
 # XXX Do this last.
