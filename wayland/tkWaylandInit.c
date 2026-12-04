@@ -573,8 +573,10 @@ SwapBuffersWithDamage(
 	}
 	fprintf(stderr, "\n");
     }
-    if (!swapWithDamage(eglDisplay, eglSurface, rects,
+    if (swapWithDamage(eglDisplay, eglSurface, rects,
 	    infoPtr->damageCount)) {
+	TkWlNoteCommit(wlWindow);
+    } else {
 	if (debug) {
 	    fprintf(stderr, "tkWaylandDamage: %dx%d full failed\n", fbW, fbH);
 	}

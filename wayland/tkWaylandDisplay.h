@@ -66,6 +66,8 @@ struct TkWlWindow {
     int decorated;
     int floating;
     int shouldClose;
+    int presented;		/* A buffer was committed since the window
+				 * got its role: it is mapped. */
     int hasBuffer;		/* A buffer was committed while the
 				 * surface had no role. */
     int pendingWidth, pendingHeight;
@@ -215,6 +217,11 @@ typedef struct TkWlGlobals {
     struct zwp_text_input_manager_v3 *textInputManager;
     struct libdecor *libdecor;	/* Client-side decorations, used when
 				 * there is no decorationManager. */
+    struct wl_event_queue *popupQueue;
+				/* Queue of the xdg objects of the popups,
+				 * so that a popup can wait for its
+				 * configure with no dispatch of the input
+				 * of the windows. */
 } TkWlGlobals;
 
 MODULE_SCOPE TkWlGlobals tkWl;
@@ -256,6 +263,12 @@ MODULE_SCOPE void	TkWlSeatInit(void);
 MODULE_SCOPE void	TkWlSeatTerminate(void);
 MODULE_SCOPE void	TkWlSeatForgetWindow(TkWlWindow *window);
 MODULE_SCOPE uint32_t	TkWlLastInputSerial(void);
+MODULE_SCOPE uint32_t	TkWlPopupGrabSerial(void);
+MODULE_SCOPE void	TkWlAddPopupSurface(struct wl_surface *surface,
+			    TkWlWindow *window, int x, int y);
+MODULE_SCOPE void	TkWlMovePopupSurface(struct wl_surface *surface,
+			    int x, int y);
+MODULE_SCOPE void	TkWlRemovePopupSurface(struct wl_surface *surface);
 
 /*
  * Windows (tkWaylandSurface.c).
@@ -311,6 +324,7 @@ MODULE_SCOPE const TkWlCallbacks *TkWlGetWindowCallbacks(
 			    TkWlWindow *window);
 MODULE_SCOPE struct wl_surface *TkWlGetSurface(TkWlWindow *window);
 MODULE_SCOPE TkWlWindow *TkWlWindowFromSurface(struct wl_surface *surface);
+MODULE_SCOPE struct xdg_surface *TkWlGetXdgSurface(TkWlWindow *window);
 MODULE_SCOPE void	TkWlOutputScaleChanged(void);
 
 /*
