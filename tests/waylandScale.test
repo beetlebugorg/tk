@@ -44,18 +44,22 @@ set scaleScript {
 
 # Runs the child on the device in a headless weston with the scale 2, and
 # returns the RESULT line of the child.
-proc scaleResult {renderer {body {}} {debug 0}} {
+proc scaleResult {renderer {body {}} {debug 0} {scale120 0}} {
     if {$body eq ""} {
 	set body $::scaleScript
     }
     set script [makeFile $body scale.tcl]
     set sock tk-scale-test-[pid]
+    set wscale [expr {$scale120 ? 1 : 2}]
+    if {$scale120} {
+	set ::env(TK_WAYLAND_DEBUG_SCALE120) $scale120
+    }
     # Weston gets a runtime folder of its own, so that its socket is not
     # in the session of the desktop.  The child finds the socket by its
     # full path.
     set runtime [file tempdir]
     set wpid [exec env XDG_RUNTIME_DIR=$runtime weston --backend=headless \
-	    --renderer=pixman --scale=2 \
+	    --renderer=pixman --scale=$wscale \
 	    --width=640 --height=400 --socket=$sock --idle-time=0 \
 	    --shell=kiosk {*}[expr {$debug ? "--debug" : ""}] >& /dev/null &]
     set path [file join $runtime $sock]
@@ -81,6 +85,7 @@ proc scaleResult {renderer {body {}} {debug 0}} {
 	set ::env(WAYLAND_DISPLAY) $saved
 	unset ::env(TK_WAYLAND_RENDERER)
 	unset -nocomplain ::env(WAYLAND_DEBUG)
+	unset -nocomplain ::env(TK_WAYLAND_DEBUG_SCALE120)
 	exec kill $wpid
 	removeFile scale.tcl
 	file delete -force $runtime
@@ -198,6 +203,102 @@ test waylandScale-2.2 {a menu draws at scale 2 with indicators that have a borde
 } -body {
     menuResult gl
 } -result {1 1 1 1 1 1}
+
+# The child fills a text with tags (fonts, spacing, colors, underlines, and
+# margins) and an embedded image, at the scale 1.5.  It scrolls the text by
+# lines and by pixels, and adds and removes the tag of a hovered link.
+# After each step it compares the pixels with a full redraw of the same
+# view: they must be the same.  At a fractional scale, an edge of a line
+# that falls in the middle of a pixel let one line draw into the pixels of
+# the next, and old pieces of underlines stayed on the screen.
+set scrollScript {
+    wm geometry . 360x260
+    text .t -width 40 -height 12 -font {Helvetica 11} -wrap word \
+    	-relief flat -highlightthickness 0 -padx 4 -pady 2 \
+    	-background #1e1e1e -foreground #f2f2f2
+    pack .t -fill both -expand 1
+    .t tag configure title -font {Helvetica 14 bold} -spacing1 4 -spacing3 6
+    .t tag configure link -foreground #4c8dff -underline 1 -lmargin1 30 \
+    	-lmargin2 30
+    .t tag configure hot -foreground #ffffff -background #2563eb
+    image create photo dot -width 12 -height 12
+    dot put #ff6060 -to 0 0 12 12
+    for {set s 0} {$s < 8} {incr s} {
+        .t insert end "Section $s\n" title
+        for {set i 1} {$i <= 5} {incr i} {
+    	.t insert end "$i. A link to demo $i of section $s" \
+    		[list link d$s.$i] "\n"
+        }
+        .t image create end -image dot
+        .t insert end " Text after an image, a longer line that wraps\
+    	    around the edge of the widget.\n\n"
+    }
+    update
+    after 300
+    update
+    image create photo snapA
+    image create photo snapB
+    proc Settle {} {
+        update
+        after 80
+        update
+    }
+    proc Diff {} {
+        testsnapshot .t snapA
+        # A full redraw of the same view, with no new layout.
+        event generate .t <Expose> -x 0 -y 0 -width [winfo width .t] \
+		-height [winfo height .t]
+        Settle
+        testsnapshot .t snapB
+        set w [image width snapA]
+        set h [image height snapA]
+        set n 0
+        for {set y 0} {$y < $h} {incr y} {
+    	for {set x 0} {$x < $w} {incr x} {
+    	    if {[snapA get $x $y] ne [snapB get $x $y]} {
+    		incr n
+    	    }
+    	}
+        }
+        return $n
+    }
+    set out {}
+    foreach step {
+        {.t yview scroll 1 units}
+        {.t yview scroll 3 units}
+        {.t yview scroll 10 units}
+        {.t yview scroll -7 units}
+        {.t yview scroll 17 pixels}
+        {.t yview scroll 5 pixels}
+        {.t yview scroll -11 pixels}
+        {.t tag add hot d3.2.first d3.2.last}
+        {.t tag remove hot 1.0 end}
+    } {
+        eval $step
+        Settle
+        lappend out [Diff]
+    }
+    puts "RESULT $out"
+    exit
+}
+
+test waylandScale-3.1 {a text draws the same after a scroll at scale 1.5 (CPU)} -constraints {
+    weston
+} -body {
+    scaleResult cpu $scrollScript 0 180
+} -result {0 0 0 0 0 0 0 0 0}
+
+test waylandScale-3.2 {a text draws the same after a scroll at scale 1.5 (GL)} -constraints {
+    weston
+} -body {
+    scaleResult gl $scrollScript 0 180
+} -result {0 0 0 0 0 0 0 0 0}
+
+test waylandScale-3.3 {a text draws the same after a scroll at scale 1.25 (CPU)} -constraints {
+    weston
+} -body {
+    scaleResult cpu $scrollScript 0 150
+} -result {0 0 0 0 0 0 0 0 0}
 
 cleanupTests
 return
