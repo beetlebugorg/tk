@@ -280,9 +280,15 @@ typedef struct TkCanvas {
  *				are not yet registered using
  *				Tk_CanvasEventuallyRedraw(). It should still
  *				be done by the general canvas code.
+ * TK_ITEM_DEFAULT_FILL -	1 means that a text or a line item has the
+ *				default -fill: no script set it.  The platform
+ *				can draw such an item in its own default color
+ *				(TkpCanvasDefaultFill).  The value of the
+ *				option does not change.
  */
 
 #define FORCE_REDRAW		8
+#define TK_ITEM_DEFAULT_FILL	16
 
 /*
  * Canvas-related functions that are shared among Tk modules but not exported
@@ -294,6 +300,12 @@ MODULE_SCOPE int	TkCanvPostscriptObjCmd(TkCanvas *canvasPtr,
 MODULE_SCOPE Tcl_Size	TkCanvTranslatePath(TkCanvas *canvPtr,
 			    Tcl_Size numVertex, double *coordPtr, int closed,
 			    XPoint *outPtr);
+MODULE_SCOPE void	TkCanvNoteFill(Tk_Item *itemPtr, Tcl_Size objc,
+			    Tcl_Obj *const objv[]);
+MODULE_SCOPE int	TkCanvDefaultFill(Tk_Canvas canvas, Tk_Item *itemPtr,
+			    unsigned long *pixelPtr);
+MODULE_SCOPE int	TkpCanvasDefaultFill(Tk_Canvas canvas,
+			    unsigned long *pixelPtr);
 
 /*
  * Clamp a coordinate before converting it to an int for the bounding box of

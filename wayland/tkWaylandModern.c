@@ -31,6 +31,7 @@
 
 #include "tkInt.h"
 #include "tkEntry.h"
+#include "tkCanvas.h"
 #include "default.h"
 #include "tkWaylandInt.h"
 
@@ -736,4 +737,54 @@ TkpWidgetInnerPad(
     }
     pad -= inset;
     return pad > 0 ? pad : 0;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkpCanvasDefaultFill --
+ *
+ *	The default color of a text or a line item with the default -fill
+ *	(black), in a canvas with the modern look and the default background.
+ *	A canvas with no -background gets the background of the theme: in
+ *	the dark scheme the item is then black on a dark canvas.  The text
+ *	color of the theme takes its place.  In the light scheme the item
+ *	stays black.  The canvas finds the color at each draw, so the item
+ *	follows a change of the scheme; -fill keeps its value.
+ *
+ * Results:
+ *	1 and the pixel of the color in *pixelPtr, or 0 for no color.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkpCanvasDefaultFill(
+    Tk_Canvas canvas,
+    unsigned long *pixelPtr)
+{
+    Tk_Window tkwin = Tk_CanvasTkwin(canvas);
+    TkCanvas *canvasPtr = (TkCanvas *) canvas;
+    const char *fg;
+    XColor *xc;
+    int dark;
+
+    if (!TkWlModernLook(tkwin) || canvasPtr->bgBorder == NULL
+	    || !TkWlModernIsDefault(tkwin,
+		    Tk_NameOf3DBorder(canvasPtr->bgBorder), "background",
+		    "Background", NULL)) {
+	return 0;
+    }
+    fg = Tk_GetOption(tkwin, "foreground", "Foreground");
+    if (fg == NULL || (xc = Tk_GetColor(NULL, tkwin, fg)) == NULL) {
+	return 0;
+    }
+    dark = (0.299 * xc->red + 0.587 * xc->green + 0.114 * xc->blue)
+	    > 0.5 * 65535;
+    *pixelPtr = xc->pixel;
+    Tk_FreeColor(xc);
+    return dark;
 }

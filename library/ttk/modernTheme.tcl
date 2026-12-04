@@ -483,14 +483,18 @@ proc ttk::theme::modern::Settings {} {
 	    -background [list pressed $c(accenthover) active $c(accenthover)] \
 	    -bordercolor [list pressed $c(accenthover) active $c(accenthover)]
 
+	# Toolbutton.border: a check or radio button of this style is a
+	# segment of a segmented control (see ttkWaylandTheme.c).  The
+	# selected segment has a bold label in the high contrast set.
 	ttk::style configure Toolbutton -padding {8 4} -background $c(bg) \
-	    -bordercolor $c(bg)
+	    -fieldbackground $c(field) -bordercolor $c(border) \
+	    -fillcolor {}
 	ttk::style map Toolbutton \
-	    -background [list pressed $c(accent) selected $c(accent) \
+	    -fillcolor [list pressed $c(accent) selected $c(accent) \
 		    active $c(hover)] \
 	    -foreground [list disabled $c(disabledfg) pressed $c(accentfg) \
 		    selected $c(accentfg)] \
-	    -bordercolor [list active $c(hover)] \
+	    -font [list selected [expr {$contrast ? "ModernBoldFont" : "TkDefaultFont"}]] \
 	    -ringcolor $ring
 
 	ttk::style configure TMenubutton -padding {12 4} \
@@ -591,6 +595,13 @@ proc ttk::theme::modern::Layouts {} {
 	    Button.border -sticky nswe -children {
 		Button.padding -sticky nswe -children {
 		    Button.label -sticky nswe
+		}
+	    }
+	}
+	ttk::style layout Toolbutton {
+	    Toolbutton.border -sticky nswe -children {
+		Toolbutton.padding -sticky nswe -children {
+		    Toolbutton.label -sticky nswe
 		}
 	    }
 	}
@@ -740,6 +751,7 @@ proc ttk::theme::modern::Classic {} {
 	    *thumbHoverColor $c(thumbhover) \
 	    *trackColor $c(track) \
 	    *knobColor $c(knob) \
+	    *Canvas.foreground $c(fg) \
 	    *Menu.selectColor $c(fg) \
 	    *Scrollbar.background $c(thumb) \
 	    *Scrollbar.activeBackground $c(thumbhover) \

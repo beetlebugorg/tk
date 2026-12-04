@@ -300,6 +300,14 @@ labelframe .lbl -text "Steps:"
 pack .c1 .c2 .c3 -in .lbl
 pack .lbl
 .CE
+.SH "PLATFORM NOTES"
+.PP
+On Wayland, while the ttk theme \fBmodern\fR is in use, a checkbutton with
+\fB\-indicatoron\fR false and the default \fB\-offrelief\fR draws as a
+segment of a segmented control: a round box, with the accent color when it
+is selected. Buttons of the same class with no indicator that touch at the
+left or the right edge, with the same top and height, form one control. See
+\fBcolorscheme\fR(n).
 .SH "SEE ALSO"
 button(n), options(n), radiobutton(n), ttk::checkbutton(n)
 .SH KEYWORDS
