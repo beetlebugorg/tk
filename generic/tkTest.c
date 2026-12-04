@@ -189,6 +189,7 @@ static Tcl_ObjCmdProc2 TestwrapperObjCmd;
 static Tcl_ObjCmdProc2 TestxfocusObjCmd;
 #endif
 #if defined(TK_USE_WAYLAND)
+static Tcl_ObjCmdProc2 TestwaylandcursorsObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandfdObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandkeyObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandscaleObjCmd;
@@ -288,6 +289,8 @@ Tktest_Init(
     Tcl_CreateObjCommand2(interp, "testxfocus", TestxfocusObjCmd,
 	    Tk_MainWindow(interp), NULL);
 #else
+    Tcl_CreateObjCommand2(interp, "testwaylandcursors",
+	    TestwaylandcursorsObjCmd, NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testwaylandfd", TestwaylandfdObjCmd,
 	    NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testwaylandkey", TestwaylandkeyObjCmd,
@@ -2100,6 +2103,39 @@ TestwrapperObjCmd(
 }
 
 #if defined(TK_USE_WAYLAND)
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandcursorsObjCmd --
+ *
+ *	Usage: testwaylandcursors.  Checks the table of the built-in
+ *	cursors of the Wayland port against the sizes of their bitmaps.
+ *
+ * Results:
+ *	The names of the entries that are not valid: an empty list when
+ *	the table is right.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandcursorsObjCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    if (objc != 1) {
+	Tcl_WrongNumArgs(interp, 1, objv, NULL);
+	return TCL_ERROR;
+    }
+    Tcl_SetObjResult(interp, TkWlTestCursorTable());
+    return TCL_OK;
+}
+
 /*
  *----------------------------------------------------------------------
  *
