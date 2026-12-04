@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#17 Add a CPU device to the Wayland port · Tk on Wayland</title>
+<meta name="description" content="Step 10 of the Tk Wayland stack: Add a CPU device to the Wayland port.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="../index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr16.html">← #16 GL device</a><a rel="next" href="pr18.html">#18 Notifier copies →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
+<nav class="strip" aria-label="The stack, step by step">
+<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Damage">#11</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
+<li><a class="pill done" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
+<li><a class="pill done" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
+<li><a class="pill done" href="../steps/pr16.html" title="GL device">#16</a></li>
+<li><a class="pill now" href="../steps/pr17.html" aria-current="page" title="CPU device">#17</a></li>
+<li><a class="pill todo" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<li><a class="pill todo" href="../steps/pr19.html" title="Faster start">#19</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
+<li><a class="pill todo" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr23.html" title="Menu width">#23</a></li>
+<li><a class="pill todo" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr22.html" title="Modern theme">#22</a></li>
+<li><a class="pill todo" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
+<li><a class="pill todo" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
+<li><a class="pill todo" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
+</ul></div>
+</nav>
+<p class="eyebrow">Step 10 of 24 · Renderers</p>
+<h1>Add a CPU device to the Wayland port</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/17">#17 on GitHub</a> · +2,684 −11 · on #16</p>
+
+<aside class="try" aria-labelledby="try17"><h2 id="try17">Try this step</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr17">Test build uber-step-pr17</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p><span class="mono">TK_WAYLAND_RENDERER=cpu</span> <span class="mono">wayland/bin/wish</span>: the widget demo with no GPU.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/17">the conversation of #17</a>.</p></aside>
+<div class="cols"><div class="colmain">
+<h2>Why</h2>
+<p>Tk on Wayland can now draw with no GPU and no working EGL, and tests get pixels that are the same on every run.</p>
+<h2>What it adds</h2>
+<ul><li>New <span class="mono">tkWaylandRenderCPU.c</span> implements <span class="mono">TkWlDevice</span>. NanoVG still makes the triangles; a plain C back end draws them as the GL back end does.</li><li>The present copies the target into a ring of 3 <span class="mono">wl_shm</span> buffers and commits with <span class="mono">damage_buffer</span>.</li><li><span class="mono">TK_WAYLAND_RENDERER</span> picks <span class="mono">gl</span> or <span class="mono">cpu</span>; with no value, Tk falls back to CPU when EGL does not start.</li></ul>
+<h2>Tests</h2>
+<p>New <span class="mono">waylandShm.test</span>, <span class="mono">waylandStartup.test</span>, <span class="mono">waylandScale.test</span>, and a CI workflow that runs both suites with each device. No new dependency.</p>
+</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+<ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
+<ul class="lr"><li class="ly">Xlib &amp; widgets</li></ul>
+<ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly on">Renderer interface <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly">GL device</li><li class="ly on">CPU device <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Window &amp; events <span class="muted">+25 −4</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/17/files"><code>wayland/tkWaylandInit.c</code></a> <span class="num">+13 −4</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/17/files"><code>wayland/tkWaylandSurface.c</code></a> <span class="num">+12 −0</span></li>
+</ul>
+<h3 class="fg">Renderer interface <span class="muted">+22 −5</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/17/files"><code>wayland/tkWaylandRenderNVG.c</code></a> <span class="num">+17 −3</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/17/files"><code>wayland/tkWaylandRender.h</code></a> <span class="num">+5 −2</span></li>
+</ul>
+<h3 class="fg">CPU device <span class="muted">+2,107 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/17/files"><code>wayland/tkWaylandRenderCPU.c</code></a> <span class="num">+2,107 −0</span></li>
+</ul>
+<h3 class="fg">Build &amp; tests <span class="muted">+530 −2</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/17/files"><code>.github/workflows/wayland-render.yml</code></a> <span class="num">+254 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/17/files"><code>tests/waylandShm.test</code></a> <span class="num">+98 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/17/files"><code>tests/waylandScale.test</code></a> <span class="num">+91 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/17/files"><code>tests/waylandStartup.test</code></a> <span class="num">+82 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/17/files"><code>unix/Makefile.in</code></a> <span class="num">+5 −2</span></li>
+</ul></div></div>
+<h2>Choose the device, and the results</h2>
+<h3>Environment</h3>
+<pre class="code"><code>TK_WAYLAND_RENDERER=cpu wish app.tcl <span class="cm"># or gl</span>
+<span class="cm"># unset: GL, and CPU when EGL does not start</span>
+TK_WAYLAND_DEBUG_DAMAGE=1 <span class="cm"># same lines for both devices</span></code></pre>
+<h3>CI suites, one run with each device</h3>
+<div class="tw"><table><tr><th scope="col">Suite</th><th scope="col">GL</th><th scope="col">CPU</th></tr><tr><td>Classic, 9982 tests</td><td>9038 passed, 4 failed</td><td>9037 passed, 5 failed</td></tr><tr><td>Ttk, 2066 tests</td><td>2036 passed, 0 failed</td><td>2036 passed, 0 failed</td></tr></table></div>
+<h3>Speed</h3>
+<p>A busy redraw at 60 presents per second: 46% of a core on CPU, 43.5% with GL on llvmpipe.</p>
+<h2>Details</h2><p>Step 8 of the plan. The back end keeps the triangles to the end of the frame, uses a stencil buffer for a fill that is not convex, runs the fragment program of nanovg_gl.h in C (scissor, edge antialiasing, gradient, image, text), and uses the blend and the top-left rule of GL. A target is RGBA memory with premultiplied alpha. Commits 2 and 3 compute triangle edges in double precision and snap vertices to 1/256 of a pixel. Pixels: 8 of 11 widget PNGs are the same as GL bit for bit; two CPU runs give the same PNGs. On the way it found a notifier issue with reused descriptors, which #18 addresses. GXxor and the other X functions are step 9.</p><p>The 4 failures on both devices are unixEmbed-9.4 to 9.7, as on the base. The fifth CPU failure was canvas-28.1 in the CI setup; #20 fixes it by a reset of the stencil rows after each draw. The fallback was tested with no EGL vendor: Tk starts on the CPU device, and the 11 PNGs are the same as with TK_WAYLAND_RENDERER=cpu. The workflow wayland-render.yml runs on pushes to wl-render-* branches and builds 8 configurations.</p>
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr16.html">← #16 GL device</a><a rel="next" href="pr18.html">#18 Notifier copies →</a></nav>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speed PRs · Tk on Wayland</title>
+<meta name="description" content="Seven Tk speed PRs with their measured speedups.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="index.html">Home</a></li><li><a href="index.html#accessibility">Accessibility</a></li><li><a href="index.html#features">Features</a></li><li><a href="index.html#stack">Stack</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="testing.html">How to test</a></li><li><a href="review.html">Review</a></li><li><a href="palette.html">Palette</a></li><li><a href="speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<h1>Speed PRs</h1>
+<p class="lead">Seven small Tk speed PRs, each on main. They help every windowing system, not only Wayland.</p>
+<div class="tw"><table><tr><th scope="col">PR</th><th scope="col">Change</th><th scope="col">Case</th><th scope="col">Speedup</th></tr><tr><td><a href="https://github.com/beetlebugorg/tk/pull/1">#1</a></td><td>Delete the bindings of an object with no table scan</td><td>.c delete all, 10,000 bound items</td><td class="numc">58×</td></tr><tr><td><a href="https://github.com/beetlebugorg/tk/pull/2">#2</a></td><td>Skip the migration of an empty hash table</td><td>listbox delete 0, insert end</td><td class="numc">91×</td></tr><tr><td><a href="https://github.com/beetlebugorg/tk/pull/6">#6</a></td><td>Compute the listbox max width when it is used</td><td>delete widest, 20,000 items</td><td class="numc">623×</td></tr><tr><td><a href="https://github.com/beetlebugorg/tk/pull/7">#7</a></td><td>Cache color names of the photo list format</td><td>put 200×100 named colors</td><td class="numc">108×</td></tr><tr><td><a href="https://github.com/beetlebugorg/tk/pull/8">#8</a></td><td>Try the list format first for list data</td><td>64 puts of a 64×64 list</td><td class="numc">4.1×</td></tr><tr><td><a href="https://github.com/beetlebugorg/tk/pull/9">#9</a></td><td>Keep the last content window of each pack</td><td>pack 20,000 frames</td><td class="numc">36.5×</td></tr><tr><td><a href="https://github.com/beetlebugorg/tk/pull/10">#10</a></td><td>Skip the UTF-8 decode of ASCII in text index</td><td>.t index on a 1 MB line</td><td class="numc">2.4×</td></tr></table></div>
+<p>Each case is the lowest of 7 runs on one CI runner, with the base and the branch in turns. Each PR has a control case that stays at 1.0×.</p>
+<ul>
+<li>#1: 2,000 bound items go 15.2× faster; tag delete 2.2×.</li>
+<li>#6: 5,000 items go 169× faster. With <code>-width 0</code> the scan stays in the delete.</li>
+<li>#7: 92.4× with an alpha suffix.</li>
+<li>#8: 3.3× for 10 puts of a 512×512 list.</li>
+<li>#9: 9.2× for 5,000 frames.</li>
+<li>#10: 1.9× for <code>+N chars</code>.</li>
+</ul>
+<p>All seven are in the test builds from uber-2026.12.04-1 on.</p>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

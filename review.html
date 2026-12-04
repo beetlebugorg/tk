@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The review round · Tk on Wayland</title>
+<meta name="description" content="The review round of the Tk Wayland stack: counts, blockers, and fixes.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="index.html">Home</a></li><li><a href="index.html#accessibility">Accessibility</a></li><li><a href="index.html#features">Features</a></li><li><a href="index.html#stack">Stack</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="testing.html">How to test</a></li><li><a href="review.html">Review</a></li><li><a href="palette.html">Palette</a></li><li><a href="speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<h1>The review round</h1>
+<p class="lead">A review of 22 PRs, #3 to #5 and #11 to #29, with two sanitizer runs. Findings are the normal next step of a large port. Each one has a fix in progress.</p>
+<ul class="facts"><li><b>0</b> UBSan errors in the full suites, GL and CPU</li><li><b>0</b> compiler warnings with <code>-Wall -Wextra</code> at #29</li><li><b>10</b> new test files across the stack</li><li><b>4 · 34</b> blocker and major items</li></ul>
+<h2>What held</h2>
+<p>The suites under the sanitizers pass with the totals of a plain build: at #29, 10,007 classic tests and 2,066 ttk tests on each device. The Wayland test files of the range pass. Each PR adds tests or keeps the suite totals of its base.</p>
+<h2>The four blocker items</h2>
+<ul>
+<li><a href="steps/pr12.html">#12</a>: close the connection after Tk destroys its windows at exit. The exit handler of Wayland ran before the handler that destroys the windows. Fix in progress.</li>
+<li><a href="steps/pr16.html">#16</a>: free the three fonts that each popup renderer loads. Fix in progress.</li>
+<li><a href="steps/pr28.html">#28</a>: one menubar setup timer for each toplevel. Fix in progress.</li>
+<li><a href="steps/pr28.html">#28</a>: clear the menu stack when its toplevel goes. Fix in progress.</li>
+</ul>
+<h2>Common major items</h2>
+<ul><li>Docs for the new commands and variables in <code>doc/*.n</code>.</li><li>Header comment blocks in the Tk style.</li><li>More tests: key repeat, outputs, scale, theme switch.</li><li>A palette of our own for the theme (see <a href="palette.html">the palette</a>).</li></ul>
+<h2>Counts</h2>
+<div class="tw"><table><tr><th scope="col">Kind</th><th scope="col">Items</th></tr><tr><td>Blocker</td><td>4</td></tr><tr><td>Major</td><td>34</td></tr><tr><td>Minor</td><td>91</td></tr><tr><td>Nit</td><td>36</td></tr></table></div>
+<p>Many leaks that LSan lists are in code older than the stack. The review records them for later. One more item is in Tcl, not Tk: at exit, <code>getenv</code> in a library destructor can read the environment after Tcl has finalized it. A fix is on a branch of the Tcl fork, with no PR yet. #30 and #31 came after the round.</p>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

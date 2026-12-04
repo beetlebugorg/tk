@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture · Tk on Wayland</title>
+<meta name="description" content="Six diagrams of the Tk Wayland port.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="index.html">Home</a></li><li><a href="index.html#accessibility">Accessibility</a></li><li><a href="index.html#features">Features</a></li><li><a href="index.html#stack">Stack</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="testing.html">How to test</a></li><li><a href="review.html">Review</a></li><li><a href="palette.html">Palette</a></li><li><a href="speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<h1>Architecture</h1><p class="lead">Six diagrams, made from the code of the stack. Each box is a link to the step that adds it. Each diagram has a text version.</p><nav aria-label="Diagrams"><ol><li><a href="#d-glfw">From GLFW to Tk’s own Wayland client</a></li><li><a href="#d-layers">The layers of the port now</a></li><li><a href="#d-frame">The frame path: from a change to the screen</a></li><li><a href="#d-events">The event path: from the socket to a binding</a></li><li><a href="#d-menus">Menus and popups: a tree of xdg_popups</a></li><li><a href="#d-theme">The theme: from the desktop setting to the pixels</a></li></ol></nav><section class="diagram" id="d-glfw" aria-labelledby="d-glfw-h">
+<h2 id="d-glfw-h">From GLFW to Tk’s own Wayland client</h2>
+<p></p>
+<div class="dgscroll" tabindex="0" role="region" aria-label="From GLFW to Tk’s own Wayland client, scrolls sideways"><svg class="dgsvg" viewBox="0 0 1920 1080" role="group" aria-labelledby="d-glfw-t" aria-describedby="d-glfw-d">
+<title id="d-glfw-t">Diagram: From GLFW to Tk’s own Wayland client</title>
+<desc id="d-glfw-d">Tk coregeneric/ · library/; Wayland portwayland/tkWayland*.c; GLFW 3.4windows, GL context, input, decorations; text-input-v3on a second registry (#5); libwayland-clientwith copied protocol code in wayland/; Compositor; Tk coregeneric/ · library/; Wayland portcalls TkWl* in place of glfw*; tkWaylandDisplay.cconnection, registry, seat, xkbcommon, cursors; tkWaylandSurface.cxdg_toplevel, scale, decorations, activation; libwayland-client and EGLprotocol code made by wayland-scanner at build time; Compositor</desc>
+<defs><marker id="d-glfwh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-glfwhs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-glfwn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker><marker id="d-glfwns" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker></defs>
+<foreignObject x="0" y="0" width="1920" height="1080"><div xmlns="http://www.w3.org/1999/xhtml" class="deck"><section class="dark" style="padding:52px 96px 40px 96px; display:flex; flex-direction:column; gap:14px;;position:relative;width:1920px;height:1080px;margin:0;overflow:hidden;">
+<p class="eyebrow">ARCHITECTURE 1 OF 6 · BEFORE AND AFTER #12</p>
+<p aria-hidden="true" class="ttl" style="font-size:48px; margin-top:0px;">From GLFW to Tk’s own Wayland client</p>
+<div style="display:flex; gap:48px; margin-top:8px;">
+<div class="panel">
+<p class="eyebrow">BEFORE: THE BASE, UP TO #11</p>
+<div class="fb mod" style="--i:0"><a class="bxa" href="index.html#stack" aria-label="Tk coregeneric/ · library/: open the stack"></a><p class="bn">Tk core</p><p class="bf">generic/ · library/</p></div>
+<div class="fa" aria-hidden="true"></div>
+<div class="fb mod" style="--i:1"><a class="bxa" href="index.html#stack" aria-label="Wayland portwayland/tkWayland*.c: open the stack"></a><p class="bn">Wayland port</p><p class="bf">wayland/tkWayland*.c</p></div>
+<div class="fa" aria-hidden="true"></div>
+<div style="display:flex; gap:16px;">
+<div class="fb ext" style="--i:2; flex:1"><a class="bxa" href="steps/pr12.html" aria-label="GLFW 3.4windows, GL context, input, decorations: open #12"></a><p class="bn">GLFW 3.4</p><p class="bd">windows, GL context, input, decorations</p></div>
+<div class="fb pro" style="--i:3; width:300px"><a class="bxa" href="steps/pr5.html" aria-label="text-input-v3on a second registry (#5): open #5"></a><p class="bn">text-input-v3</p><p class="bd">on a second registry (#5)</p></div>
+</div>
+<div class="fa" aria-hidden="true"></div>
+<div class="fb ext" style="--i:4"><a class="bxa" href="index.html#stack" aria-label="libwayland-clientwith copied protocol code in wayland/: open the stack"></a><p class="bn">libwayland-client</p><p class="bd">with copied protocol code in wayland/</p></div>
+<div class="fa" aria-hidden="true"></div>
+<div class="fb ext" style="--i:5"><a class="bxa" href="steps/pr12.html" aria-label="Compositor: open #12"></a><p class="bn">Compositor</p></div>
+</div>
+<div class="panel">
+<p class="eyebrow">AFTER: TK’S OWN CLIENT, FROM #12</p>
+<div class="fb mod" style="--i:6"><a class="bxa" href="index.html#stack" aria-label="Tk coregeneric/ · library/: open the stack"></a><p class="bn">Tk core</p><p class="bf">generic/ · library/</p></div>
+<div class="fa hot" aria-hidden="true"></div>
+<div class="fb mod" style="--i:7"><a class="bxa" href="steps/pr12.html" aria-label="Wayland portcalls TkWl* in place of glfw*: open #12"></a><p class="bn">Wayland port</p><p class="bf">calls TkWl* in place of glfw*</p></div>
+<div class="fa hot" aria-hidden="true"></div>
+<div style="display:flex; gap:16px;">
+<div class="fb mod hot" style="--i:8; flex:1"><a class="bxa" href="index.html#stack" aria-label="tkWaylandDisplay.cconnection, registry, seat, xkbcommon, cursors: open the stack"></a><p class="bf">tkWaylandDisplay.c</p><p class="bd">connection, registry, seat, xkbcommon, cursors</p></div>
+<div class="fb mod hot" style="--i:9; flex:1"><a class="bxa" href="steps/pr12.html" aria-label="tkWaylandSurface.cxdg_toplevel, scale, decorations, activation: open #12"></a><p class="bf">tkWaylandSurface.c</p><p class="bd">xdg_toplevel, scale, decorations, activation</p></div>
+</div>
+<div class="fa hot" aria-hidden="true"></div>
+<div class="fb ext" style="--i:10"><a class="bxa" href="steps/pr16.html" aria-label="libwayland-client and EGLprotocol code made by wayland-scanner at build time: open #16"></a><p class="bn">libwayland-client and EGL</p><p class="bd">protocol code made by wayland-scanner at build time</p></div>
+<div class="fa hot" aria-hidden="true"></div>
+<div class="fb ext" style="--i:11"><a class="bxa" href="steps/pr12.html" aria-label="Compositor: open #12"></a><p class="bn">Compositor</p></div>
+</div>
+</div>
+<div class="flegend">
+<div class="lgi"><div class="lgs mod"></div><p class="lgt">Tk module</p></div>
+<div class="lgi"><div class="lgs pro"></div><p class="lgt">protocol object</p></div>
+<div class="lgi"><div class="lgs ext"></div><p class="lgt">external</p></div>
+<div class="lgi"><div class="lgs mod" style="border-color:#F2B33D"></div><p class="lgt">new in #12</p></div>
+</div>
+
+</section>
+</div></foreignObject>
+<g aria-hidden="true"></g>
+</svg></div>
+<details><summary>Text version and links of “From GLFW to Tk’s own Wayland client”</summary>
+<ul class="dglist"><li><a href="index.html#stack">Tk coregeneric/ · library/</a></li><li><a href="index.html#stack">Wayland portwayland/tkWayland*.c</a></li><li><a href="steps/pr12.html">GLFW 3.4windows, GL context, input, decorations</a></li><li><a href="steps/pr5.html">text-input-v3on a second registry (#5)</a></li><li><a href="index.html#stack">libwayland-clientwith copied protocol code in wayland/</a></li><li><a href="steps/pr12.html">Compositor</a></li><li><a href="index.html#stack">Tk coregeneric/ · library/</a></li><li><a href="steps/pr12.html">Wayland portcalls TkWl* in place of glfw*</a></li><li><a href="index.html#stack">tkWaylandDisplay.cconnection, registry, seat, xkbcommon, cursors</a></li><li><a href="steps/pr12.html">tkWaylandSurface.cxdg_toplevel, scale, decorations, activation</a></li><li><a href="steps/pr16.html">libwayland-client and EGLprotocol code made by wayland-scanner at build time</a></li><li><a href="steps/pr12.html">Compositor</a></li></ul>
+<p>Left: the base. GLFW owned the window, the GL context, the input, and the decorations. For input methods, #5 read the registry a second time on a private queue to find the text-input manager and the seat. Right: from #12, two new files talk to libwayland-client directly. tkWaylandDisplay.c has the connection, the registry and the bound globals, the event pump, the outputs, the seat with xkbcommon, and the cursors (cursor-shape-v1, else the cursor theme). tkWaylandSurface.c has each toplevel: wl_surface, xdg_surface, xdg_toplevel, fractional-scale-v1 with viewporter, xdg-decoration or libdecor, and xdg-activation. The rest of the port calls the same shape of functions, renamed from glfw* to TkWl*, so the logic of the window, event, cursor, and drawing code stays as it was. The build generates the protocol code with wayland-scanner from wayland-protocols 1.32 or later; 10,925 lines of copied code leave the tree. Since #16, the EGL setup lives in the GL device, tkWaylandRenderGL.c.</p></details>
+</section>
+<section class="diagram" id="d-layers" aria-labelledby="d-layers-h">
+<h2 id="d-layers-h">The layers of the port now</h2>
+<p>Tk draws down the left side. Events come up the right side. The names of these layers mark each step page.</p>
+<div class="dgscroll" tabindex="0" role="region" aria-label="The layers of the port now, scrolls sideways"><svg class="dgsvg" viewBox="0 170 1920 910" role="group" aria-labelledby="d-layers-t" aria-describedby="d-layers-d">
+<title id="d-layers-t">Diagram: The layers of the port now</title>
+<desc id="d-layers-d">Tk core: generic/widgets, bindings, geometry; Tk core: library/Tcl scripts, ttk, the theme; Xlib emulationDraw.c GC.c 3D.c Image.c; Widget hooksMenu.c Button.c Font.c; Renderer interface: TkWlRenderer and TkWlDevicetkWaylandRender.h · tkWaylandRenderNVG.c (NanoVG); GL deviceEGL, framebuffers, swap with damagetkWaylandRenderGL.c; CPU deviceraster, ring of 3 wl_shm bufferstkWaylandRenderCPU.c; ; wl_display; wl_seat, xkbcommon; text-input-v3; Tcl notifier; wl_surface; xdg_toplevel; xdg_popup; fractional scale; wp_viewporter; frame callback; CompositorGNOME, KDE, Sway, Hyprland, weston</desc>
+<defs><marker id="d-layersh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-layershs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-layersn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker><marker id="d-layersns" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker></defs>
+<foreignObject x="0" y="0" width="1920" height="1080"><div xmlns="http://www.w3.org/1999/xhtml" class="deck"><section class="dark dg" style=";position:relative;width:1920px;height:1080px;margin:0;overflow:hidden;">
+<p aria-hidden="true" class="dgt">The layers of the port now</p>
+<p class="dgs">Tk draws down the left side. Events come up the right side. The names of these layers mark each step page.</p>
+
+<div class="bx mod" style="--i:0; left:96px; top:208px; width:468px; height:100px;"><a class="bxa" href="steps/pr12.html" aria-label="Tk core: generic/widgets, bindings, geometry: open #12"></a><p class="bn">Tk core: generic/</p><p class="bd">widgets, bindings, geometry</p></div>
+<div class="bx mod" style="--i:1; left:588px; top:208px; width:468px; height:100px;"><a class="bxa" href="steps/pr22.html" aria-label="Tk core: library/Tcl scripts, ttk, the theme: open #22"></a><p class="bn">Tk core: library/</p><p class="bd">Tcl scripts, ttk, the theme</p></div>
+<div class="bx mod" style="--i:2; left:96px; top:356px; width:468px; height:100px;"><a class="bxa" href="steps/pr15.html" aria-label="Xlib emulationDraw.c GC.c 3D.c Image.c: open #15"></a><p class="bn">Xlib emulation</p><p class="bf">Draw.c GC.c 3D.c Image.c</p></div>
+<div class="bx mod" style="--i:3; left:588px; top:356px; width:468px; height:100px;"><a class="bxa" href="steps/pr21.html" aria-label="Widget hooksMenu.c Button.c Font.c: open #21"></a><p class="bn">Widget hooks</p><p class="bf">Menu.c Button.c Font.c</p></div>
+<div class="bx mod hot" style="--i:4; left:96px; top:504px; width:960px; height:100px;"><a class="bxa" href="steps/pr15.html" aria-label="Renderer interface: TkWlRenderer and TkWlDevicetkWaylandRender.h · tkWaylandRenderNVG.c (NanoVG): open #15"></a><p class="bn">Renderer interface: TkWlRenderer and TkWlDevice</p><p class="bf">tkWaylandRender.h · tkWaylandRenderNVG.c (NanoVG)</p></div>
+<div class="bx dev" style="--i:5; left:96px; top:652px; width:468px; height:116px;"><a class="bxa" href="steps/pr16.html" aria-label="GL deviceEGL, framebuffers, swap with damagetkWaylandRenderGL.c: open #16"></a><p class="bn">GL device</p><p class="bd">EGL, framebuffers, swap with damage</p><p class="bf">tkWaylandRenderGL.c</p></div>
+<div class="bx dev" style="--i:6; left:588px; top:652px; width:468px; height:116px;"><a class="bxa" href="steps/pr17.html" aria-label="CPU deviceraster, ring of 3 wl_shm bufferstkWaylandRenderCPU.c: open #17"></a><p class="bn">CPU device</p><p class="bd">raster, ring of 3 wl_shm buffers</p><p class="bf">tkWaylandRenderCPU.c</p></div>
+<div class="bx lane" style="--i:7; left:1136px; top:208px; width:688px; height:544px;"><a class="bxa" href="index.html#stack" aria-label=": open the stack"></a></div>
+<p class="lbl" style="left:1160px; top:220px; width:640px; font-weight:600; color:#ECEAE4; animation-delay:400ms;">Window &amp; events</p>
+<div class="bx pro" style="--i:8; left:1160px; top:272px; width:304px; height:60px;"><a class="bxa" href="steps/pr12.html" aria-label="wl_display: open #12"></a><p class="bn">wl_display</p></div>
+<div class="bx pro" style="--i:9; left:1496px; top:272px; width:304px; height:60px;"><a class="bxa" href="steps/pr12.html" aria-label="wl_seat, xkbcommon: open #12"></a><p class="bn">wl_seat, xkbcommon</p></div>
+<div class="bx pro" style="--i:10; left:1160px; top:344px; width:304px; height:60px;"><a class="bxa" href="steps/pr5.html" aria-label="text-input-v3: open #5"></a><p class="bn">text-input-v3</p></div>
+<div class="bx mod" style="--i:11; left:1496px; top:344px; width:304px; height:60px;"><a class="bxa" href="steps/pr18.html" aria-label="Tcl notifier: open #18"></a><p class="bn">Tcl notifier</p></div>
+<div class="bx pro" style="--i:12; left:1160px; top:416px; width:304px; height:60px;"><a class="bxa" href="steps/pr12.html" aria-label="wl_surface: open #12"></a><p class="bn">wl_surface</p></div>
+<div class="bx pro" style="--i:13; left:1496px; top:416px; width:304px; height:60px;"><a class="bxa" href="steps/pr12.html" aria-label="xdg_toplevel: open #12"></a><p class="bn">xdg_toplevel</p></div>
+<div class="bx pro" style="--i:14; left:1160px; top:488px; width:304px; height:60px;"><a class="bxa" href="steps/pr13.html" aria-label="xdg_popup: open #13"></a><p class="bn">xdg_popup</p></div>
+<div class="bx pro" style="--i:15; left:1496px; top:488px; width:304px; height:60px;"><a class="bxa" href="steps/pr20.html" aria-label="fractional scale: open #20"></a><p class="bn">fractional scale</p></div>
+<div class="bx pro" style="--i:16; left:1160px; top:560px; width:304px; height:60px;"><a class="bxa" href="steps/pr20.html" aria-label="wp_viewporter: open #20"></a><p class="bn">wp_viewporter</p></div>
+<div class="bx pro" style="--i:17; left:1496px; top:560px; width:304px; height:60px;"><a class="bxa" href="steps/pr14.html" aria-label="frame callback: open #14"></a><p class="bn">frame callback</p></div>
+<p class="lbl" style="left:1160px; top:640px; width:640px; font-family:'JetBrains Mono', monospace; animation-delay:500ms;">Display.c Surface.c Popup.c<br>Key.c Notify.c Init.c</p>
+<div class="bx ext" style="--i:18; left:96px; top:820px; width:1728px; height:96px;"><a class="bxa" href="steps/pr12.html" aria-label="CompositorGNOME, KDE, Sway, Hyprland, weston: open #12"></a><p class="bn">Compositor</p><p class="bd">GNOME, KDE, Sway, Hyprland, weston</p></div>
+
+
+
+
+
+
+
+
+
+
+
+<p class="lbl acc" style="left:342px; top:782px; width:230px;">swap with damage</p>
+<p class="lbl acc" style="left:834px; top:782px; width:214px;">wl_shm commit</p>
+<p class="lbl" style="left:1492px; top:774px; width:300px;">events on the socket</p>
+<div class="legend">
+<div class="lgi"><div class="lgs mod"></div><p class="lgt">Tk module</p></div>
+<div class="lgi"><div class="lgs pro"></div><p class="lgt">protocol object</p></div>
+<div class="lgi"><div class="lgs dev"></div><p class="lgt">device</p></div>
+<div class="lgi"><div class="lgs ext"></div><p class="lgt">external</p></div>
+<div class="lgi"><div class="lgline"></div><p class="lgt">draw path</p></div>
+<div class="lgi"><div class="lgline" style="border-top-color:#6B7785"></div><p class="lgt">calls and events</p></div>
+</div>
+
+</section>
+</div></foreignObject>
+<g aria-hidden="true"><polyline class="cnl" points="330,308 330,356" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-layersh)"/>
+<polyline class="cnl" points="822,308 822,356" fill="none" stroke="#8794A2" stroke-width="3" marker-end="url(#d-layersn)"/>
+<polyline class="cnl" points="330,456 330,504" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-layersh)"/>
+<polyline class="cnl" points="822,456 822,504" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-layersh)"/>
+<polyline class="cnl" points="330,604 330,652" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-layersh)"/>
+<polyline class="cnl" points="822,604 822,652" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-layersh)"/>
+<polyline class="cnl" points="330,768 330,820" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-layersh)"/>
+<polyline class="cnl" points="822,768 822,820" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-layersh)"/>
+<polyline class="cnl" points="1480,820 1480,752" fill="none" stroke="#8794A2" stroke-width="3" marker-end="url(#d-layersn)"/>
+<polyline class="cnl" points="1136,258 1056,258" fill="none" stroke="#8794A2" stroke-width="3" marker-end="url(#d-layersn)"/>
+<polyline class="cnl" points="1056,406 1136,406" fill="none" stroke="#8794A2" stroke-width="3" marker-end="url(#d-layersn)"/></g>
+</svg></div>
+<details><summary>Text version and links of “The layers of the port now”</summary>
+<ul class="dglist"><li><a href="steps/pr12.html">Tk core: generic/widgets, bindings, geometry</a></li><li><a href="steps/pr22.html">Tk core: library/Tcl scripts, ttk, the theme</a></li><li><a href="steps/pr15.html">Xlib emulationDraw.c GC.c 3D.c Image.c</a></li><li><a href="steps/pr21.html">Widget hooksMenu.c Button.c Font.c</a></li><li><a href="steps/pr15.html">Renderer interface: TkWlRenderer and TkWlDevicetkWaylandRender.h · tkWaylandRenderNVG.c (NanoVG)</a></li><li><a href="steps/pr16.html">GL deviceEGL, framebuffers, swap with damagetkWaylandRenderGL.c</a></li><li><a href="steps/pr17.html">CPU deviceraster, ring of 3 wl_shm bufferstkWaylandRenderCPU.c</a></li><li><a href="index.html#stack"></a></li><li><a href="steps/pr12.html">wl_display</a></li><li><a href="steps/pr12.html">wl_seat, xkbcommon</a></li><li><a href="steps/pr5.html">text-input-v3</a></li><li><a href="steps/pr18.html">Tcl notifier</a></li><li><a href="steps/pr12.html">wl_surface</a></li><li><a href="steps/pr12.html">xdg_toplevel</a></li><li><a href="steps/pr13.html">xdg_popup</a></li><li><a href="steps/pr20.html">fractional scale</a></li><li><a href="steps/pr20.html">wp_viewporter</a></li><li><a href="steps/pr14.html">frame callback</a></li><li><a href="steps/pr12.html">CompositorGNOME, KDE, Sway, Hyprland, weston</a></li></ul>
+<p>This is the master map. Each step page lights the boxes that the PR changes, with these names: Tk core, Theme, Xlib &amp; widgets, Window &amp; events, Renderer interface, GL device, CPU device, and Build &amp; tests. Draw path: a widget draws through the Xlib emulation (tkWaylandDraw.c, tkWaylandGC.c, tkWayland3D.c, tkWaylandImage.c) or through its own hooks (tkWaylandMenu.c, tkWaylandButton.c, tkWaylandFont.c). Both call the renderer interface of #15 and #16: TkWlRenderer has the drawing calls, TkWlDevice has the targets and the present. NanoVG turns paths into triangles for both devices. The GL device presents with eglSwapBuffersWithDamage. The CPU device of #17 copies the changed parts into a wl_shm buffer and commits it with wl_surface.damage_buffer. Calls and events: the widget hooks call into the window layer for the window manager, popups, and menus. The compositor sends events on the Wayland socket; the Tcl notifier wakes, the window layer reads and dispatches them, and Tk core gets X events. The window layer binds wl_display, wl_seat with xkbcommon, text-input-v3, cursor-shape-v1, xdg_wm_base, fractional-scale-v1, and wp_viewporter.</p></details>
+</section>
+<section class="diagram" id="d-frame" aria-labelledby="d-frame-h">
+<h2 id="d-frame-h">The frame path: from a change to the screen</h2>
+<p>One present for each frame callback of the compositor, with only the changed rectangles.</p>
+<div class="dgscroll" tabindex="0" role="region" aria-label="The frame path: from a change to the screen, scrolls sideways"><svg class="dgsvg" viewBox="0 170 1920 910" role="group" aria-labelledby="d-frame-t" aria-describedby="d-frame-d">
+<title id="d-frame-t">Diagram: The frame path: from a change to the screen</title>
+<desc id="d-frame-d">1 · A changeAn event or a configure changes a widget. Tk runs its display proc at idle time.; 2 · DrawTkWaylandBeginDraw binds the target of the window. The widget draws through the renderer.; 3 · DamageTkWaylandEndDraw adds the drawn rectangle. Up to 8 rectangles, else one bounding box.; 4 · Wait for the framerenderFBO holds the present while TkWlFramePending is true. Redraws add up.; 5 · PresentGL: eglSwapBuffersWithDamage. CPU: copy the changed parts to a wl_shm buffer, damage_buffer.; 6 · Next frameTkWlRequestFrame asked for wl_surface.frame. Its done event wakes the notifier.</desc>
+<defs><marker id="d-frameh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-framehs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-framen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker><marker id="d-framens" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker></defs>
+<foreignObject x="0" y="0" width="1920" height="1080"><div xmlns="http://www.w3.org/1999/xhtml" class="deck"><section class="dark dg" style=";position:relative;width:1920px;height:1080px;margin:0;overflow:hidden;">
+<p aria-hidden="true" class="dgt">The frame path: from a change to the screen</p>
+<p class="dgs">One present for each frame callback of the compositor, with only the changed rectangles.</p>
+
+<div class="bx mod" style="--i:0; left:96px; top:232px; width:440px; height:180px;"><a class="bxa" href="steps/pr14.html" aria-label="1 · A changeAn event or a configure changes a widget. Tk runs its display proc at idle time.: open #14"></a><p class="bn"><span class="bnum">1</span> · A change</p><p class="bd">An event or a configure changes a widget. Tk runs its display proc at idle time.</p></div>
+<div class="bx mod" style="--i:1; left:740px; top:232px; width:440px; height:180px;"><a class="bxa" href="steps/pr15.html" aria-label="2 · DrawTkWaylandBeginDraw binds the target of the window. The widget draws through the renderer.: open #15"></a><p class="bn"><span class="bnum">2</span> · Draw</p><p class="bd">TkWaylandBeginDraw binds the target of the window. The widget draws through the renderer.</p></div>
+<div class="bx mod" style="--i:2; left:1384px; top:232px; width:440px; height:180px;"><a class="bxa" href="steps/pr11.html" aria-label="3 · DamageTkWaylandEndDraw adds the drawn rectangle. Up to 8 rectangles, else one bounding box.: open #11"></a><p class="bn"><span class="bnum">3</span> · Damage</p><p class="bd">TkWaylandEndDraw adds the drawn rectangle. Up to 8 rectangles, else one bounding box.</p></div>
+<div class="bx mod" style="--i:3; left:1384px; top:560px; width:440px; height:180px;"><a class="bxa" href="steps/pr14.html" aria-label="4 · Wait for the framerenderFBO holds the present while TkWlFramePending is true. Redraws add up.: open #14"></a><p class="bn"><span class="bnum">4</span> · Wait for the frame</p><p class="bd">renderFBO holds the present while TkWlFramePending is true. Redraws add up.</p></div>
+<div class="bx dev" style="--i:4; left:740px; top:560px; width:440px; height:180px;"><a class="bxa" href="steps/pr11.html" aria-label="5 · PresentGL: eglSwapBuffersWithDamage. CPU: copy the changed parts to a wl_shm buffer, damage_buffer.: open #11"></a><p class="bn"><span class="bnum">5</span> · Present</p><p class="bd">GL: eglSwapBuffersWithDamage. CPU: copy the changed parts to a wl_shm buffer, damage_buffer.</p></div>
+<div class="bx pro" style="--i:5; left:96px; top:560px; width:440px; height:180px; border-radius:24px;"><a class="bxa" href="steps/pr12.html" aria-label="6 · Next frameTkWlRequestFrame asked for wl_surface.frame. Its done event wakes the notifier.: open #12"></a><p class="bn"><span class="bnum">6</span> · Next frame</p><p class="bd">TkWlRequestFrame asked for wl_surface.frame. Its done event wakes the notifier.</p></div>
+
+
+
+
+
+<p class="lbl acc" style="left:740px; top:428px; width:440px;">Text is measured here, at the scale of this window (#30).</p>
+<p class="lbl acc" style="left:740px; top:756px; width:440px;">Scale: the buffer has device pixels; wp_viewport shows it at the logical size.</p>
+<p class="lbl" style="left:1384px; top:756px; width:440px;">A window that the compositor does not show presents again after 1 s (#14).</p>
+<p class="lbl" style="left:96px; top:756px; width:440px;">A forced present, such as after a configure, does not wait.</p>
+<div class="legend">
+<div class="lgi"><div class="lgs mod"></div><p class="lgt">Tk module</p></div>
+<div class="lgi"><div class="lgs dev"></div><p class="lgt">device</p></div>
+<div class="lgi"><div class="lgs pro"></div><p class="lgt">protocol object</p></div>
+<div class="lgi"><div class="lgline"></div><p class="lgt">the path of one frame</p></div>
+</div>
+
+</section>
+</div></foreignObject>
+<g aria-hidden="true"><polyline class="cnl" points="536,322 740,322" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-frameh)"/>
+<polyline class="cnl" points="1180,322 1384,322" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-frameh)"/>
+<polyline class="cnl" points="1604,412 1604,560" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-frameh)"/>
+<polyline class="cnl" points="1384,650 1180,650" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-frameh)"/>
+<polyline class="cnl" points="740,650 536,650" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-frameh)"/></g>
+</svg></div>
+<details><summary>Text version and links of “The frame path: from a change to the screen”</summary>
+<ul class="dglist"><li><a href="steps/pr14.html">1 · A changeAn event or a configure changes a widget. Tk runs its display proc at idle time.</a></li><li><a href="steps/pr15.html">2 · DrawTkWaylandBeginDraw binds the target of the window. The widget draws through the renderer.</a></li><li><a href="steps/pr11.html">3 · DamageTkWaylandEndDraw adds the drawn rectangle. Up to 8 rectangles, else one bounding box.</a></li><li><a href="steps/pr14.html">4 · Wait for the framerenderFBO holds the present while TkWlFramePending is true. Redraws add up.</a></li><li><a href="steps/pr11.html">5 · PresentGL: eglSwapBuffersWithDamage. CPU: copy the changed parts to a wl_shm buffer, damage_buffer.</a></li><li><a href="steps/pr12.html">6 · Next frameTkWlRequestFrame asked for wl_surface.frame. Its done event wakes the notifier.</a></li></ul>
+<p>Step 1: a change makes a widget schedule its display proc at idle time. Step 2: TkWaylandBeginDraw (tkWaylandInit.c) gets the content scale of the window and calls CheckMeasureScale, so text is measured at the scale of the drawing (#30). The widget draws into the backing store of its toplevel through the renderer. Step 3: TkWaylandEndDraw adds the bounds of the drawn window, cut to its clip, with TkWaylandAddDamage (#11). TkScrollWindow adds its source and destination. Step 4: the setup proc of the notifier calls TkWaylandDisplayAllWindows, and renderFBO presents a window only when its last frame callback has come (#14). Step 5: the device presents with the damage list (#16, #17, #19). Step 6: before the commit, TkWlRequestFrame asks for wl_surface.frame; the done event arrives on the socket and wakes the notifier, so no timer runs. Scale: with fractional-scale-v1 and viewporter, the buffer has the device pixels and the viewport destination is the logical size; menus and popups do the same since #20. Measured in #14: a label that changes every 2 ms went from 120 to 60 presents per second on a 60 Hz output, with about 20% less processor time.</p></details>
+</section>
+<section class="diagram" id="d-events" aria-labelledby="d-events-h">
+<h2 id="d-events-h">The event path: from the socket to a binding</h2>
+<p>The compositor writes to one socket. Tcl’s own event loop reads it, so Tk needs no thread and no polling.</p>
+<div class="dgscroll" tabindex="0" role="region" aria-label="The event path: from the socket to a binding, scrolls sideways"><svg class="dgsvg" viewBox="0 170 1920 910" role="group" aria-labelledby="d-events-t" aria-describedby="d-events-d">
+<title id="d-events-t">Diagram: The event path: from the socket to a binding</title>
+<desc id="d-events-d">1 · CompositorSends input, configure, and frame events on the socket.; 2 · Watched fdNotify.c watches a copy of the fd, made with F_DUPFD_CLOEXEC.; 3 · Tcl notifierThe file handler wakes the Tcl event loop.; 4 · Read, dispatchTkWlPollEvents: prepare_read, read_events, dispatch_pending.; 5 · ListenersKeys with xkbcommon, pointer, text-input-v3, configure, frame done.; 6 · X eventsTk_QueueWindowEvent puts an XEvent on the Tcl queue.; 7 · BindingsTk_HandleEvent runs the bindings of the window.; PopupsInput on an xdg_popup goes to the window that posted it (#13).</desc>
+<defs><marker id="d-eventsh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-eventshs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-eventsn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker><marker id="d-eventsns" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker></defs>
+<foreignObject x="0" y="0" width="1920" height="1080"><div xmlns="http://www.w3.org/1999/xhtml" class="deck"><section class="dark dg" style=";position:relative;width:1920px;height:1080px;margin:0;overflow:hidden;">
+<p aria-hidden="true" class="dgt">The event path: from the socket to a binding</p>
+<p class="dgs">The compositor writes to one socket. Tcl’s own event loop reads it, so Tk needs no thread and no polling.</p>
+
+<div class="bx ext" style="--i:0; left:96px; top:240px; width:380px; height:170px;"><a class="bxa" href="steps/pr12.html" aria-label="1 · CompositorSends input, configure, and frame events on the socket.: open #12"></a><p class="bn"><span class="bnum">1</span> · Compositor</p><p class="bd">Sends input, configure, and frame events on the socket.</p></div>
+<div class="bx mod" style="--i:1; left:545px; top:240px; width:380px; height:170px;"><a class="bxa" href="steps/pr18.html" aria-label="2 · Watched fdNotify.c watches a copy of the fd, made with F_DUPFD_CLOEXEC.: open #18"></a><p class="bn"><span class="bnum">2</span> · Watched fd</p><p class="bd">Notify.c watches a copy of the fd, made with F_DUPFD_CLOEXEC.</p></div>
+<div class="bx mod" style="--i:2; left:994px; top:240px; width:380px; height:170px;"><a class="bxa" href="steps/pr18.html" aria-label="3 · Tcl notifierThe file handler wakes the Tcl event loop.: open #18"></a><p class="bn"><span class="bnum">3</span> · Tcl notifier</p><p class="bd">The file handler wakes the Tcl event loop.</p></div>
+<div class="bx mod" style="--i:3; left:1443px; top:240px; width:380px; height:170px;"><a class="bxa" href="steps/pr12.html" aria-label="4 · Read, dispatchTkWlPollEvents: prepare_read, read_events, dispatch_pending.: open #12"></a><p class="bn"><span class="bnum">4</span> · Read, dispatch</p><p class="bd">TkWlPollEvents: prepare_read, read_events, dispatch_pending.</p></div>
+<div class="bx pro" style="--i:4; left:1443px; top:560px; width:380px; height:170px; border-radius:24px;"><a class="bxa" href="steps/pr5.html" aria-label="5 · ListenersKeys with xkbcommon, pointer, text-input-v3, configure, frame done.: open #5"></a><p class="bn"><span class="bnum">5</span> · Listeners</p><p class="bd">Keys with xkbcommon, pointer, text-input-v3, configure, frame done.</p></div>
+<div class="bx mod" style="--i:5; left:994px; top:560px; width:380px; height:170px;"><a class="bxa" href="steps/pr12.html" aria-label="6 · X eventsTk_QueueWindowEvent puts an XEvent on the Tcl queue.: open #12"></a><p class="bn"><span class="bnum">6</span> · X events</p><p class="bd">Tk_QueueWindowEvent puts an XEvent on the Tcl queue.</p></div>
+<div class="bx mod" style="--i:6; left:545px; top:560px; width:380px; height:170px;"><a class="bxa" href="steps/pr12.html" aria-label="7 · BindingsTk_HandleEvent runs the bindings of the window.: open #12"></a><p class="bn"><span class="bnum">7</span> · Bindings</p><p class="bd">Tk_HandleEvent runs the bindings of the window.</p></div>
+<div class="bx mod" style="--i:7; left:96px; top:560px; width:380px; height:170px; border-style:dashed;"><a class="bxa" href="steps/pr13.html" aria-label="PopupsInput on an xdg_popup goes to the window that posted it (#13).: open #13"></a><p class="bn">Popups</p><p class="bd">Input on an xdg_popup goes to the window that posted it (#13).</p></div>
+
+
+
+
+
+
+<p class="lbl acc" style="left:545px; top:426px; width:380px;">#18: a copy of each watched fd, so a reused number never confuses epoll.</p>
+<p class="lbl" style="left:1443px; top:746px; width:380px;">Key repeat runs on a Tcl timer from repeat_info (#12).</p>
+<p class="lbl" style="left:994px; top:746px; width:380px;">Key.c and MouseEvent.c build the events.</p>
+<p class="lbl" style="left:545px; top:746px; width:380px;">Input methods: &lt;&lt;TkStartIMEMarkedText&gt;&gt; and the other IME events (#5).</p>
+<div class="legend">
+<div class="lgi"><div class="lgs mod"></div><p class="lgt">Tk module</p></div>
+<div class="lgi"><div class="lgs pro"></div><p class="lgt">protocol object</p></div>
+<div class="lgi"><div class="lgs ext"></div><p class="lgt">external</p></div>
+<div class="lgi"><div class="lgline"></div><p class="lgt">the path of one event</p></div>
+</div>
+
+</section>
+</div></foreignObject>
+<g aria-hidden="true"><polyline class="cnl" points="476,325 545,325" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-eventsh)"/>
+<polyline class="cnl" points="925,325 994,325" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-eventsh)"/>
+<polyline class="cnl" points="1374,325 1443,325" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-eventsh)"/>
+<polyline class="cnl" points="1633,410 1633,560" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-eventsh)"/>
+<polyline class="cnl" points="1443,645 1374,645" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-eventsh)"/>
+<polyline class="cnl" points="994,645 925,645" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-eventsh)"/></g>
+</svg></div>
+<details><summary>Text version and links of “The event path: from the socket to a binding”</summary>
+<ul class="dglist"><li><a href="steps/pr12.html">1 · CompositorSends input, configure, and frame events on the socket.</a></li><li><a href="steps/pr18.html">2 · Watched fdNotify.c watches a copy of the fd, made with F_DUPFD_CLOEXEC.</a></li><li><a href="steps/pr18.html">3 · Tcl notifierThe file handler wakes the Tcl event loop.</a></li><li><a href="steps/pr12.html">4 · Read, dispatchTkWlPollEvents: prepare_read, read_events, dispatch_pending.</a></li><li><a href="steps/pr5.html">5 · ListenersKeys with xkbcommon, pointer, text-input-v3, configure, frame done.</a></li><li><a href="steps/pr12.html">6 · X eventsTk_QueueWindowEvent puts an XEvent on the Tcl queue.</a></li><li><a href="steps/pr12.html">7 · BindingsTk_HandleEvent runs the bindings of the window.</a></li><li><a href="steps/pr13.html">PopupsInput on an xdg_popup goes to the window that posted it (#13).</a></li></ul>
+<p>1: the compositor writes events to the Wayland socket. 2: the notifier of the port (tkWaylandNotify.c) gives Tcl a copy of each descriptor that it watches: the display, IBus, and the AT-SPI bus (#18). The copy closes when the handler goes. 3: Tcl’s notifier (epoll on Linux) wakes the event loop. 4: TkWlPollEvents in tkWaylandDisplay.c reads with prepare_read, read_events, and dispatch_pending. 5: libwayland calls the listeners: the keyboard with the keymap of the compositor in xkbcommon, the pointer with axis_value120 for high-resolution scroll, text-input-v3 for preedit and commit strings, the xdg configure events, and the frame done events of #14. 6: Key.c and MouseEvent.c turn input into XEvents and queue them with Tk_QueueWindowEvent. 7: Tk_HandleEvent runs the bindings. The popups of #13 have their own surfaces; the seat gives their input to the window that posted them, in the coordinates of that window, so the menu code sees one window.</p></details>
+</section>
+<section class="diagram" id="d-menus" aria-labelledby="d-menus-h">
+<h2 id="d-menus-h">Menus and popups: a tree of xdg_popups</h2>
+<p>The compositor places each menu from an anchor, so a menu can leave its window. A posted menu holds a grab.</p>
+<div class="dgscroll" tabindex="0" role="region" aria-label="Menus and popups: a tree of xdg_popups, scrolls sideways"><svg class="dgsvg" viewBox="0 170 1920 910" role="group" aria-labelledby="d-menus-t" aria-describedby="d-menus-d">
+<title id="d-menus-t">Diagram: Menus and popups: a tree of xdg_popups</title>
+<desc id="d-menus-d">xdg_toplevelthe window that has the menubar; Menubara wl_subsurface: a part of its window; Menu: xdg_popupparent: the toplevel; xdg_positioneranchor: the entry; FLIP_Y, SLIDE_X, SLIDE_Y; Cascade: xdg_popupparent: the menu; xdg_positioneranchor: the entry row; FLIP_X, SLIDE_X, SLIDE_Y; GrabA press serial goes to xdg_popup_grab; cascades take the same grab. On popup_done, Tk unposts all menus at idle time.; Keyboard (#28, #29)F10 or Alt+letter: menubarkey posts the menu.Escape closes one level.Left, Right: the next menubar entry; the underlines stay.The highlight clears when the last menu closes.</desc>
+<defs><marker id="d-menush" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-menushs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-menusn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker><marker id="d-menusns" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker></defs>
+<foreignObject x="0" y="0" width="1920" height="1080"><div xmlns="http://www.w3.org/1999/xhtml" class="deck"><section class="dark dg" style=";position:relative;width:1920px;height:1080px;margin:0;overflow:hidden;">
+<p aria-hidden="true" class="dgt">Menus and popups: a tree of xdg_popups</p>
+<p class="dgs">The compositor places each menu from an anchor, so a menu can leave its window. A posted menu holds a grab.</p>
+
+<div class="bx pro" style="--i:0; left:96px; top:240px; width:380px; height:130px; border-radius:24px;"><a class="bxa" href="steps/pr12.html" aria-label="xdg_toplevelthe window that has the menubar: open #12"></a><p class="bn">xdg_toplevel</p><p class="bd">the window that has the menubar</p></div>
+<div class="bx pro" style="--i:1; left:96px; top:450px; width:380px; height:150px; border-radius:24px;"><a class="bxa" href="steps/pr29.html" aria-label="Menubara wl_subsurface: a part of its window: open #29"></a><p class="bn">Menubar</p><p class="bd">a wl_subsurface: a part of its window</p></div>
+<div class="bx pro hot" style="--i:2; left:556px; top:240px; width:380px; height:130px; border-radius:24px;"><a class="bxa" href="steps/pr13.html" aria-label="Menu: xdg_popupparent: the toplevel: open #13"></a><p class="bn">Menu: xdg_popup</p><p class="bd">parent: the toplevel</p></div>
+<div class="bx pro" style="--i:3; left:556px; top:450px; width:380px; height:150px; border-radius:24px;"><a class="bxa" href="steps/pr13.html" aria-label="xdg_positioneranchor: the entry; FLIP_Y, SLIDE_X, SLIDE_Y: open #13"></a><p class="bn">xdg_positioner</p><p class="bd">anchor: the entry; FLIP_Y, SLIDE_X, SLIDE_Y</p></div>
+<div class="bx pro hot" style="--i:4; left:1016px; top:240px; width:380px; height:130px; border-radius:24px;"><a class="bxa" href="steps/pr13.html" aria-label="Cascade: xdg_popupparent: the menu: open #13"></a><p class="bn">Cascade: xdg_popup</p><p class="bd">parent: the menu</p></div>
+<div class="bx pro" style="--i:5; left:1016px; top:450px; width:380px; height:150px; border-radius:24px;"><a class="bxa" href="steps/pr13.html" aria-label="xdg_positioneranchor: the entry row; FLIP_X, SLIDE_X, SLIDE_Y: open #13"></a><p class="bn">xdg_positioner</p><p class="bd">anchor: the entry row; FLIP_X, SLIDE_X, SLIDE_Y</p></div>
+<div class="bx mod" style="--i:6; left:556px; top:660px; width:840px; height:130px; border-style:dashed;"><a class="bxa" href="steps/pr13.html" aria-label="GrabA press serial goes to xdg_popup_grab; cascades take the same grab. On popup_done, Tk unposts all menus at idle time.: open #13"></a><p class="bn">Grab</p><p class="bd">A press serial goes to xdg_popup_grab; cascades take the same grab. On popup_done, Tk unposts all menus at idle time.</p></div>
+<div class="bx lane" style="--i:7; left:1476px; top:240px; width:348px; height:550px; justify-content:flex-start; gap:12px; padding:18px 20px;"><a class="bxa" href="steps/pr28.html" aria-label="Keyboard (#28, #29)F10 or Alt+letter: menubarkey posts the menu.Escape closes one level.Left, Right: the next menubar entry; the underlines stay.The highlight clears when the last menu closes.: open #28"></a><p class="bn">Keyboard (#28, #29)</p><p class="bd">F10 or Alt+letter: <span class="mono">menubarkey</span> posts the menu.</p><p class="bd">Escape closes one level.</p><p class="bd">Left, Right: the next menubar entry; the underlines stay.</p><p class="bd">The highlight clears when the last menu closes.</p></div>
+
+
+
+
+
+<p class="lbl" style="left:96px; top:640px; width:380px;">Menus draw at the scale of their window (#20).</p>
+<p class="lbl" style="left:96px; top:806px; width:1300px;">The shadow is in the popup surface; the window geometry is the menu, so a press on the shadow is outside (#21).</p>
+<div class="legend">
+<div class="lgi"><div class="lgs pro"></div><p class="lgt">protocol object</p></div>
+<div class="lgi"><div class="lgs mod" style="border-style:dashed"></div><p class="lgt">rule or note</p></div>
+<div class="lgi"><div class="lgline"></div><p class="lgt">parent link of a posted cascade</p></div>
+<div class="lgi"><div class="lgline" style="border-top:2px dashed #6B7785"></div><p class="lgt">places</p></div>
+</div>
+
+</section>
+</div></foreignObject>
+<g aria-hidden="true"><polyline class="cnl" points="476,305 556,305" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-menush)"/>
+<polyline class="cnl" points="936,305 1016,305" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-menush)"/>
+<polyline class="cnl" points="286,370 286,450" fill="none" stroke="#8794A2" stroke-width="3"/>
+<polyline class="cnl" points="746,450 746,370" fill="none" stroke="#8794A2" stroke-width="3" stroke-dasharray="10 8" marker-end="url(#d-menusn)"/>
+<polyline class="cnl" points="1206,450 1206,370" fill="none" stroke="#8794A2" stroke-width="3" stroke-dasharray="10 8" marker-end="url(#d-menusn)"/></g>
+</svg></div>
+<details><summary>Text version and links of “Menus and popups: a tree of xdg_popups”</summary>
+<ul class="dglist"><li><a href="steps/pr12.html">xdg_toplevelthe window that has the menubar</a></li><li><a href="steps/pr29.html">Menubara wl_subsurface: a part of its window</a></li><li><a href="steps/pr13.html">Menu: xdg_popupparent: the toplevel</a></li><li><a href="steps/pr13.html">xdg_positioneranchor: the entry; FLIP_Y, SLIDE_X, SLIDE_Y</a></li><li><a href="steps/pr13.html">Cascade: xdg_popupparent: the menu</a></li><li><a href="steps/pr13.html">xdg_positioneranchor: the entry row; FLIP_X, SLIDE_X, SLIDE_Y</a></li><li><a href="steps/pr13.html">GrabA press serial goes to xdg_popup_grab; cascades take the same grab. On popup_done, Tk unposts all menus at idle time.</a></li><li><a href="steps/pr28.html">Keyboard (#28, #29)F10 or Alt+letter: menubarkey posts the menu.Escape closes one level.Left, Right: the next menubar entry; the underlines stay.The highlight clears when the last menu closes.</a></li></ul>
+<p>From #13, menus, combobox lists, and tooltips are xdg_popups (tkWaylandPopup.c). A posted menu goes below its anchor, or above it when there is no room below. The menus of a menubar use the rectangle of their entry as the anchor. A cascade is a child popup of its parent menu; its anchor is the row of its entry, and it flips to the left when there is no room on the right. An override-redirect toplevel goes at its place and only slides. A menu posted with a press of a button or a key takes a grab with the serial of that press; a menu that a script posts takes no grab, because the compositor needs a press for a grab. The xdg objects of popups use a queue of their own, so a new popup can wait for its first configure. The menubar stays a wl_subsurface, as does a popup on a window that is not mapped. Keyboard: #28 adds ::tk::wayland::menubarkey TOPLEVEL CHAR for Alt and a letter, makes Escape close one level, clears the menubar highlight when the last menu closes, and waits up to 5 seconds for the map before it builds a menubar. #29 keeps the keyboard session on Left and Right. #23 makes the menu of a menubutton at least as wide as the button with ::tk::wayland::menuwidth MENU WIDTH.</p></details>
+</section>
+<section class="diagram" id="d-theme" aria-labelledby="d-theme-h">
+<h2 id="d-theme-h">The theme: from the desktop setting to the pixels</h2>
+<p>One scheme drives the ttk theme and the classic widgets. Both draw through the renderer.</p>
+<div class="dgscroll" tabindex="0" role="region" aria-label="The theme: from the desktop setting to the pixels, scrolls sideways"><svg class="dgsvg" viewBox="0 170 1920 910" role="group" aria-labelledby="d-theme-t" aria-describedby="d-theme-d">
+<title id="d-theme-t">Diagram: The theme: from the desktop setting to the pixels</title>
+<desc id="d-theme-d">Settings portalcolor-scheme, read with busctl; TK_COLOR_SCHEMEdark or light; it wins; Next: accent, contrast, motionplanned, not in the stack; tk::colorscheme?dark|light? at run time; ttk theme “modern”styles: modernTheme.tcl; elements: ttkWaylandTheme.c; Classic widgetsoption defaults such as modernLook; drawn by tkWaylandModern.c; RendererTkWlRenderer</desc>
+<defs><marker id="d-themeh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-themehs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F2B33D"/></marker><marker id="d-themen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker><marker id="d-themens" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8794A2"/></marker></defs>
+<foreignObject x="0" y="0" width="1920" height="1080"><div xmlns="http://www.w3.org/1999/xhtml" class="deck"><section class="dark dg" style=";position:relative;width:1920px;height:1080px;margin:0;overflow:hidden;">
+<p aria-hidden="true" class="dgt">The theme: from the desktop setting to the pixels</p>
+<p class="dgs">One scheme drives the ttk theme and the classic widgets. Both draw through the renderer.</p>
+
+<div class="bx ext" style="--i:0; left:96px; top:260px; width:400px; height:130px;"><a class="bxa" href="steps/pr22.html" aria-label="Settings portalcolor-scheme, read with busctl: open #22"></a><p class="bn">Settings portal</p><p class="bd">color-scheme, read with busctl</p></div>
+<div class="bx mod" style="--i:1; left:96px; top:440px; width:400px; height:130px;"><a class="bxa" href="steps/pr22.html" aria-label="TK_COLOR_SCHEMEdark or light; it wins: open #22"></a><p class="bf">TK_COLOR_SCHEME</p><p class="bd">dark or light; it wins</p></div>
+<div class="bx ext" style="--i:2; left:96px; top:620px; width:400px; height:130px; border-color:#56616D;"><a class="bxa" href="palette.html" aria-label="Next: accent, contrast, motionplanned, not in the stack: open more"></a><p class="bn">Next: accent, contrast, motion</p><p class="bd">planned, not in the stack</p></div>
+<div class="bx mod hot" style="--i:3; left:600px; top:440px; width:360px; height:130px;"><a class="bxa" href="steps/pr22.html" aria-label="tk::colorscheme?dark|light? at run time: open #22"></a><p class="bf">tk::colorscheme</p><p class="bd">?dark|light? at run time</p></div>
+<div class="bx mod" style="--i:4; left:1064px; top:330px; width:400px; height:150px;"><a class="bxa" href="steps/pr22.html" aria-label="ttk theme “modern”styles: modernTheme.tcl; elements: ttkWaylandTheme.c: open #22"></a><p class="bn">ttk theme “modern”</p><p class="bd">styles: modernTheme.tcl; elements: ttkWaylandTheme.c</p></div>
+<div class="bx mod" style="--i:5; left:1064px; top:560px; width:400px; height:150px;"><a class="bxa" href="steps/pr15.html" aria-label="Classic widgetsoption defaults such as modernLook; drawn by tkWaylandModern.c: open #15"></a><p class="bn">Classic widgets</p><p class="bd">option defaults such as modernLook; drawn by tkWaylandModern.c</p></div>
+<div class="bx mod" style="--i:6; left:1528px; top:440px; width:296px; height:130px;"><a class="bxa" href="steps/pr15.html" aria-label="RendererTkWlRenderer: open #15"></a><p class="bn">Renderer</p><p class="bd">TkWlRenderer</p></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<p class="lbl" style="left:600px; top:800px; width:1224px;">An option, a style, or a -background that a script sets always wins over the theme.</p>
+<p class="lbl acc" style="left:1064px; top:270px; width:400px;">#22</p>
+<p class="lbl acc" style="left:1064px; top:726px; width:400px;">#25, #27</p>
+<div class="legend">
+<div class="lgi"><div class="lgs mod"></div><p class="lgt">Tk module</p></div>
+<div class="lgi"><div class="lgs ext"></div><p class="lgt">external</p></div>
+<div class="lgi"><div class="lgline"></div><p class="lgt">the path of the scheme</p></div>
+<div class="lgi"><div class="lgline" style="border-top:2px dashed #6B7785"></div><p class="lgt">planned</p></div>
+</div>
+
+</section>
+</div></foreignObject>
+<g aria-hidden="true"><polyline class="cnl" points="496,325 548,325" fill="none" stroke="#F2B33D" stroke-width="3"/>
+<polyline class="cnl" points="548,325 548,505" fill="none" stroke="#F2B33D" stroke-width="3"/>
+<polyline class="cnl" points="496,685 548,685" fill="none" stroke="#8794A2" stroke-width="3" stroke-dasharray="10 8"/>
+<polyline class="cnl" points="548,685 548,505" fill="none" stroke="#8794A2" stroke-width="3" stroke-dasharray="10 8"/>
+<polyline class="cnl" points="496,505 600,505" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-themeh)"/>
+<polyline class="cnl" points="960,505 1012,505" fill="none" stroke="#F2B33D" stroke-width="3"/>
+<polyline class="cnl" points="1012,405 1012,635" fill="none" stroke="#F2B33D" stroke-width="3"/>
+<polyline class="cnl" points="1012,405 1064,405" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-themeh)"/>
+<polyline class="cnl" points="1012,635 1064,635" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-themeh)"/>
+<polyline class="cnl" points="1464,405 1496,405" fill="none" stroke="#F2B33D" stroke-width="3"/>
+<polyline class="cnl" points="1464,635 1496,635" fill="none" stroke="#F2B33D" stroke-width="3"/>
+<polyline class="cnl" points="1496,405 1496,635" fill="none" stroke="#F2B33D" stroke-width="3"/>
+<polyline class="cnl" points="1496,505 1528,505" fill="none" stroke="#F2B33D" stroke-width="3" marker-end="url(#d-themeh)"/></g>
+</svg></div>
+<details><summary>Text version and links of “The theme: from the desktop setting to the pixels”</summary>
+<ul class="dglist"><li><a href="steps/pr22.html">Settings portalcolor-scheme, read with busctl</a></li><li><a href="steps/pr22.html">TK_COLOR_SCHEMEdark or light; it wins</a></li><li><a href="palette.html">Next: accent, contrast, motionplanned, not in the stack</a></li><li><a href="steps/pr22.html">tk::colorscheme?dark|light? at run time</a></li><li><a href="steps/pr22.html">ttk theme “modern”styles: modernTheme.tcl; elements: ttkWaylandTheme.c</a></li><li><a href="steps/pr15.html">Classic widgetsoption defaults such as modernLook; drawn by tkWaylandModern.c</a></li><li><a href="steps/pr15.html">RendererTkWlRenderer</a></li></ul>
+<p>The scheme: TK_COLOR_SCHEME=dark|light wins. Without it, modernTheme.tcl reads color-scheme from org.freedesktop.appearance of the settings portal with busctl, when busctl is installed and the interpreter is not safe. Without either, the scheme is light. tk::colorscheme returns the scheme, and tk::colorscheme dark|light switches it at run time. The ttk theme modern (#22) is the default on Wayland: the styles, states, and layouts are in library/ttk/modernTheme.tcl, and wayland/ttkWaylandTheme.c draws the elements with the renderer. The classic widgets get color tokens in the option database at priority widgetDefault: modernLook, surroundColor, borderColor, accentColor, ringColor, hoverColor, fieldColor, and more (#25). A widget draws the modern way when its options have the default values; option add *modernLook 0 gives the classic look everywhere. #27 adds segmented controls and theme text on canvases. The dashed box is the next step: accent color, high contrast, and reduced motion from the system, with a palette of our own.</p></details>
+</section>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

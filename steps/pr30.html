@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#30 Measure the Wayland text at the scale of the drawing · Tk on Wayland</title>
+<meta name="description" content="Step 23 of the Tk Wayland stack: Measure the Wayland text at the scale of the drawing.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="../index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr29.html">← #29 Menubar look</a><a rel="next" href="pr31.html">#31 Menu entry colors →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
+<nav class="strip" aria-label="The stack, step by step">
+<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Damage">#11</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
+<li><a class="pill done" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
+<li><a class="pill done" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
+<li><a class="pill done" href="../steps/pr16.html" title="GL device">#16</a></li>
+<li><a class="pill done" href="../steps/pr17.html" title="CPU device">#17</a></li>
+<li><a class="pill done" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<li><a class="pill done" href="../steps/pr19.html" title="Faster start">#19</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
+<li><a class="pill done" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill done" href="../steps/pr23.html" title="Menu width">#23</a></li>
+<li><a class="pill done" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
+<li><a class="pill done" href="../steps/pr29.html" title="Menubar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr22.html" title="Modern theme">#22</a></li>
+<li><a class="pill done" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
+<li><a class="pill done" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
+<li><a class="pill done" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
+<li><a class="pill now" href="../steps/pr30.html" aria-current="page" title="Text at scale">#30</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
+</ul></div>
+</nav>
+<p class="eyebrow">Step 23 of 24 · Modern look</p>
+<h1>Measure the Wayland text at the scale of the drawing</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/30">#30 on GitHub</a> · +182 −1 · on #29</p>
+<p class="tag">Accessibility: Text at scale</p>
+<aside class="try" aria-labelledby="try30"><h2 id="try30">Try this step</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr30">Test build uber-step-pr30</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p>At scale 1.5, labels and check buttons hold their whole text.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/30">the conversation of #30</a>.</p></aside>
+<div class="cols"><div class="colmain">
+<h2>Why</h2>
+<p>The font engine rounds each glyph advance to whole device pixels, so text width depends on the scale. Tk measured at scale 1 and drew at 1.5, so labels were narrower than their text.</p>
+<h2>What it adds</h2>
+<ul><li>Tk measures text at the scale of the last window that it drew (<span class="mono">CheckMeasureScale</span>).</li><li>When that scale changes, every widget of every app computes its geometry again, as after a font change.</li></ul>
+<h2>API: a test command</h2><pre class="code"><code>::tk::wayland::testscale WINDOW SCALE120
+<span class="cm"># as if the compositor sent a new fractional scale;</span>
+<span class="cm"># exists with TK_WAYLAND_TEST set</span></code></pre>
+<h2>Tests</h2>
+<p>New <span class="mono">waylandScale-4.1</span>: a label at scale 1 gets scale 1.5 and must be as wide as its text. It fails without the fix. On Hyprland: measure 269 vs ink 281 before, 283 vs 281 after.</p>
+</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+<ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
+<ul class="lr"><li class="ly">Xlib &amp; widgets</li></ul>
+<ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly">Renderer interface</li></ul>
+<ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
+<ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Window &amp; events <span class="muted">+150 −1</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/30/files"><code>wayland/tkWaylandInit.c</code></a> <span class="num">+71 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/30/files"><code>wayland/tkWaylandNotify.c</code></a> <span class="num">+49 −1</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/30/files"><code>wayland/tkWaylandSurface.c</code></a> <span class="num">+28 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/30/files"><code>wayland/tkWaylandDisplay.h</code></a> <span class="num">+2 −0</span></li>
+</ul>
+<h3 class="fg">Build &amp; tests <span class="muted">+32 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/30/files"><code>tests/waylandScale.test</code></a> <span class="num">+32 −0</span></li>
+</ul></div></div>
+<h2>Text that fits its widget</h2>
+<figure class="ba">
+<figcaption>The gallery at scale 1.5. Light scheme, CPU device.</figcaption>
+<div class="bacol"><p class="balbl">Before</p>
+<img src="../img/pr30b-before.png" width="1080" height="760" alt="Before: The gallery at scale 1.5 on CPU, before and after: text no longer cut at the right" loading="lazy"></div>
+<div class="bacol"><p class="balbl">After <span class="muted">· marked: Whole text</span></p>
+<div class="hlwrap"><img src="../img/pr30b-after.png" width="1080" height="760" alt="After: The gallery at scale 1.5 on CPU, before and after: text no longer cut at the right. Marked: Whole text." loading="lazy"><span class="hl" style="--d:0;left:7.41%;top:77.11%;width:45.37%;height:10.00%"><span class="hlt">Whole text</span></span></div></div>
+<div class="zoom"><p class="balbl">Zoom ×3: Whole text</p>
+<img src="../img/pr30b-zoom.png" width="735" height="114" alt="After, 3 times larger: Whole text" loading="lazy"></div>
+</figure>
+<h2>Details</h2><p>The measure scale is set in TkWaylandBeginDraw; see the frame path diagram, step 2. This closes item 11 of the QA list in #25 and the short accelerator gap of #27. Open: windows on two outputs with different scales, because Tk measures at one scale.</p><p>Picture: branch shots/wayland-look, gaps/text-measure-before-after.png, test windows only.</p>
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr29.html">← #29 Menubar look</a><a rel="next" href="pr31.html">#31 Menu entry colors →</a></nav>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

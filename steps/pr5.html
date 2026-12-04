@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#5 Use the text-input-v3 protocol for input methods on Wayland · Tk on Wayland</title>
+<meta name="description" content="Step 3 of the Tk Wayland stack: Use the text-input-v3 protocol for input methods on Wayland.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="../index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr4.html">← #4 XCopyArea</a><a rel="next" href="pr11.html">#11 Damage →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
+<nav class="strip" aria-label="The stack, step by step">
+<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
+<li><a class="pill now" href="../steps/pr5.html" aria-current="page" title="text-input-v3">#5</a></li>
+<li><a class="pill todo" href="../steps/pr11.html" title="Damage">#11</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
+<li><a class="pill todo" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
+<li><a class="pill todo" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
+<li><a class="pill todo" href="../steps/pr16.html" title="GL device">#16</a></li>
+<li><a class="pill todo" href="../steps/pr17.html" title="CPU device">#17</a></li>
+<li><a class="pill todo" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<li><a class="pill todo" href="../steps/pr19.html" title="Faster start">#19</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
+<li><a class="pill todo" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr23.html" title="Menu width">#23</a></li>
+<li><a class="pill todo" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr22.html" title="Modern theme">#22</a></li>
+<li><a class="pill todo" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
+<li><a class="pill todo" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
+<li><a class="pill todo" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
+</ul></div>
+</nav>
+<p class="eyebrow">Step 3 of 24 · Foundations</p>
+<h1>Use the text-input-v3 protocol for input methods on Wayland</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/5">#5 on GitHub</a> · +1,758 −19 · on #4</p>
+<p class="tag">Accessibility: Input methods</p>
+<aside class="try" aria-labelledby="try5"><h2 id="try5">Try this step</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr5">Test build uber-step-pr5</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p>Type in an entry of <span class="mono">wayland/bin/wish</span> with fcitx5 or ibus: the preedit shows at the cursor.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/5">the conversation of #5</a>.</p></aside>
+<div class="cols"><div class="colmain">
+<h2>Why</h2>
+<p>Most compositors (GNOME, KDE, Sway, and others) run the input method themselves and offer text-input-v3. A client that uses it gets the input method of the session, whatever it is.</p>
+<h2>What it adds</h2>
+<ul><li>Tk binds <span class="mono">zwp_text_input_manager_v3</span>, enables the text input on <span class="mono">enter</span>, and sends the cursor rectangle.</li><li>Preedit and commit strings apply on <span class="mono">done</span>, with the IME virtual events and key events of the IBus code.</li><li>IBus over D-Bus stays the fallback for a compositor without the protocol.</li></ul>
+<h2>Protocol and events</h2><pre class="code"><code><span class="cm"># protocol: zwp_text_input_v3, version 1</span>
+enable · set_cursor_rectangle · commit
+&lt;&lt;TkStartIMEMarkedText&gt;&gt; &lt;&lt;TkEndIMEMarkedText&gt;&gt;
+&lt;&lt;TkClearIMEMarkedText&gt;&gt;</code></pre>
+<h2>Tests</h2>
+<p>Suites with the same totals as the base on a headless gnome-shell, which has text-input-v3. A check with a real input method (fcitx5, ibus) is still to do.</p>
+</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+<ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
+<ul class="lr"><li class="ly">Xlib &amp; widgets</li></ul>
+<ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly">Renderer interface</li></ul>
+<ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
+<ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Window &amp; events <span class="muted">+1,742 −11</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/5/files"><code>wayland/text-input-unstable-v3-client-protocol.h</code></a> <span class="num">+1,103 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/5/files"><code>wayland/tkWaylandKey.c</code></a> <span class="num">+534 −11</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/5/files"><code>wayland/text-input-unstable-v3-protocol.c</code></a> <span class="num">+103 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/5/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+1 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/5/files"><code>wayland/tkWaylandNotify.c</code></a> <span class="num">+1 −0</span></li>
+</ul>
+<h3 class="fg">Build &amp; tests <span class="muted">+16 −8</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/5/files"><code>wayland/README</code></a> <span class="num">+9 −6</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/5/files"><code>unix/Makefile.in</code></a> <span class="num">+7 −2</span></li>
+</ul></div></div>
+<h2>Details</h2><p>Before this PR, IME support came from a direct D-Bus connection to IBus, and Fcitx 5 worked through its IBus front-end. The protocol code was generated with wayland-scanner 1.26.0 from wayland-protocols 1.49. Tk binds version 1, so the version 2 events (action, language) do not come, and it sends no surrounding text. Tk_SetCaretPos sends the cursor rectangle in surface coordinates when it changes. A leave event or a focus loss removes the preedit string. In #12 the text input moves to the globals that Tk binds itself, with no second registry.</p>
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr4.html">← #4 XCopyArea</a><a rel="next" href="pr11.html">#11 Damage →</a></nav>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

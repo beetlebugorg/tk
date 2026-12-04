@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#22 Give Tk on Wayland the modern look: a ttk theme and color schemes · Tk on Wayland</title>
+<meta name="description" content="Step 15 of the Tk Wayland stack: Give Tk on Wayland the modern look: a ttk theme and color schemes.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="../index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr21.html">← #21 Menu look</a><a rel="next" href="pr23.html">#23 Menu width →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
+<nav class="strip" aria-label="The stack, step by step">
+<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Damage">#11</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
+<li><a class="pill done" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
+<li><a class="pill done" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
+<li><a class="pill done" href="../steps/pr16.html" title="GL device">#16</a></li>
+<li><a class="pill done" href="../steps/pr17.html" title="CPU device">#17</a></li>
+<li><a class="pill done" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<li><a class="pill done" href="../steps/pr19.html" title="Faster start">#19</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
+<li><a class="pill done" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr23.html" title="Menu width">#23</a></li>
+<li><a class="pill todo" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
+<li><a class="pill now" href="../steps/pr22.html" aria-current="page" title="Modern theme">#22</a></li>
+<li><a class="pill todo" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
+<li><a class="pill todo" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
+<li><a class="pill todo" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
+</ul></div>
+</nav>
+<p class="eyebrow">Step 15 of 24 · Modern look</p>
+<h1>Give Tk on Wayland the modern look: a ttk theme and color schemes</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/22">#22 on GitHub</a> · +1,312 −2 · on #21</p>
+<p class="tag">Accessibility: Focus ring and dark scheme</p>
+<aside class="try" aria-labelledby="try22"><h2 id="try22">Try this step</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr22">Test build uber-step-pr22</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p>In <span class="mono">wayland/bin/wish</span>: <span class="mono">tk::colorscheme dark</span>, or start with <span class="mono">TK_COLOR_SCHEME=dark</span>.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/22">the conversation of #22</a>.</p></aside>
+<div class="cols"><div class="colmain">
+<h2>Why</h2>
+<p>Tk on Wayland gets a ttk theme of its own, a light and a dark scheme, and colors for the classic widgets. Nothing changes on X11, Aqua, or Windows.</p>
+<h2>What it adds</h2>
+<ul><li>A ttk theme <span class="mono">modern</span>, the default on Wayland: elements in <span class="mono">ttkWaylandTheme.c</span>, styles in <span class="mono">modernTheme.tcl</span>.</li><li>Round fills with a 1 px edge, a focus ring that shows on keyboard moves, thin scroll bars, chevrons.</li><li>Dark mode from <span class="mono">TK_COLOR_SCHEME</span> or the settings portal; <span class="mono">tk::colorscheme</span> switches at run time.</li></ul>
+<h2>Tests</h2>
+<p>New <span class="mono">waylandTheme.test</span>, 7 tests: the default theme, the elements, the scheme switch, classic colors, a script option that wins, and the focus ring state.</p>
+</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+<ul class="lr"><li class="ly on">Tk core <span class="vh">(changed)</span></li><li class="ly on">Theme <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly">Xlib &amp; widgets</li></ul>
+<ul class="lr"><li class="ly">Window &amp; events</li></ul>
+<ul class="lr"><li class="ly">Renderer interface</li></ul>
+<ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
+<ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Tk core <span class="muted">+6 −1</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>library/ttk/ttk.tcl</code></a> <span class="num">+3 −1</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>generic/ttk/ttkWidget.h</code></a> <span class="num">+3 −0</span></li>
+</ul>
+<h3 class="fg">Theme <span class="muted">+1,208 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>wayland/ttkWaylandTheme.c</code></a> <span class="num">+779 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>library/ttk/modernTheme.tcl</code></a> <span class="num">+429 −0</span></li>
+</ul>
+<h3 class="fg">Build &amp; tests <span class="muted">+98 −1</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>tests/waylandTheme.test</code></a> <span class="num">+93 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>unix/Makefile.in</code></a> <span class="num">+5 −1</span></li>
+</ul></div></div>
+<h2>tk::colorscheme, TK_COLOR_SCHEME, and the theme</h2>
+<h3>Tcl</h3>
+<pre class="code"><code>tk::colorscheme          <span class="cm">;# → light or dark</span>
+tk::colorscheme dark     <span class="cm">;# restyle at run time</span>
+ttk::style theme use     <span class="cm">;# → modern on Wayland</span></code></pre>
+<h3>Environment</h3>
+<pre class="code"><code>TK_COLOR_SCHEME=dark wish app.tcl <span class="cm"># wins</span>
+<span class="cm"># else: color-scheme of the settings portal (busctl)</span>
+<span class="cm"># else: light</span></code></pre>
+<h3>Rule</h3>
+<p>A switch restyles the ttk widgets and gives the classic widgets the new colors, except options that a script set.</p>
+<h2>Details</h2><p>Values come from the modern theme of ztk: radius 6 (10 for a label frame), a 2 px focus ring, and the spacing scale 2, 4, 8, 12, 16. The theme also registers its elements under the names of the clam elements, so clam layouts can use them; where clam draws a border after its children, the theme has its own layouts. Feel: hover gives an accent edge or a fill; the focus ring uses the state user1, set on TraverseIn and cleared on a press or FocusOut. The classic widgets get the colors of the scheme at priority widgetDefault; their sizes and fonts stay. Every option of a script, a style, or the option database wins. Suites: classic 9014 passed (7 new), ttk unchanged. Open by design: the theme keeps TkDefaultFont and the classic spacing, so test geometry stays the same. The review asks for a palette of our own and for docs; see <a href="../palette.html">the palette</a>.</p><p>The portal read uses busctl, if busctl is installed, and adds no library; it is skipped in a safe interpreter. A change of the desktop scheme while an app runs is not followed yet; a script can call tk::colorscheme. The theme diagram shows the whole path. The review of #22 asks to document tk::colorscheme, TK_COLOR_SCHEME, and the theme in doc/*.n, and to keep the portal read off the start path; both are in the list of open items.</p>
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr21.html">← #21 Menu look</a><a rel="next" href="pr23.html">#23 Menu width →</a></nav>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The palette · Tk on Wayland</title>
+<meta name="description" content="The palette of the modern theme: before, after, and its accessibility rules.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="index.html">Home</a></li><li><a href="index.html#accessibility">Accessibility</a></li><li><a href="index.html#features">Features</a></li><li><a href="index.html#stack">Stack</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="testing.html">How to test</a></li><li><a href="review.html">Review</a></li><li><a href="palette.html">Palette</a></li><li><a href="speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<h1>The palette, and what is next</h1>
+<p class="lead">Today the modern theme uses clean light and dark colors. The next step gives Tk and ztk a palette of our own, with every color checked for accessibility.</p>
+<h2>Before: today’s colors</h2>
+<p>Background <code>#f5f5f7</code> and <code>#1e1e1e</code>, accent <code>#2563eb</code> and <code>#4c8dff</code>. The review of #22 noted that these values match well-known system and web palettes.</p>
+<div class="pair"><figure><figcaption>Before, light</figcaption><img src="img/before-light.png" width="600" height="640" alt="Before, light: a sample sheet of buttons, an entry with a selection, segments, tabs, check boxes, a switch, a slider, scroll bars, a menu, a tooltip, and status pills" loading="lazy"></figure><figure><figcaption>Before, dark</figcaption><img src="img/before-dark.png" width="600" height="640" alt="Before, dark: a sample sheet of buttons, an entry with a selection, segments, tabs, check boxes, a switch, a slider, scroll bars, a menu, a tooltip, and status pills" loading="lazy"></figure></div>
+<h2>After: warm stone and steel blue-green</h2>
+<p>All values are in OKLCH, made by one script for ztk and Tk. The neutrals are a warm stone ramp at hue 85. The accent is steel blue-green at hue 222. Each text and border step is the calmest value that passes WCAG 2.2.</p>
+<div class="pair"><figure><figcaption>After, light</figcaption><img src="img/after-light.png" width="600" height="640" alt="After, light: a sample sheet of buttons, an entry with a selection, segments, tabs, check boxes, a switch, a slider, scroll bars, a menu, a tooltip, and status pills" loading="lazy"></figure><figure><figcaption>After, dark</figcaption><img src="img/after-dark.png" width="600" height="640" alt="After, dark: a sample sheet of buttons, an entry with a selection, segments, tabs, check boxes, a switch, a slider, scroll bars, a menu, a tooltip, and status pills" loading="lazy"></figure></div>
+<h2>The checks</h2>
+<div class="tw"><table><tr><th scope="col">Set</th><th scope="col">WCAG checks</th><th scope="col">WCAG failures</th></tr>
+<tr><td>Light</td><td>50</td><td>0</td></tr><tr><td>Dark</td><td>51</td><td>0</td></tr><tr><td>High contrast, light</td><td>50</td><td>0</td></tr><tr><td>High contrast, dark</td><td>50</td><td>0</td></tr></table></div>
+<ul><li>Body text 7:1 on every surface.</li><li>Small text, labels, and status text 4.5:1.</li><li>Control borders, the accent marks, and the focus ring 3:1 against each neighbor.</li><li>APCA is a second view. Some dark UI parts stay below its target, with WCAG passing.</li></ul>
+<h2>High contrast</h2>
+<p>All text 7:1, borders 4.5:1, a 3 px focus ring, and cues that are not color: a bold selected tab, a check mark on the selected segment, a dashed border on a disabled control, and a 2 px border on a pressed button.</p>
+<div class="pair"><figure><figcaption>High contrast, light</figcaption><img src="img/after-hc-light.png" width="600" height="640" alt="High contrast, light: a sample sheet of buttons, an entry with a selection, segments, tabs, check boxes, a switch, a slider, scroll bars, a menu, a tooltip, and status pills" loading="lazy"></figure><figure><figcaption>High contrast, dark</figcaption><img src="img/after-hc-dark.png" width="600" height="640" alt="High contrast, dark: a sample sheet of buttons, an entry with a selection, segments, tabs, check boxes, a switch, a slider, scroll bars, a menu, a tooltip, and status pills" loading="lazy"></figure></div>
+<h2>The system accent</h2>
+<p>The theme reads the accent of the desktop. One rule keeps its hue and chroma and moves only its lightness until every check passes. Here are the light accents for nine test inputs, each with a white label at 4.5:1 or more:</p>
+<ul class="swatches"><li class="sw" style="background:#b65a55"><span>Aa</span><span class="swn">red</span></li><li class="sw" style="background:#ad6327"><span>Aa</span><span class="swn">orange</span></li><li class="sw" style="background:#8b7300"><span>Aa</span><span class="swn">yellow</span></li><li class="sw" style="background:#3e8443"><span>Aa</span><span class="swn">green</span></li><li class="sw" style="background:#00837e"><span>Aa</span><span class="swn">teal</span></li><li class="sw" style="background:#3679b9"><span>Aa</span><span class="swn">blue</span></li><li class="sw" style="background:#8a65b1"><span>Aa</span><span class="swn">purple</span></li><li class="sw" style="background:#ae5a84"><span>Aa</span><span class="swn">pink</span></li><li class="sw" style="background:#687787"><span>Aa</span><span class="swn">slate</span></li></ul>
+<h2>Reduced motion</h2>
+<ul><li>Parts that move or scale stop moving: the switch knob, the radio dot, the tab line, the slider halo.</li><li>Color and opacity fades of 120 to 160 ms stay.</li><li>Overlay scroll bars stay visible.</li><li>Smooth and kinetic scroll turn off.</li><li>An indeterminate progress bar stops and shows a text label.</li></ul>
+<h2>What is next</h2>
+<ol>
+<li><b>The review fixes.</b> The four blocker items first, then docs, header comments, and the added tests. <a href="review.html">The review round</a>.</li>
+<li><b>The palette of our own</b>, shared by ztk and Tk.</li>
+<li><b>The system settings:</b> the accent color, high contrast, and reduced motion of the desktop, and scheme changes at run time.</li>
+<li><b>Step 9 of the plan:</b> the X drawing functions such as GXxor on both devices.</li>
+<li><b>Open QA items:</b> a menubutton with <code>-direction above</code>, the size of a tearoff window, the bitmaps of the Icons menu on a dark menu, and <code>winfo ismapped</code> of a posted menu.</li>
+<li><b>Docs</b> for <code>tk::colorscheme</code>, <code>TK_COLOR_SCHEME</code>, and <code>TK_WAYLAND_RENDERER</code>.</li>
+</ol>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

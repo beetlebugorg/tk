@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to test a step · Tk on Wayland</title>
+<meta name="description" content="How to download, check, and run the test build of a step.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="index.html">Home</a></li><li><a href="index.html#accessibility">Accessibility</a></li><li><a href="index.html#features">Features</a></li><li><a href="index.html#stack">Stack</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="testing.html">How to test</a></li><li><a href="review.html">Review</a></li><li><a href="palette.html">Palette</a></li><li><a href="speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<h1>How to test a step</h1>
+<p class="lead">Each step has a test build. Try it, and tell us what you see.</p>
+<ol class="steps">
+<li>Open the release of the step: <code>uber-step-prN</code>. Each step page links it, for example <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">uber-step-pr12</a>.</li>
+<li>Download the archive for your platform: Linux x86_64 or arm64, macOS arm64, or Windows x86_64.</li>
+<li>Check it against <code>SHA256SUMS</code>.</li>
+<li>Run <code>wayland/bin/wish</code> for Wayland, or <code>bin/wish</code> for X11. The <code>README.txt</code> of the archive has the rest.</li>
+<li>Do the “Try this step” item of the step page.</li>
+<li>Report in the conversation of the PR on GitHub.</li>
+</ol>
+<h2>On Linux</h2>
+<pre class="code"><code>sha256sum -c SHA256SUMS --ignore-missing
+tar xf tcltk-uber-*-linux-x86_64.tar.gz
+TK_WAYLAND_RENDERER=gl wayland/bin/wish
+TK_WAYLAND_RENDERER=cpu wayland/bin/wish</code></pre>
+<p>The archive name is a pattern: use the name of the file that you downloaded. <code>TK_WAYLAND_RENDERER</code> selects the GL device or the CPU device from <a href="steps/pr17.html">step #17</a> on. Without it, Tk uses GL and falls back to CPU when EGL does not start.</p>
+<h2>A good report</h2>
+<ul><li>The step and the platform.</li><li>The compositor and its scale.</li><li>GL or CPU.</li><li>What you did, and what you saw.</li><li>A picture of the Tk window only.</li></ul>
+<h2>All steps</h2>
+<ul class="steplist"><li><a href="steps/pr3.html">#3 testsnapshot</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr3">test build</a></li><li><a href="steps/pr4.html">#4 XCopyArea</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr4">test build</a></li><li><a href="steps/pr5.html">#5 text-input-v3</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr5">test build</a></li><li><a href="steps/pr11.html">#11 Damage</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr11">test build</a></li><li><a href="steps/pr12.html">#12 Drop GLFW</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">test build</a></li><li><a href="steps/pr13.html">#13 xdg_popup</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr13">test build</a></li><li><a href="steps/pr14.html">#14 Frame pacing</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr14">test build</a></li><li><a href="steps/pr15.html">#15 Renderer interface</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr15">test build</a></li><li><a href="steps/pr16.html">#16 GL device</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr16">test build</a></li><li><a href="steps/pr17.html">#17 CPU device</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr17">test build</a></li><li><a href="steps/pr18.html">#18 Notifier copies</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr18">test build</a></li><li><a href="steps/pr19.html">#19 Faster start</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr19">test build</a></li><li><a href="steps/pr20.html">#20 Popups at scale</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr20">test build</a></li><li><a href="steps/pr21.html">#21 Menu look</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr21">test build</a></li><li><a href="steps/pr22.html">#22 Modern theme</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr22">test build</a></li><li><a href="steps/pr23.html">#23 Menu width</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr23">test build</a></li><li><a href="steps/pr24.html">#24 Whole-pixel clips</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr24">test build</a></li><li><a href="steps/pr25.html">#25 Classic widgets</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr25">test build</a></li><li><a href="steps/pr26.html">#26 libspeechd at run time</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr26">test build</a></li><li><a href="steps/pr27.html">#27 Segments, canvas text</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr27">test build</a></li><li><a href="steps/pr28.html">#28 Menubar keys</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr28">test build</a></li><li><a href="steps/pr29.html">#29 Menubar look</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr29">test build</a></li><li><a href="steps/pr30.html">#30 Text at scale</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr30">test build</a></li><li><a href="steps/pr31.html">#31 Menu entry colors</a> · <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr31">test build</a></li></ul>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

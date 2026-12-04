@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#16 Move all GL and EGL calls of the Wayland port into the GL device · Tk on Wayland</title>
+<meta name="description" content="Step 9 of the Tk Wayland stack: Move all GL and EGL calls of the Wayland port into the GL device.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="../index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr15.html">← #15 Renderer interface</a><a rel="next" href="pr17.html">#17 CPU device →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
+<nav class="strip" aria-label="The stack, step by step">
+<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Damage">#11</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
+<li><a class="pill done" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
+<li><a class="pill done" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
+<li><a class="pill now" href="../steps/pr16.html" aria-current="page" title="GL device">#16</a></li>
+<li><a class="pill todo" href="../steps/pr17.html" title="CPU device">#17</a></li>
+<li><a class="pill todo" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<li><a class="pill todo" href="../steps/pr19.html" title="Faster start">#19</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
+<li><a class="pill todo" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr23.html" title="Menu width">#23</a></li>
+<li><a class="pill todo" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr22.html" title="Modern theme">#22</a></li>
+<li><a class="pill todo" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
+<li><a class="pill todo" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
+<li><a class="pill todo" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
+</ul></div>
+</nav>
+<p class="eyebrow">Step 9 of 24 · Renderers</p>
+<h1>Move all GL and EGL calls of the Wayland port into the GL device</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/16">#16 on GitHub</a> · +2,449 −1,998 · on #15</p>
+
+<aside class="try" aria-labelledby="try16"><h2 id="try16">Try this step</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr16">Test build uber-step-pr16</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p>The widget demo on GL looks the same; <span class="mono">TK_WAYLAND_DEBUG_DAMAGE=1</span> prints the swaps.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/16">the conversation of #16</a>.</p></aside>
+<div class="cols"><div class="colmain">
+<h2>Why</h2>
+<p>After #15, text, images, menus, popups, and the present still call GL. A second device must be able to draw all of a window.</p>
+<h2>What it adds</h2>
+<ul><li><span class="mono">TkWlDevice</span>: a table for the output of a window, the targets, the clip mask, and the present with damage.</li><li>New <span class="mono">tkWaylandRenderGL.c</span> holds the EGL setup, the framebuffers, the clip shader, the blits, and the present.</li><li>Coordinates are y-down pixels; the GL device turns them for GL.</li><li>Font.c, Image.c, Menu.c, Popup.c, and the rest draw through the renderer and the device.</li></ul>
+<h2>Tests</h2>
+<p>New <span class="mono">waylandRenderer.test</span> reads the sources and fails on any <span class="mono">nvg*</span>, <span class="mono">gl*</span>, <span class="mono">egl*</span>, or <span class="mono">fons*</span> call outside the renderer files. A second test proves the check finds a stray call.</p>
+</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+<ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
+<ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly on">Renderer interface <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly on">GL device <span class="vh">(changed)</span></li><li class="ly">CPU device</li></ul>
+<ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+654 −1,049</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandMenu.c</code></a> <span class="num">+267 −265</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandSubwindows.c</code></a> <span class="num">+55 −260</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandFont.c</code></a> <span class="num">+153 −155</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandImage.c</code></a> <span class="num">+90 −122</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandDraw.c</code></a> <span class="num">+19 −85</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandGC.c</code></a> <span class="num">+29 −65</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandColor.c</code></a> <span class="num">+35 −35</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandXId.c</code></a> <span class="num">+0 −44</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWayland3D.c</code></a> <span class="num">+4 −6</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandDebug.h</code></a> <span class="num">+1 −9</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandButton.c</code></a> <span class="num">+1 −3</span></li>
+</ul>
+<h3 class="fg">Window &amp; events <span class="muted">+360 −903</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandInit.c</code></a> <span class="num">+181 −409</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandPopup.c</code></a> <span class="num">+91 −176</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandSurface.c</code></a> <span class="num">+21 −153</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+24 −77</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandNotify.c</code></a> <span class="num">+26 −65</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandWm.c</code></a> <span class="num">+13 −12</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandDisplay.h</code></a> <span class="num">+4 −10</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWayland.c</code></a> <span class="num">+0 −1</span></li>
+</ul>
+<h3 class="fg">Renderer interface <span class="muted">+403 −44</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandRenderNVG.c</code></a> <span class="num">+181 −43</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandRender.h</code></a> <span class="num">+222 −1</span></li>
+</ul>
+<h3 class="fg">GL device <span class="muted">+915 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandRenderGL.c</code></a> <span class="num">+915 −0</span></li>
+</ul>
+<h3 class="fg">Build &amp; tests <span class="muted">+117 −2</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>tests/waylandRenderer.test</code></a> <span class="num">+112 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>unix/Makefile.in</code></a> <span class="num">+5 −2</span></li>
+</ul></div></div>
+<h2>TkWlDevice: everything that is not drawing</h2>
+<h3>From wayland/tkWaylandRender.h (excerpt)</h3>
+<pre class="code"><code>int  (*attachWindow)(TkWlWindow *win, TkWlWindow *share);
+void (*resizeWindow)(TkWlWindow *win, int w, int h);
+void (*makeCurrent)(TkWlWindow *win);
+int  (*initRenderer)(TkWlRenderer *r, int flags);
+TkWlTarget *(*createTarget)(TkWlRenderer *r, int w, int h);
+int  (*bindTarget)(TkWlRenderer *r, TkWlTarget *t);
+int  (*present)(TkWlRenderer *r, TkWlWindow *win,
+                TkWlTarget *t, const TkWlRect *damage,
+                int count);</code></pre>
+<h3>Targets</h3>
+<p>The backing store of a toplevel, a pixmap, and the buffer of a popup: create, delete, bind, clear, copy, read, and make an image from a rectangle.</p>
+<h2>Details</h2><p>This completes step 7 of the plan. After this PR, only tkWaylandRenderNVG.c and tkWaylandRenderGL.c call NanoVG, OpenGL, or EGL. readTarget gives rows from the top down, so XGetImage and the popups no longer flip rows. Behavior changes: a pixmap or popup target with an incomplete framebuffer fails at creation; popup targets have a stencil buffer; the size of the clip mask and of a copy comes from the target; the backing store of a window is freed when its window is destroyed. Not tested: hardware EGL and an EGL without swap with damage.</p><p>The device has five groups: the life of the device (prepare, init, terminate), the output of a window (attach, detach, resize, make current, swap), the renderers (init, free), the targets, and the clip mask of the subwindows with the present. The GL device in tkWaylandRenderGL.c (915 lines) implements it; #17 adds the CPU device as a second implementation. The present takes the damage list of #11.</p>
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr15.html">← #15 Renderer interface</a><a rel="next" href="pr17.html">#17 CPU device →</a></nav>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#12 Drop GLFW: talk to the compositor with libwayland-client · Tk on Wayland</title>
+<meta name="description" content="Step 5 of the Tk Wayland stack: Drop GLFW: talk to the compositor with libwayland-client.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="../index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr11.html">← #11 Damage</a><a rel="next" href="pr13.html">#13 xdg_popup →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
+<nav class="strip" aria-label="The stack, step by step">
+<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Damage">#11</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
+<li><a class="pill now" href="../steps/pr12.html" aria-current="page" title="Drop GLFW">#12</a></li>
+<li><a class="pill todo" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
+<li><a class="pill todo" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
+<li><a class="pill todo" href="../steps/pr16.html" title="GL device">#16</a></li>
+<li><a class="pill todo" href="../steps/pr17.html" title="CPU device">#17</a></li>
+<li><a class="pill todo" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<li><a class="pill todo" href="../steps/pr19.html" title="Faster start">#19</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
+<li><a class="pill todo" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr23.html" title="Menu width">#23</a></li>
+<li><a class="pill todo" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr22.html" title="Modern theme">#22</a></li>
+<li><a class="pill todo" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
+<li><a class="pill todo" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
+<li><a class="pill todo" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
+</ul></div>
+</nav>
+<p class="eyebrow">Step 5 of 24 · Protocol</p>
+<h1>Drop GLFW: talk to the compositor with libwayland-client</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/12">#12 on GitHub</a> · +5,533 −12,857 · on #11</p>
+
+<aside class="try" aria-labelledby="try12"><h2 id="try12">Try this step</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">Test build uber-step-pr12</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p>The widget demo in <span class="mono">wayland/bin/wish</span>: windows, keys, cursors, and the clipboard work; no libglfw.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/12">the conversation of #12</a>.</p></aside>
+<div class="cols"><div class="colmain">
+<h2>Why</h2>
+<p>Menus with a grab, frame callbacks, and text input on the shared registry need surfaces and serials that GLFW keeps inside. This PR gives Tk that control.</p>
+<h2>What it adds</h2>
+<ul><li><span class="mono">tkWaylandDisplay.c</span>: the connection, registry, event pump, outputs, seat, xkbcommon keys, key repeat on a Tcl timer, and cursors.</li><li><span class="mono">tkWaylandSurface.c</span>: each toplevel with its EGL window, scale, decorations, and xdg-activation.</li><li>The port calls <span class="mono">TkWl*</span> in place of <span class="mono">glfw*</span>, so its logic stays the same.</li><li>The build makes the protocol code with wayland-scanner; 10,925 lines of copies leave the tree.</li></ul>
+<h2>Tests</h2>
+<p>The same totals as the base: classic 9033 passed, ttk 2036 passed. New <span class="mono">waylandClipboard.test</span>. Each of the 8 commits builds.</p>
+</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+<ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
+<ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly">Renderer interface</li></ul>
+<ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
+<ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+199 −322</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandGC.c</code></a> <span class="num">+53 −174</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandMenu.c</code></a> <span class="num">+82 −83</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandXlib.c</code></a> <span class="num">+17 −17</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandImage.c</code></a> <span class="num">+16 −16</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandSubwindows.c</code></a> <span class="num">+12 −12</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandDraw.c</code></a> <span class="num">+7 −7</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandMenubu.c</code></a> <span class="num">+5 −6</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandFont.c</code></a> <span class="num">+4 −4</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWayland3D.c</code></a> <span class="num">+1 −1</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandColor.c</code></a> <span class="num">+1 −1</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandXId.c</code></a> <span class="num">+1 −1</span></li>
+</ul>
+<h3 class="fg">Window &amp; events <span class="muted">+4,900 −12,409</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/wayland-client-protocol.h</code></a> <span class="num">+0 −6,410</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/xdg-shell-client-protocol.h</code></a> <span class="num">+0 −1,839</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandDisplay.c</code></a> <span class="num">+1,793 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandSurface.c</code></a> <span class="num">+1,546 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/text-input-unstable-v3-client-protocol.h</code></a> <span class="num">+0 −1,103</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/wayland-util.h</code></a> <span class="num">+0 −760</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandInit.c</code></a> <span class="num">+304 −450</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandWm.c</code></a> <span class="num">+308 −311</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/xdg-output-client-protocol.h</code></a> <span class="num">+0 −415</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandNotify.c</code></a> <span class="num">+161 −193</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandDisplay.h</code></a> <span class="num">+339 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandKey.c</code></a> <span class="num">+107 −115</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandCursor.c</code></a> <span class="num">+93 −121</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/xdg-shell-protocol.c</code></a> <span class="num">+0 −174</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandPopup.c</code></a> <span class="num">+22 −147</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandClipboard.c</code></a> <span class="num">+127 −33</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/text-input-unstable-v3-protocol.c</code></a> <span class="num">+0 −103</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+46 −47</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/xdg-output-protocol.c</code></a> <span class="num">+0 −79</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandMouseEvent.c</code></a> <span class="num">+31 −32</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/wayland-client.h</code></a> <span class="num">+0 −42</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWayland.c</code></a> <span class="num">+11 −22</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandFocus.c</code></a> <span class="num">+7 −8</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandWm.h</code></a> <span class="num">+3 −3</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandEmbed.c</code></a> <span class="num">+2 −2</span></li>
+</ul>
+<h3 class="fg">Build &amp; tests <span class="muted">+434 −126</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>unix/configure</code></a> <span class="num">+135 −40</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>unix/Makefile.in</code></a> <span class="num">+124 −19</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>unix/configure.ac</code></a> <span class="num">+68 −35</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>tests/waylandClipboard.test</code></a> <span class="num">+75 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/README</code></a> <span class="num">+32 −29</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>unix/tkConfig.h.in</code></a> <span class="num">+0 −3</span></li>
+</ul></div></div>
+<h2>The protocols that Tk binds, and the build</h2>
+<h3>Globals in the registry (tkWaylandDisplay.c)</h3>
+<pre class="code"><code>wl_compositor · wl_subcompositor · wl_shm · wl_output
+wl_seat <span class="cm">(version 8 or lower)</span> · xdg_wm_base
+zxdg_decoration_manager_v1 <span class="cm">or libdecor</span>
+wp_fractional_scale_manager_v1 · wp_viewporter
+wp_cursor_shape_manager_v1 · xdg_activation_v1
+zwp_text_input_manager_v3</code></pre>
+<h3>Build</h3>
+<ul><li><span class="mono">configure</span> looks for EGL in place of glfw3; <span class="mono">HAVE_GLFW</span> is gone.</li><li>The Makefile runs <span class="mono">wayland-scanner</span> on wayland-protocols 1.32 or later.</li><li>C API of the client: <span class="mono">TkWl*</span> in <span class="mono">wayland/tkWaylandDisplay.h</span>.</li></ul>
+<h2>Details</h2><p>This PR reverses the choice of GLFW that the port made at its start. GLFW gave the port a window, a GL context, and input quickly, and that start made the rest possible. Commits 1 to 5 add code that nothing calls yet; commit 6 switches the port; commit 7 drops glfw3 from the build; commit 8 gives each event of the data device a handler, which fixes an abort at start on Hyprland when another client owns the clipboard. GLFW details that go away: a roundtrip before each window destroy, notifier wakeups for key repeat, and a probe connection for the seat. Size: 41 files, 5,356 lines added, 12,851 removed, of which 10,925 are the copies of generated protocol code and libwayland headers. Not tested in CI: server-side decorations (mutter has none), hardware EGL, a scale above 1, and real GNOME, KDE, and Sway sessions.</p><p>Each global is bound when the compositor announces it. The seat is bound at version 8 or lower, so pointer frames come with axis and axis_value120 for high-resolution scroll. Cursors use cursor-shape-v1 when the compositor has it, else the cursor theme through wayland-cursor; image cursors are shm buffers. Scale uses fractional-scale-v1 with viewporter when the compositor has them, else the integer scale of the outputs that the surface is on. Decorations use xdg-decoration in server-side mode when the compositor has it, else libdecor. Focus requests use xdg-activation-v1. The data device manager is bound at version 3 in tkWaylandClipboard.c. The header tkWaylandDisplay.h (339 lines) is the API of the client for the rest of the port.</p>
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr11.html">← #11 Damage</a><a rel="next" href="pr13.html">#13 xdg_popup →</a></nav>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

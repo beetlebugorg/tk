@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#18 Watch a copy of each descriptor in the Wayland notifier · Tk on Wayland</title>
+<meta name="description" content="Step 11 of the Tk Wayland stack: Watch a copy of each descriptor in the Wayland notifier.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="../index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr17.html">← #17 CPU device</a><a rel="next" href="pr19.html">#19 Faster start →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
+<nav class="strip" aria-label="The stack, step by step">
+<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Damage">#11</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
+<li><a class="pill done" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
+<li><a class="pill done" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
+<li><a class="pill done" href="../steps/pr16.html" title="GL device">#16</a></li>
+<li><a class="pill done" href="../steps/pr17.html" title="CPU device">#17</a></li>
+<li><a class="pill now" href="../steps/pr18.html" aria-current="page" title="Notifier copies">#18</a></li>
+<li><a class="pill todo" href="../steps/pr19.html" title="Faster start">#19</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
+<li><a class="pill todo" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr23.html" title="Menu width">#23</a></li>
+<li><a class="pill todo" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr22.html" title="Modern theme">#22</a></li>
+<li><a class="pill todo" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
+<li><a class="pill todo" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
+<li><a class="pill todo" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
+</ul></div>
+</nav>
+<p class="eyebrow">Step 11 of 24 · Renderers</p>
+<h1>Watch a copy of each descriptor in the Wayland notifier</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/18">#18 on GitHub</a> · +257 −36 · on #17</p>
+
+<aside class="try" aria-labelledby="try18"><h2 id="try18">Try this step</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr18">Test build uber-step-pr18</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p>Quit IBus while <span class="mono">wayland/bin/wish</span> runs: Tk keeps running.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/18">the conversation of #18</a>.</p></aside>
+<div class="cols"><div class="colmain">
+<h2>Why</h2>
+<p>When IBus closes its socket, the number can go to a regular file, and epoll refuses to delete a handler for it. A copy of each watched descriptor keeps the number for the life of the handler.</p>
+<h2>What it adds</h2>
+<ul><li>The notifier gives Tcl a copy (<span class="mono">F_DUPFD_CLOEXEC</span>) of the display, IBus, and AT-SPI descriptors.</li><li>The copy closes when the handler goes.</li><li>The CPU device no longer needs its flush after each new buffer.</li></ul>
+<h2>API: a test command</h2><pre class="code"><code>testwaylandfd reuse <span class="cm">;# test command in tkTest.c</span></code></pre>
+<h2>Tests</h2>
+<p>New <span class="mono">waylandNotify.test</span>: close a watched socket, open a file on the same number, remove the watch, and run the loop. Local: <span class="mono">font.test</span> 271 passed with GL and with CPU.</p>
+</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+<ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
+<ul class="lr"><li class="ly">Xlib &amp; widgets</li></ul>
+<ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly">Renderer interface</li></ul>
+<ul class="lr"><li class="ly">GL device</li><li class="ly on">CPU device <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Window &amp; events <span class="muted">+178 −28</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/18/files"><code>wayland/tkWaylandNotify.c</code></a> <span class="num">+112 −19</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/18/files"><code>wayland/tkWaylandAccessibility.c</code></a> <span class="num">+38 −9</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/18/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+28 −0</span></li>
+</ul>
+<h3 class="fg">CPU device <span class="muted">+0 −8</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/18/files"><code>wayland/tkWaylandRenderCPU.c</code></a> <span class="num">+0 −8</span></li>
+</ul>
+<h3 class="fg">Build &amp; tests <span class="muted">+79 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/18/files"><code>generic/tkTest.c</code></a> <span class="num">+39 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/18/files"><code>tests/waylandNotify.test</code></a> <span class="num">+38 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/18/files"><code>.github/workflows/wayland-render.yml</code></a> <span class="num">+2 −0</span></li>
+</ul></div></div>
+<h2>Details</h2><p>The CPU run of font.test in #17 showed this case. Before this change, Tcl_DeleteFileHandler got EPERM from epoll for a regular file on a reused number. The test command testwaylandfd reuse runs the case with a socketpair in place of IBus. Not tested: IBus on a real desktop. See the event path diagram, step 2.</p>
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr17.html">← #17 CPU device</a><a rel="next" href="pr19.html">#19 Faster start →</a></nav>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>
