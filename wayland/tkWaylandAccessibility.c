@@ -21,7 +21,7 @@
 #ifdef HAVE_ATK
 #include <atk/atk.h>
 #include <atk-bridge.h>
-#include <libspeechd.h>
+#include "tkSpeechd.h"
 
 /* Structs for custom ATK objects bound to Tk. */
 typedef struct _TkAtkAccessible {
@@ -2054,7 +2054,7 @@ static bool IsScreenReaderActive(void)
  * Speech-dispatcher connection used for script-level announcements
  * (::tk::accessible::speak). File-scope so StopSpeech() can reach it.
  */
-static SPDConnection *spd_conn = NULL;
+static TkSpdConnection *spd_conn = NULL;
 static char *pending_speech_msg = NULL;
 static Tcl_TimerToken speech_timer = NULL;
 
@@ -2090,8 +2090,8 @@ CancelCurrentSpeech(void)
 	speech_timer = NULL;
     }
     if (spd_conn) {
-	spd_cancel_all(spd_conn);
-	spd_stop_all(spd_conn);
+	tkSpdFns.cancelAll(spd_conn);
+	tkSpdFns.stopAll(spd_conn);
     }
 }
 
@@ -2124,7 +2124,12 @@ DelayedSpeechProc(TCL_UNUSED(void *))
     pending_speech_msg = NULL;
 
     if (!spd_conn) {
-	spd_conn = spd_open("tk", "announce", NULL, SPD_MODE_THREADED);
+	if (!TkSpeechdLoad()) {
+	    free(msg);
+	    return;
+	}
+	spd_conn = tkSpdFns.open("tk", "announce", NULL,
+		TKSPD_MODE_THREADED);
 	if (!spd_conn) {
 	    free(msg);
 	    return;
@@ -2135,7 +2140,7 @@ DelayedSpeechProc(TCL_UNUSED(void *))
      * Anything earlier was already cancelled by PostAccessibilityAnnouncement,
      * so this is the only thing speaking.
      */
-    spd_say(spd_conn, SPD_IMPORTANT, msg);
+    tkSpdFns.say(spd_conn, TKSPD_IMPORTANT, msg);
     free(msg);
 }
 
@@ -2193,7 +2198,7 @@ StopSpeech(void)
 {
     CancelCurrentSpeech();
     if (!spd_conn) return;
-    spd_close(spd_conn);
+    tkSpdFns.close(spd_conn);
     spd_conn = NULL;
 }
 
