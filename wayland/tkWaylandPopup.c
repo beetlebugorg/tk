@@ -1704,7 +1704,7 @@ TkWaylandPopupPruneBuffers(
         if (b == keep || b == popup->current_buffer) {
             continue;
         }
-        if (b->width == popup->width && b->height == popup->height) {
+        if (b->width == popup->bw && b->height == popup->bh) {
             continue;
         }
         wl_list_remove(&b->link);
