@@ -44,12 +44,15 @@ set scaleScript {
 
 # Runs the child on the device in a headless weston with the scale 2, and
 # returns the RESULT line of the child.
-proc scaleResult {renderer} {
-    set script [makeFile $::scaleScript scale.tcl]
+proc scaleResult {renderer {body {}} {debug 0}} {
+    if {$body eq ""} {
+	set body $::scaleScript
+    }
+    set script [makeFile $body scale.tcl]
     set sock tk-scale-test-[pid]
     set wpid [exec weston --backend=headless --renderer=pixman --scale=2 \
 	    --width=640 --height=400 --socket=$sock --idle-time=0 \
-	    --shell=kiosk >& /dev/null &]
+	    --shell=kiosk {*}[expr {$debug ? "--debug" : ""}] >& /dev/null &]
     set path [file join $::env(XDG_RUNTIME_DIR) $sock]
     for {set i 0} {$i < 100 && ![file exists $path]} {incr i} {
 	after 50
@@ -57,6 +60,9 @@ proc scaleResult {renderer} {
     set saved $::env(WAYLAND_DISPLAY)
     set ::env(WAYLAND_DISPLAY) $sock
     set ::env(TK_WAYLAND_RENDERER) $renderer
+    if {$debug} {
+	set ::env(WAYLAND_DEBUG) client
+    }
     try {
 	set out [exec [interpreter] $script 2>@1]
     } on error msg {
@@ -64,11 +70,18 @@ proc scaleResult {renderer} {
     } finally {
 	set ::env(WAYLAND_DISPLAY) $saved
 	unset ::env(TK_WAYLAND_RENDERER)
+	unset -nocomplain ::env(WAYLAND_DEBUG)
 	exec kill $wpid
 	removeFile scale.tcl
     }
     if {[regexp {RESULT ([^\n]*)} $out -> res]} {
+	if {$debug} {
+	    return [list $res $out]
+	}
 	return $res
+    }
+    if {$debug} {
+	return [list "no result" $out]
     }
     return "no result: $out"
 }
@@ -84,6 +97,78 @@ test waylandScale-1.2 {a draw covers the same logical pixels at scale 2 (GL)} -c
 } -body {
     scaleResult gl
 } -result {#ff0000 #ffffff #0000ff 1}
+
+testConstraint screenshooter [expr {[testConstraint weston]
+	&& [auto_execok weston-screenshooter] ne ""}]
+
+# The child posts a menu with a check entry that is off, a check entry
+# that is on, and a radio entry that is on.  It takes a picture of the
+# screen, and counts the dark pixels (red < 160) in the left part of each
+# entry, where the indicator is: an indicator that is off has a border.
+# It prints the size of the menu in logical pixels.
+set menuScript {
+    set off 0; set on 1; set r a
+    menu .m -tearoff 0
+    .m add checkbutton -label "Word wrap" -variable off
+    .m add checkbutton -label "Line numbers" -variable on
+    .m add radiobutton -label "Choice A" -variable r -value a
+    pack [frame .f -width 200 -height 150]
+    update
+    tk_popup .m 100 20
+    update
+    after 500
+    update
+    set dir [file dirname [info script]]
+    foreach f [glob -nocomplain -dir $dir wayland-screenshot*.png] {
+	file delete $f
+    }
+    exec env -u WAYLAND_DEBUG sh -c "cd '$dir' && weston-screenshooter" 2>@1
+    set shot [lindex [glob -dir $dir wayland-screenshot*.png] 0]
+    image create photo shot -file $shot
+    file delete $shot
+    set x0 [expr {2 * [winfo rootx .m]}]
+    set y0 [expr {2 * [winfo rooty .m]}]
+    set counts {}
+    for {set e 0} {$e < 3} {incr e} {
+	set ya [expr {$y0 + 2 * [.m yposition $e]}]
+	set yb [expr {$e < 2 ? $y0 + 2 * [.m yposition [expr {$e + 1}]]
+		: $y0 + 2 * [winfo height .m]}]
+	set dark 0
+	for {set y [expr {$ya + 2}]} {$y < $yb - 2} {incr y} {
+	    for {set x [expr {$x0 + 4}]} {$x < $x0 + 50} {incr x} {
+		if {[lindex [shot get $x $y] 0] < 160} {
+		    incr dark
+		}
+	    }
+	}
+	lappend counts [expr {$dark > 0}]
+    }
+    puts "RESULT [winfo width .m] [winfo height .m] $counts"
+    exit
+}
+
+# Runs the menu child and returns: the counts of the child, then whether
+# the buffer of the menu has twice the logical size and a viewport that
+# shows it at the logical size.
+proc menuResult {renderer} {
+    lassign [scaleResult $renderer $::menuScript 1] res out
+    lassign $res w h
+    set buffer [regexp "create_buffer\\(new id wl_buffer#\\d+, 0, [expr {2 * $w}], [expr {2 * $h}]," $out]
+    set dest [regexp "set_destination\\($w, $h\\)" $out]
+    list {*}[lrange $res 2 end] $buffer $dest
+}
+
+test waylandScale-2.1 {a menu draws at scale 2 with indicators that have a border (CPU)} -constraints {
+    screenshooter
+} -body {
+    menuResult cpu
+} -result {1 1 1 1 1}
+
+test waylandScale-2.2 {a menu draws at scale 2 with indicators that have a border (GL)} -constraints {
+    screenshooter
+} -body {
+    menuResult gl
+} -result {1 1 1 1 1}
 
 cleanupTests
 return
