@@ -12,6 +12,11 @@
  *	for the first configure event, and the window is visible from that
  *	event on.
  *
+ *	The compositor draws the decorations when it offers
+ *	zxdg_decoration_manager_v1.  Otherwise libdecor draws them, and the
+ *	libdecor frame owns the xdg objects of the window.  Without a
+ *	plugin of libdecor, a window has no decorations.
+ *
  *	The size of a window is in surface coordinates.  The size of the
  *	framebuffer is that size times the scale of the window.  With
  *	wp_fractional_scale_v1 and wp_viewporter, the scale is the preferred
@@ -33,6 +38,8 @@
 #include "xdg-activation-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
+#include "xdg-decoration-unstable-v1-client-protocol.h"
+#include <libdecor.h>
 #include <EGL/eglext.h>
 #include <wayland-egl.h>
 #include <math.h>
@@ -358,7 +365,16 @@ UpdateSizeLimits(
 	minW = maxW = win->width;
 	minH = maxH = win->height;
     }
-    if (win->xdgToplevel) {
+    if (win->frame) {
+	libdecor_frame_set_min_content_size(win->frame, minW, minH);
+	libdecor_frame_set_max_content_size(win->frame, maxW, maxH);
+	if (win->resizable) {
+	    libdecor_frame_set_capabilities(win->frame, LIBDECOR_ACTION_RESIZE);
+	} else {
+	    libdecor_frame_unset_capabilities(win->frame,
+		    LIBDECOR_ACTION_RESIZE);
+	}
+    } else if (win->xdgToplevel) {
 	xdg_toplevel_set_min_size(win->xdgToplevel, minW, minH);
 	xdg_toplevel_set_max_size(win->xdgToplevel, maxW, maxH);
     }
@@ -508,9 +524,122 @@ static const struct xdg_surface_listener xdgSurfaceListener = {
  */
 
 static void
+DecorationConfigure(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct zxdg_toplevel_decoration_v1 *),
+    TCL_UNUSED(uint32_t))	/* mode */
+{
+}
+
+static const struct zxdg_toplevel_decoration_v1_listener decorationListener = {
+    DecorationConfigure
+};
+
+static void
+SetDecorationMode(
+    TkWlWindow *win)
+{
+    if (win->decoration) {
+	zxdg_toplevel_decoration_v1_set_mode(win->decoration, win->decorated
+		? ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE
+		: ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+    } else if (win->frame) {
+	libdecor_frame_set_visibility(win->frame, win->decorated);
+    }
+}
+
+/*
+ * The frame interface of libdecor: the same steps as the listeners of the
+ * xdg objects above.  The frame needs a commit of its state after each
+ * configure, and after each change of the size by Tk.
+ */
+
+static void
+FrameConfigure(
+    struct libdecor_frame *frame,
+    struct libdecor_configuration *configuration,
+    void *data)
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+    enum libdecor_window_state windowState;
+    struct libdecor_state *state;
+    int width = 0, height = 0, maximized = 0, fullscreen = 0;
+
+    if (!libdecor_configuration_get_content_size(configuration, frame,
+	    &width, &height)) {
+	width = height = 0;
+    }
+    if (libdecor_configuration_get_window_state(configuration,
+	    &windowState)) {
+	maximized = (windowState & LIBDECOR_WINDOW_STATE_MAXIMIZED) != 0;
+	fullscreen = (windowState & LIBDECOR_WINDOW_STATE_FULLSCREEN) != 0;
+    }
+    ApplyConfigure(win, width, height, maximized, fullscreen);
+    state = libdecor_state_new(win->width, win->height);
+    libdecor_frame_commit(frame, state, configuration);
+    libdecor_state_free(state);
+}
+
+static void
+FrameClose(
+    TCL_UNUSED(struct libdecor_frame *),
+    void *data)
+{
+    ToplevelClose(data, NULL);
+}
+
+static void
+FrameCommit(
+    TCL_UNUSED(struct libdecor_frame *),
+    void *data)
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+
+    wl_surface_commit(win->surface);
+}
+
+static void
+FrameDismissPopup(
+    TCL_UNUSED(struct libdecor_frame *),
+    TCL_UNUSED(const char *),	/* seat name */
+    TCL_UNUSED(void *))
+{
+}
+
+static struct libdecor_frame_interface frameInterface = {
+    FrameConfigure,
+    FrameClose,
+    FrameCommit,
+    FrameDismissPopup,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+};
+
+static void
 CreateShellObjects(
     TkWlWindow *win)
 {
+    if (tkWl.libdecor && !tkWl.decorationManager) {
+	win->frame = libdecor_decorate(tkWl.libdecor, win->surface,
+		&frameInterface, win);
+	if (win->frame) {
+	    if (win->title) {
+		libdecor_frame_set_title(win->frame, win->title);
+	    }
+	    if (win->appId) {
+		libdecor_frame_set_app_id(win->frame, win->appId);
+	    }
+	    UpdateSizeLimits(win);
+	    SetDecorationMode(win);
+	    if (win->monitor) {
+		libdecor_frame_set_fullscreen(win->frame,
+			TkWlOutputProxy(win->monitor));
+	    } else if (win->maximized) {
+		libdecor_frame_set_maximized(win->frame);
+	    }
+	    libdecor_frame_map(win->frame);
+	    return;
+	}
+    }
     win->xdgSurface = xdg_wm_base_get_xdg_surface(tkWl.wmBase, win->surface);
     xdg_surface_add_listener(win->xdgSurface, &xdgSurfaceListener, win);
     win->xdgToplevel = xdg_surface_get_toplevel(win->xdgSurface);
@@ -528,12 +657,27 @@ CreateShellObjects(
 	xdg_toplevel_set_maximized(win->xdgToplevel);
     }
     UpdateSizeLimits(win);
+    if (tkWl.decorationManager) {
+	win->decoration = zxdg_decoration_manager_v1_get_toplevel_decoration(
+		tkWl.decorationManager, win->xdgToplevel);
+	zxdg_toplevel_decoration_v1_add_listener(win->decoration,
+		&decorationListener, win);
+	SetDecorationMode(win);
+    }
 }
 
 static void
 DestroyShellObjects(
     TkWlWindow *win)
 {
+    if (win->frame) {
+	libdecor_frame_unref(win->frame);
+	win->frame = NULL;
+    }
+    if (win->decoration) {
+	zxdg_toplevel_decoration_v1_destroy(win->decoration);
+	win->decoration = NULL;
+    }
     if (win->xdgToplevel) {
 	xdg_toplevel_destroy(win->xdgToplevel);
 	win->xdgToplevel = NULL;
@@ -548,7 +692,7 @@ static int
 HasRole(
     TkWlWindow *win)
 {
-    return win->xdgToplevel != NULL;
+    return win->xdgToplevel != NULL || win->frame != NULL;
 }
 
 static void
@@ -726,7 +870,9 @@ TkWlShowWindow(
 	win->hasBuffer = 0;
     }
     CreateShellObjects(win);
-    wl_surface_commit(win->surface);
+    if (!win->frame) {
+	wl_surface_commit(win->surface);
+    }
     wl_display_roundtrip(tkWl.display);
 }
 
@@ -812,7 +958,9 @@ void
 TkWlIconifyWindow(
     TkWlWindow *win)
 {
-    if (win->xdgToplevel) {
+    if (win->frame) {
+	libdecor_frame_set_minimized(win->frame);
+    } else if (win->xdgToplevel) {
 	xdg_toplevel_set_minimized(win->xdgToplevel);
     }
 }
@@ -825,7 +973,9 @@ TkWlRestoreWindow(
 	TkWlSetWindowMonitor(win, NULL, 0, 0, win->width, win->height, 0);
     }
     if (win->maximized) {
-	if (win->xdgToplevel) {
+	if (win->frame) {
+	    libdecor_frame_unset_maximized(win->frame);
+	} else if (win->xdgToplevel) {
 	    xdg_toplevel_unset_maximized(win->xdgToplevel);
 	} else {
 	    win->maximized = 0;
@@ -837,7 +987,9 @@ void
 TkWlMaximizeWindow(
     TkWlWindow *win)
 {
-    if (win->xdgToplevel) {
+    if (win->frame) {
+	libdecor_frame_set_maximized(win->frame);
+    } else if (win->xdgToplevel) {
 	xdg_toplevel_set_maximized(win->xdgToplevel);
     } else {
 	win->maximized = 1;
@@ -860,12 +1012,16 @@ TkWlSetWindowMonitor(
 	}
 	return;
     }
-    if (win->monitor && win->xdgToplevel) {
+    if (win->monitor && win->frame) {
+	libdecor_frame_unset_fullscreen(win->frame);
+    } else if (win->monitor && win->xdgToplevel) {
 	xdg_toplevel_unset_fullscreen(win->xdgToplevel);
     }
     win->monitor = output;
     if (output) {
-	if (win->xdgToplevel) {
+	if (win->frame) {
+	    libdecor_frame_set_fullscreen(win->frame, TkWlOutputProxy(output));
+	} else if (win->xdgToplevel) {
 	    xdg_toplevel_set_fullscreen(win->xdgToplevel,
 		    TkWlOutputProxy(output));
 	}
@@ -908,7 +1064,9 @@ TkWlSetWindowTitle(
     const char *title)
 {
     ReplaceString(&win->title, title);
-    if (win->xdgToplevel && title) {
+    if (win->frame && title) {
+	libdecor_frame_set_title(win->frame, title);
+    } else if (win->xdgToplevel && title) {
 	xdg_toplevel_set_title(win->xdgToplevel, title);
     }
 }
@@ -919,7 +1077,9 @@ TkWlSetWindowAppId(
     const char *appId)
 {
     ReplaceString(&win->appId, appId);
-    if (win->xdgToplevel && appId) {
+    if (win->frame && appId) {
+	libdecor_frame_set_app_id(win->frame, appId);
+    } else if (win->xdgToplevel && appId) {
 	xdg_toplevel_set_app_id(win->xdgToplevel, appId);
     }
 }
@@ -962,6 +1122,13 @@ TkWlSetWindowSize(
     ResizeWindow(win, width, height);
     if (!win->resizable) {
 	UpdateSizeLimits(win);
+    }
+    if (win->frame) {
+	struct libdecor_state *state = libdecor_state_new(win->width,
+		win->height);
+
+	libdecor_frame_commit(win->frame, state, NULL);
+	libdecor_state_free(state);
     }
     if (win->visible && CALLBACK(win, refresh)) {
 	win->callbacks->refresh(win);
@@ -1105,7 +1272,10 @@ TkWlSetWindowAttrib(
 	}
 	break;
     case TKWL_ATTR_DECORATED:
-	win->decorated = value;
+	if (win->decorated != value) {
+	    win->decorated = value;
+	    SetDecorationMode(win);
+	}
 	break;
     case TKWL_ATTR_FLOATING:
 	win->floating = value;
@@ -1284,6 +1454,64 @@ TkWlTerminateEGL(void)
 	eglDpy = EGL_NO_DISPLAY;
 	currentWindow = NULL;
     }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * Decorations --
+ *
+ *	TkWlDecorationsInit opens libdecor if the compositor does not draw
+ *	the decorations.  libdecor reads the socket of Tk; its plugin can
+ *	have work of its own, which TkWlDecorationsDispatch does after each
+ *	read of the events.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+LibdecorError(
+    TCL_UNUSED(struct libdecor *),
+    enum libdecor_error error,
+    const char *message)
+{
+    fprintf(stderr, "libdecor error %d: %s\n", (int) error, message);
+}
+
+static struct libdecor_interface libdecorInterface = {
+    LibdecorError,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+};
+
+void
+TkWlDecorationsInit(void)
+{
+    if (tkWl.decorationManager == NULL && tkWl.libdecor == NULL) {
+	tkWl.libdecor = libdecor_new(tkWl.display, &libdecorInterface);
+    }
+}
+
+void
+TkWlDecorationsTerminate(void)
+{
+    if (tkWl.libdecor) {
+	libdecor_unref(tkWl.libdecor);
+	tkWl.libdecor = NULL;
+    }
+}
+
+void
+TkWlDecorationsDispatch(void)
+{
+    if (tkWl.libdecor) {
+	libdecor_dispatch(tkWl.libdecor, 0);
+    }
+}
+
+int
+TkWlHasServerDecorations(void)
+{
+    return tkWl.decorationManager != NULL;
 }
 
 /*
