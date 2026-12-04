@@ -33,7 +33,6 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <wayland-egl.h>
-#include <pthread.h>
 #include "nanovg.h"
 #include "nanovg_gl.h"
 #include "nanovg_gl_utils.h"
@@ -85,7 +84,7 @@ static EGLConfig eglCfg = NULL;
  * context that it made.  The first window takes that context.
  */
 
-static pthread_t startThread;
+static Tcl_ThreadId startThread;
 static int startState = 0;	/* 0: none, 1: running, 2: joined. */
 static int startResult = 0;
 static EGLContext startContext = EGL_NO_CONTEXT;
@@ -149,9 +148,10 @@ GLStart(void)
  * The thread of GLPrepare.  It opens the EGL display, and makes a context
  * current once with no surface: the first context of a process loads the
  * most of the driver.  Then it releases the context for the main thread.
+ * It calls no function of Tcl.
  */
 
-static void *
+static Tcl_ThreadCreateType
 GLStartThread(
     void *arg)
 {
@@ -164,7 +164,7 @@ GLStartThread(
     (void) arg;
     startResult = GLStart();
     if (!startResult) {
-	return NULL;
+	TCL_THREAD_CREATE_RETURN;
     }
     startContext = eglCreateContext(eglDpy, eglCfg, EGL_NO_CONTEXT,
 	    contextAttribs);
@@ -181,7 +181,7 @@ GLStartThread(
 	startContext = EGL_NO_CONTEXT;
     }
     eglReleaseThread();
-    return NULL;
+    TCL_THREAD_CREATE_RETURN;
 }
 
 /*
@@ -194,7 +194,8 @@ static void
 GLPrepare(void)
 {
     if (startState == 0 && eglDpy == EGL_NO_DISPLAY) {
-	if (pthread_create(&startThread, NULL, GLStartThread, NULL) == 0) {
+	if (Tcl_CreateThread(&startThread, GLStartThread, NULL,
+		TCL_THREAD_STACK_DEFAULT, TCL_THREAD_JOINABLE) == TCL_OK) {
 	    startState = 1;
 	}
     }
@@ -204,7 +205,7 @@ static int
 GLInit(void)
 {
     if (startState == 1) {
-	pthread_join(startThread, NULL);
+	Tcl_JoinThread(startThread, NULL);
 	startState = 2;
 	TkWlTimeMark("egl: joined");
 	if (startResult) {
@@ -219,7 +220,7 @@ static void
 GLTerminate(void)
 {
     if (startState == 1) {
-	pthread_join(startThread, NULL);
+	Tcl_JoinThread(startThread, NULL);
 	startState = 2;
     }
     if (eglDpy != EGL_NO_DISPLAY) {
