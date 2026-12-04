@@ -51,14 +51,14 @@ extern TkWlWindow *mainWlWindow;
  *   MENU_PAD_RIGHT     - space right of the accelerator / cascade arrow /
  *                        label.
  */
-#define MENU_PAD_LEFT           8
+#define MENU_PAD_LEFT           12
 #define MENU_INDICATOR_GAP      8
-#define MENU_ACCEL_GAP          16
-#define MENU_PAD_RIGHT          8
+#define MENU_ACCEL_GAP          24
+#define MENU_PAD_RIGHT          12
 
 /*
  * The look of a posted menu (a MAIN_MENU in a popup).  The values come
- * from one spacing scale: 2, 4, 8, 12, and 16 pixels.
+ * from one spacing scale: 2, 4, 8, 12, 16, and 24 pixels.
  *   MENU_INSET      - space between the edge of the popup and the
  *                     menu, on each side.  The fill of the active entry
  *                     stays inside it, clear of the round corners.  The
@@ -72,12 +72,30 @@ extern TkWlWindow *mainWlWindow;
  *                     above and below it.
  */
 #define MENU_INSET              4
-#define MENU_ITEM_PAD           4
+#define MENU_ITEM_PAD           8
 #define MENU_RADIUS             4
 #define MENU_ACTIVE_RADIUS      5
 #define MENU_SEP_INSET          8
 #define MENU_SEP_HEIGHT         9
 #define MenuIsPosted(menuPtr)   ((menuPtr)->menuType == MAIN_MENU)
+
+/*
+ * The modern menubar (MenubarModern): the same spacing scale.
+ *   MENUBAR_INSET  - space at the left of the first entry.
+ *   MENUBAR_PAD_X  - space at each side of the label of an entry.
+ *   MENUBAR_PAD_Y  - space above and below the label.
+ *   MENUBAR_FILL_Y - space above and below the fill of the active entry.
+ *   MENUBAR_RADIUS - radius of the fill of the active entry.
+ */
+#define MENUBAR_INSET           4
+#define MENUBAR_PAD_X           10
+#define MENUBAR_PAD_Y           6
+#define MENUBAR_FILL_Y          3
+#define MENUBAR_RADIUS          6
+#define MenubarModern(menuPtr) \
+    ((menuPtr)->menuType == MENUBAR && (menuPtr)->tkwin != NULL \
+	&& TkWlModernLook((menuPtr)->tkwin))
+#define MenubarPadX(menuPtr)    (MenubarModern(menuPtr) ? MENUBAR_PAD_X : 5)
 #define MenuPad(menuPtr)        (MenuIsPosted(menuPtr) ? MENU_INSET : 0)
 #define MenuPopupWidth(menuPtr) ((menuPtr)->totalWidth + 2 * MenuPad(menuPtr))
 #define MenuPopupHeight(menuPtr) ((menuPtr)->totalHeight + 2 * MenuPad(menuPtr))
@@ -242,6 +260,15 @@ static TkWindow *menuKeyboardNavOwnerWinPtr = NULL;
 static int pendingRootIsMenubar = 0;
 
 /*
+ * The menubar whose cascade is posted, so that its active entry is cleared
+ * when the menus close; and a flag that is set while a menubar entry
+ * posts its cascade, when the close of the old menus must keep the new
+ * active entry.
+ */
+static TkMenu *postedMenubarPtr = NULL;
+static int postingMenubar = 0;
+
+/*
  * Same idea as pendingRootIsMenubar: set by TkpPostMenu immediately
  * before a root TkWaylandPostMenuAtAnchor call, and consumed (read and
  * cleared) at the top of that function.
@@ -337,8 +364,12 @@ static void TkWaylandComputeCascadeAnchor(int level, TkMenuEntry *mePtr,
 
 /* Menubar helpers. */
 static int MenubarPostCascadeAtEntry(WmInfo *wmPtr, TkMenu *menuPtr, TkMenuEntry *mePtr);
+static Tcl_ObjCmdProc2 MenubarKeyObjCmd;
 static void TkWaylandMenubarCreateOrResize(TkWindow *winPtr);
 static void MenuBarDeferredSetup(void *clientData);
+static void CancelMenuBarSetup(TkWindow *winPtr);
+static Tcl_TimerToken menuBarSetupTimer = NULL;
+static TkWindow *menuBarSetupWinPtr = NULL;
 static void MenubarResizeIdleProc(void *clientData);
 
 /* Pending image management (used during drawing). */
@@ -462,6 +493,9 @@ TkpDestroyMenu(TkMenu *menuPtr)
     }
     if (menuPtr == pendingWidthMenu) {
         pendingWidthMenu = NULL;
+    }
+    if (menuPtr == postedMenubarPtr) {
+        postedMenubarPtr = NULL;
     }
 
     DEBUG_LOG("TkpDestroyMenu called for menu %p", (void *)menuPtr);
@@ -784,7 +818,7 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
         if (mePtr->type == SEPARATOR_ENTRY) {
             mePtr->width = 10;
         } else {
-            mePtr->width = width + 10; /* Minimal padding. */
+            mePtr->width = width + 2 * MenubarPadX(menuPtr);
         }
 
         if (mePtr->type != SEPARATOR_ENTRY) {
@@ -819,7 +853,7 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
     }
 
     /* Second pass: layout entries with distributed width. */
-    x = borderWidth;
+    x = MenubarModern(menuPtr) ? MENUBAR_INSET : borderWidth;
     y = 0;
     int remCount = 0;
 
@@ -839,7 +873,13 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
         mePtr->entryFlags &= ~ENTRY_LAST_COLUMN;
     }
 
-    /* Use maxHeight for all entries. */
+    /*
+     * Use maxHeight for all entries.  The modern menubar has
+     * MENUBAR_PAD_Y above and below the text.
+     */
+    if (MenubarModern(menuPtr)) {
+        maxHeight = maxHeight - 2 + 2 * MENUBAR_PAD_Y - 2;
+    }
     for (i = 0; i < menuPtr->numEntries; i++) {
         mePtr = menuPtr->entries[i];
         mePtr->height = maxHeight + 2;
@@ -1410,7 +1450,7 @@ TkpSetWindowMenuBar(
 
     /* Only destroy menubar popup if we're actually removing the menubar. */
     if (!menuPtr) {
-        Tcl_CancelIdleCall(MenuBarDeferredSetup, winPtr);
+        CancelMenuBarSetup(winPtr);
         if (wmPtr->menubarPopup) {
             if (wmPtr->popup == wmPtr->menubarPopup) {
                 wmPtr->popup = NULL;
@@ -1617,12 +1657,29 @@ TkWaylandMenubarCreateOrResize(
  */
 
 static void
+CancelMenuBarSetup(
+    TkWindow *winPtr)
+{
+    Tcl_CancelIdleCall(MenuBarDeferredSetup, winPtr);
+    if (menuBarSetupTimer != NULL && menuBarSetupWinPtr == winPtr) {
+        Tcl_DeleteTimerHandler(menuBarSetupTimer);
+        menuBarSetupTimer = NULL;
+        menuBarSetupWinPtr = NULL;
+    }
+}
+
+static void
 MenuBarDeferredSetup(
     void *clientData)
 {
     TkWindow *winPtr = (TkWindow *)clientData;
     WmInfo *wmPtr;
     static int retries = 0;          /* shared – only one menubar setup at a time */
+
+    if (menuBarSetupWinPtr == winPtr) {
+        menuBarSetupTimer = NULL;
+        menuBarSetupWinPtr = NULL;
+    }
 
     if (winPtr == NULL || (winPtr->flags & TK_ALREADY_DEAD)) {
         retries = 0;
@@ -1636,13 +1693,21 @@ MenuBarDeferredSetup(
     }
 
     if (wmPtr->flags & WM_NEVER_MAPPED) {
-        if (++retries > 50) {        /* give up after ~50 idle cycles */
+        /*
+         * Wait for the map with a timer, not with idle callbacks: one
+         * "update" runs many idle cycles before the compositor maps the
+         * window, and the menubar was then never made.  Give up after
+         * about 5 seconds.
+         */
+        if (++retries > 500) {
             DEBUG_LOG("MenuBarDeferredSetup: giving up, still not mapped");
             retries = 0;
             return;
         }
         DEBUG_LOG("MenuBarDeferredSetup: still not mapped, rescheduling");
-        Tcl_DoWhenIdle(MenuBarDeferredSetup, clientData);
+        menuBarSetupWinPtr = winPtr;
+        menuBarSetupTimer = Tcl_CreateTimerHandler(10, MenuBarDeferredSetup,
+                clientData);
         return;
     }
 
@@ -1674,7 +1739,7 @@ MODULE_SCOPE void
 TkWaylandMenubarForget(
     TkWindow *winPtr)
 {
-    Tcl_CancelIdleCall(MenuBarDeferredSetup, winPtr);
+    CancelMenuBarSetup(winPtr);
 }
 
 /*
@@ -2093,6 +2158,17 @@ DrawMenuEntryBackground(
      * corners, inside the inset of the menu), or when it has its own
      * -background.
      */
+    if (MenubarModern(menuPtr) && mePtr->borderPtr == NULL) {
+        /* The bar has its fill: the active entry is a round fill. */
+        if (mePtr->state == ENTRY_ACTIVE) {
+            TkWlRBeginPath(rd);
+            TkWlRRoundedRect(rd, x, y + MENUBAR_FILL_Y, width,
+                    height - 2 * MENUBAR_FILL_Y, MENUBAR_RADIUS);
+            TkWlRFillColor(rd, fillColor);
+            TkWlRFill(rd);
+        }
+        return;
+    }
     if (MenuIsPosted(menuPtr)) {
         if (mePtr->state == ENTRY_ACTIVE || mePtr->borderPtr != NULL) {
             TkWlRBeginPath(rd);
@@ -2583,7 +2659,7 @@ DrawMenuEntryLabel(
     leftEdge = x + indicatorSpace + activeBorderWidth;
 
     if (menuPtr->menuType == MENUBAR) {
-        leftEdge += 5;
+        leftEdge += MenubarPadX(menuPtr);
     }
 
     /* Determine what to draw. */
@@ -2842,7 +2918,7 @@ DrawMenuEntryLabel(
             || !haveImage) {
         int textY;
 
-        if (menuPtr->menuType == MENUBAR) {
+        if (menuPtr->menuType == MENUBAR && !MenubarModern(menuPtr)) {
             textY = y + fmPtr->ascent + 2;
         } else {
             textY = y + height / 2 + textYOffset
@@ -2887,9 +2963,16 @@ DrawMenuEntryLabel(
                     }
                 }
 
-                DrawMenuUnderline(menuPtr, mePtr, rd, tkfont, fmPtr,
-                                  x + textXOffset, y + textYOffset,
-                                  width, height, textColor);
+                /*
+                 * The modern menubar shows the mnemonics only while the
+                 * keyboard drives it (F10 or Alt).
+                 */
+                if (!MenubarModern(menuPtr)
+                        || menuKeyboardNavOwnerWinPtr != NULL) {
+                    DrawMenuUnderline(menuPtr, mePtr, rd, tkfont, fmPtr,
+                                      x + textXOffset, y + textYOffset,
+                                      width, height, textColor);
+                }
             }
         }
     }
@@ -2959,7 +3042,7 @@ DrawMenuUnderline(
             leftEdge = x + mePtr->indicatorSpace + activeBorderWidth;
 
             if (menuPtr->menuType == MENUBAR) {
-                leftEdge += 5;
+                leftEdge += MenubarPadX(menuPtr);
             }
 
             ty = y + (height + fmPtr->ascent - fmPtr->descent) / 2;
@@ -3275,6 +3358,38 @@ TkpMenuButtonPostMenu(
 /*
  *---------------------------------------------------------------------------
  *
+ * ClearMenubarActive --
+ *
+ *     Clears the active entry of the menubar whose menus closed, so that
+ *     the menubar shows no highlight when no menu is open.
+ *
+ *---------------------------------------------------------------------------
+ */
+
+static void
+ClearMenubarActive(void)
+{
+    TkMenu *barPtr = postedMenubarPtr;
+
+    if (postingMenubar || barPtr == NULL) {
+        return;
+    }
+    postedMenubarPtr = NULL;
+    if (barPtr->active >= 0) {
+        /*
+         * The menubar is not a mapped window, so TkEventuallyRedrawMenu
+         * does not draw it: draw it now, as TkWaylandMenubarMove does.
+         */
+        TkActivateMenuEntry(barPtr, -1);
+        Tcl_CancelIdleCall((Tcl_IdleProc *)TkpDisplayMenu, (void *)barPtr);
+        TkpDisplayMenu((void *)barPtr);
+    }
+    barPtr->postedCascade = NULL;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
  * MenuStackPop --
  *
  *     Destroy and remove all menu stack entries from index toDepth onward.
@@ -3292,6 +3407,8 @@ static void
 MenuStackPop(
     int toDepth)
 {
+    int closesAll = (toDepth == 0 && menuStackDepth > 0);
+
     while (menuStackDepth > toDepth) {
         menuStackDepth--;
         MenuStackEntry *entry = &menuStack[menuStackDepth];
@@ -3327,6 +3444,9 @@ MenuStackPop(
             Tk_DeleteEventHandler(poppedTkwin, StructureNotifyMask,
             MenuStackWindowEventProc, poppedMenuPtr);
         }
+    }
+    if (closesAll) {
+        ClearMenubarActive();
     }
 }
 
@@ -3669,10 +3789,14 @@ MenuDrawScrollIndicators(
 MODULE_SCOPE void
 TkWaylandMenuDismissAll(void)
 {
+    TkMenu *barPtr = postingMenubar ? NULL : postedMenubarPtr;
+
     DEBUG_LOG("TkWaylandMenuDismissAll called");
 
     if (menuStackDepth > 0) {
         MenuStackPop(0);
+    } else {
+        ClearMenubarActive();
     }
 
     /*
@@ -3686,9 +3810,19 @@ TkWaylandMenuDismissAll(void)
      * ordinary tk_popup session (which never sets this) is a no-op since
      * menuKeyboardNavOwnerWinPtr is NULL in that case.
      */
-    if (menuKeyboardNavOwnerWinPtr) {
+    /*
+     * A menubar entry that posts its menu closes the old menus first:
+     * the keyboard session goes on.
+     */
+    if (menuKeyboardNavOwnerWinPtr && !postingMenubar) {
         TkSetFocusWin(menuKeyboardNavOwnerWinPtr, 0);
         menuKeyboardNavOwnerWinPtr = NULL;
+
+        /* Draw the menubar again, without the underlines of the keys. */
+        if (barPtr != NULL && MenubarModern(barPtr)) {
+            Tcl_CancelIdleCall((Tcl_IdleProc *)TkpDisplayMenu, barPtr);
+            TkpDisplayMenu(barPtr);
+        }
     }
 }
 
@@ -4496,7 +4630,15 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
     TkWlRMoveTo(rd, 0, (float)menuH - 0.5f);
     TkWlRLineTo(rd, (float)menuW, (float)menuH - 0.5f);
     TkWlRStrokeWidth(rd, 1.0f);
-    TkWlRStrokeColor(rd, TkWlRGB(180, 180, 180));
+    {
+        TkWlColor line = TkWlRGB(180, 180, 180);
+
+        if (MenubarModern(menuPtr)) {
+            TkWlModernColor(menuPtr->tkwin, "borderColor", "BorderColor",
+                    &line);
+        }
+        TkWlRStrokeColor(rd, line);
+    }
     TkWlRStroke(rd);
 
     TkWaylandPopupEndDraw(popup);
@@ -4749,6 +4891,9 @@ TkpInitializeMenuBindings(
 {
     Tcl_CreateObjCommand2(interp, "::tk::wayland::menuwidth",
             MenuWidthObjCmd, NULL, NULL);
+    Tcl_CreateObjCommand2(interp, "::tk::wayland::menubarkey",
+            MenubarKeyObjCmd, NULL, NULL);
+    TkWaylandInitTestKeys(interp);
 }
 
 /*
@@ -5916,6 +6061,15 @@ TkWaylandMenuGetScrollInfo(
 MODULE_SCOPE void
 TkWaylandMenuHandleEscape(void)
 {
+    /*
+     * Escape closes one level: a submenu goes back to its parent menu.
+     * The last menu closes the whole session.
+     */
+    if (menuStackDepth > 1) {
+        TkWaylandMenuPopToDepth(menuStackDepth - 1);
+        TkWaylandMenuRedrawActive();
+        return;
+    }
     TkWaylandMenuDismissAll();
 }
 
@@ -6388,11 +6542,101 @@ MenubarPostCascadeAtEntry(
              Tcl_GetString(mePtr->namePtr), mePtr->x);
 
     pendingRootIsMenubar = 1;
+    postingMenubar = 1;
     TkWaylandPostMenuAtAnchor(menuPtr->interp, cascadePtr,
         mePtr->x, 0, mePtr->width, wmPtr->menuHeight,
         cascadeW, cascadeH, /*isRoot=*/1, gw);
+    postingMenubar = 0;
+    postedMenubarPtr = menuPtr;
 
     return 1;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * MenubarKeyObjCmd --
+ *
+ *     The command "::tk::wayland::menubarkey TOPLEVEL CHAR", which
+ *     ::tk::TraverseToMenu calls for Alt+CHAR.  It looks in the menubar of
+ *     TOPLEVEL for an entry whose underlined character is CHAR (case is
+ *     ignored), activates it, and posts its menu, as F10 does for the
+ *     first entry.
+ *
+ * Results:
+ *     1 if an entry was found, else 0.
+ *
+ *---------------------------------------------------------------------------
+ */
+
+static int
+MenubarKeyObjCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+    TkWindow *winPtr;
+    WmInfo *wmPtr;
+    TkMenu *menuPtr;
+    Tcl_UniChar ch = 0;
+    const char *str;
+    int i, found = 0;
+
+    if (objc != 3) {
+        Tcl_WrongNumArgs(interp, 1, objv, "toplevel char");
+        return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+            Tk_MainWindow(interp));
+    if (tkwin == NULL) {
+        return TCL_ERROR;
+    }
+    str = Tcl_GetString(objv[2]);
+    if (*str != '\0') {
+        Tcl_UtfToUniChar(str, &ch);
+    }
+    winPtr = (TkWindow *)tkwin;
+    wmPtr = Tk_IsTopLevel(tkwin) ? (WmInfo *)winPtr->wmInfoPtr : NULL;
+    if (ch == 0 || !wmPtr || !wmPtr->menubarMenuPtr || !wmPtr->menubarPopup
+            || TkWaylandMenuActive()) {
+        Tcl_SetObjResult(interp, Tcl_NewBooleanObj(0));
+        return TCL_OK;
+    }
+    menuPtr = wmPtr->menubarMenuPtr;
+    for (i = 0; i < menuPtr->numEntries && !found; i++) {
+        TkMenuEntry *mePtr = menuPtr->entries[i];
+        Tcl_Size len;
+        const char *label;
+
+        if (!mePtr || mePtr->state == ENTRY_DISABLED || mePtr->underline < 0
+                || mePtr->labelPtr == NULL) {
+            continue;
+        }
+        label = Tcl_GetStringFromObj(mePtr->labelPtr, &len);
+        if (mePtr->underline < Tcl_NumUtfChars(label, len)) {
+            Tcl_UniChar uc = 0;
+
+            Tcl_UtfToUniChar(Tcl_UtfAtIndex(label, mePtr->underline), &uc);
+            if (Tcl_UniCharToLower(uc) != Tcl_UniCharToLower(ch)) {
+                continue;
+            }
+            found = 1;
+            menuKeyboardNavOwnerWinPtr = winPtr;
+            if (menuPtr->tkwin) {
+                TkSetFocusWin((TkWindow *)menuPtr->tkwin, 0);
+            }
+            TkWaylandActivateMenuEntry(menuPtr, i);
+            Tcl_CancelIdleCall((Tcl_IdleProc *)TkpDisplayMenu, (void *)menuPtr);
+            TkpDisplayMenu((void *)menuPtr);
+            if (!MenubarPostCascadeAtEntry(wmPtr, menuPtr, mePtr)) {
+                postedMenubarPtr = menuPtr;
+            }
+        }
+    }
+    Tcl_SetObjResult(interp, Tcl_NewBooleanObj(found));
+    return TCL_OK;
 }
 
 /*
@@ -6463,7 +6707,9 @@ TkWaylandMenubarActivateFirst(TkWindow *winPtr)
         TkpDisplayMenu((void *)menuPtr);
 
         /* If it's a cascade, post its menu; either way this entry is used. */
-        MenubarPostCascadeAtEntry(wmPtr, menuPtr, mePtr);
+        if (!MenubarPostCascadeAtEntry(wmPtr, menuPtr, mePtr)) {
+            postedMenubarPtr = menuPtr;
+        }
         return 1;
     }
 
@@ -6506,9 +6752,14 @@ TkWaylandMenubarMove(TkWindow *winPtr, int direction)
      */
     int wasPosted = (TkWaylandMenuGetDepth() > 0);
 
-    /* Always close any open popups when moving on menubar. */
+    /*
+     * Always close any open popups when moving on menubar.  The menubar
+     * keeps its active entry: the move starts from it.
+     */
     if (wasPosted) {
+        postingMenubar = 1;
         TkWaylandMenuPopToDepth(0);
+        postingMenubar = 0;
     }
 
     int current = menuPtr->active;

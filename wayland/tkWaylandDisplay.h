@@ -291,6 +291,8 @@ MODULE_SCOPE void	TkWlSetWindowMonitor(TkWlWindow *window,
 			    TkWlOutput *output, int x, int y, int width,
 			    int height, int refreshRate);
 MODULE_SCOPE TkWlOutput *TkWlGetWindowMonitor(TkWlWindow *window);
+MODULE_SCOPE int	TkWlTestSetWindowScale(TkWlWindow *window,
+			    int scale120);
 MODULE_SCOPE void	TkWlSetWindowTitle(TkWlWindow *window,
 			    const char *title);
 MODULE_SCOPE void	TkWlSetWindowAppId(TkWlWindow *window,

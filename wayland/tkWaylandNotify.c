@@ -2167,3 +2167,124 @@ TkpGetEventTime(void)
  * coding: utf-8
  * End:
  */
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestKeyObjCmd --
+ *
+ *	The command "::tk::wayland::testkey WINDOW CODE ?MODS?", for tests
+ *	only.  It sends a press and a release of the key with the evdev code
+ *	CODE to the toplevel of WINDOW, through the same path as a key of the
+ *	compositor: the menubar keys (F10, Alt), the keys of an open menu,
+ *	and the events of Tk.  MODS is the mask of TKWL_MOD_* bits.  The
+ *	command exists only when the variable TK_WAYLAND_TEST of the
+ *	environment is set.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestKeyObjCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+    TkWlWindow *wlWindow;
+    int code, mods = 0;
+
+    if (objc != 3 && objc != 4) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window code ?mods?");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    Tk_MainWindow(interp));
+    if (tkwin == NULL || Tcl_GetIntFromObj(interp, objv[2], &code) != TCL_OK
+	    || (objc == 4
+		&& Tcl_GetIntFromObj(interp, objv[3], &mods) != TCL_OK)) {
+	return TCL_ERROR;
+    }
+    while (!Tk_IsTopLevel(tkwin) && Tk_Parent(tkwin) != NULL) {
+	tkwin = Tk_Parent(tkwin);
+    }
+    wlWindow = TkWaylandGetWlWindow((TkWindow *) tkwin);
+    if (wlWindow == NULL) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj("no Wayland window", -1));
+	return TCL_ERROR;
+    }
+    TkWaylandKeyCallback(wlWindow, 0, code, TKWL_PRESS, mods);
+    TkWaylandKeyCallback(wlWindow, 0, code, TKWL_RELEASE, mods);
+    TkWaylandUpdateKeyboardModifiers(0);
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestScaleObjCmd --
+ *
+ *	::tk::wayland::testscale WINDOW SCALE120: acts as if the compositor
+ *	sent a new fractional scale for the toplevel of WINDOW.  Only for
+ *	the tests.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestScaleObjCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+    TkWlWindow *wlWindow;
+    int scale120;
+
+    if (objc != 3) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window scale120");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    Tk_MainWindow(interp));
+    if (tkwin == NULL
+	    || Tcl_GetIntFromObj(interp, objv[2], &scale120) != TCL_OK) {
+	return TCL_ERROR;
+    }
+    while (!Tk_IsTopLevel(tkwin) && Tk_Parent(tkwin) != NULL) {
+	tkwin = Tk_Parent(tkwin);
+    }
+    wlWindow = TkWaylandGetWlWindow((TkWindow *) tkwin);
+    if (wlWindow == NULL || !TkWlTestSetWindowScale(wlWindow, scale120)) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj(
+		"no fractional scale for this window", -1));
+	return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWaylandInitTestKeys --
+ *
+ *	Creates ::tk::wayland::testkey and ::tk::wayland::testscale when
+ *	TK_WAYLAND_TEST is set.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWaylandInitTestKeys(
+    Tcl_Interp *interp)
+{
+    if (getenv("TK_WAYLAND_TEST") != NULL) {
+	Tcl_CreateObjCommand2(interp, "::tk::wayland::testkey",
+		TestKeyObjCmd, NULL, NULL);
+	Tcl_CreateObjCommand2(interp, "::tk::wayland::testscale",
+		TestScaleObjCmd, NULL, NULL);
+    }
+}
+
