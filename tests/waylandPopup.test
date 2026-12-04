@@ -116,6 +116,62 @@ test waylandPopup-1.1 {popups are placed next to their anchor} -constraints {
 
 rename popupPlaces {}
 unset popupScript
+# The child has a menubar with File (a cascade with a submenu) and Edit.
+# It sends keys through the Wayland key path (::tk::wayland::testkey, with
+# TK_WAYLAND_TEST set) and prints the active entry of the menubar after
+# each key: Alt+E, Escape, F10, Right, F10, then F10, Down, Right (into the
+# submenu), Escape, Escape.
+set menuKeyScript {
+    menu .mb -tearoff 0
+    menu .mb.f -tearoff 0
+    menu .mb.f.s -tearoff 0
+    .mb.f.s add command -label Inner
+    .mb.f add cascade -label Sub -menu .mb.f.s
+    .mb.f add command -label Other
+    menu .mb.e -tearoff 0
+    .mb.e add command -label Undo
+    .mb add cascade -label File -underline 0 -menu .mb.f
+    .mb add cascade -label Edit -underline 0 -menu .mb.e
+    . configure -menu .mb
+    wm geometry . 300x200
+    update
+    after 300
+    update
+    # Alt+E goes through the bindings of the focus window.
+    focus -force .
+    update
+    set bar [lsearch -inline [winfo children .] .#*]
+    set keys {{Alt+E 18 4} {Esc 1 0} {F10 68 0} {Right 106 0} {F10 68 0}
+	{F10 68 0} {Down 108 0} {Right 106 0} {Esc 1 0} {Esc 1 0}}
+    set res {}
+    foreach k $keys {
+	lassign $k name code mods
+	::tk::wayland::testkey . $code $mods
+	update
+	after 50
+	update
+	set a [$bar index active]
+	lappend res [expr {$a in {"" none} ? "-" : [$bar entrycget $a -label]}]
+    }
+    puts "RESULT $res"
+    exit
+}
+
+test waylandPopup-3.1 {menubar keys: Alt+letter, F10, arrows, and Escape by level} -constraints {
+    wayland
+} -body {
+    set script [makeFile $menuKeyScript menukey.tcl]
+    set ::env(TK_WAYLAND_TEST) 1
+    try {
+	set out [exec [interpreter] $script 2>@1]
+    } finally {
+	unset ::env(TK_WAYLAND_TEST)
+	removeFile menukey.tcl
+    }
+    regexp {RESULT ([^\n]*)} $out -> res
+    set res
+} -result {Edit - File Edit - File File File File -}
+
 cleanupTests
 return
 
