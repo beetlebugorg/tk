@@ -308,7 +308,10 @@ TkWlDeleteRenderer(
  * TkWlDeviceInit, TkWlDeviceTerminate --
  *
  *	Choose and open the device of the process before the first window,
- *	and close it after the last window.
+ *	and close it after the last window.  The environment variable
+ *	TK_WAYLAND_RENDERER chooses the device: "gl" or "cpu".  With no
+ *	variable, Tk uses the GL device, and the CPU device if EGL does not
+ *	start.
  *
  * Results:
  *	TkWlDeviceInit gives 1 if a device is open, else 0.
@@ -321,11 +324,22 @@ const TkWlDevice *tkWlDevice = NULL;
 MODULE_SCOPE int
 TkWlDeviceInit(void)
 {
+    const char *name = getenv("TK_WAYLAND_RENDERER");
+
     if (tkWlDevice != NULL) {
 	return 1;
     }
-    if (tkWlGLDevice.init()) {
-	tkWlDevice = &tkWlGLDevice;
+    if (name == NULL || strcmp(name, "cpu") != 0) {
+	if (tkWlGLDevice.init()) {
+	    tkWlDevice = &tkWlGLDevice;
+	    return 1;
+	}
+	if (name != NULL && strcmp(name, "gl") == 0) {
+	    return 0;
+	}
+    }
+    if (tkWlCPUDevice.init()) {
+	tkWlDevice = &tkWlCPUDevice;
 	return 1;
     }
     return 0;
