@@ -1316,6 +1316,10 @@ ConfigureEntry(
 		borderWidth + highlightWidth);
 	entryPtr->inset = highlightWidth
 		+ borderWidth + XPAD;
+	entryPtr->innerPad = TkpWidgetInnerPad(entryPtr->tkwin,
+		TK_WIDGET_BORDER_ENTRY, entryPtr->normalBorder,
+		entryPtr->relief, entryPtr->borderWidthObj, entryPtr->inset);
+	entryPtr->inset += entryPtr->innerPad;
 	break;
     }
     if (!error) {
@@ -1553,7 +1557,7 @@ EntryWorldChanged(
     EventuallyRedraw(entryPtr);
 }
 
-#ifndef MAC_OSX_TK
+#if !defined(MAC_OSX_TK) && !defined(TK_USE_WAYLAND)
 /*
  *--------------------------------------------------------------
  *
@@ -1606,7 +1610,7 @@ TkpDrawSpinboxButtons(
 {
     return 0;
 }
-#endif /* Not MAC_OSX_TK */
+#endif /* Not MAC_OSX_TK, not TK_USE_WAYLAND */
 
 /*
  *--------------------------------------------------------------
@@ -1845,7 +1849,7 @@ DisplayEntry(
 	if (TkpDrawSpinboxButtons(sbPtr, pixmap) == 0) {
 	    xWidth = entryPtr->xWidth;
 	    pad = XPAD + 1;
-	    inset = entryPtr->inset - XPAD;
+	    inset = entryPtr->inset - entryPtr->innerPad - XPAD;
 	    startx = Tk_Width(tkwin) - (xWidth + inset);
 	    height = (Tk_Height(tkwin) - 2*inset)/2;
 #if 0
@@ -2138,7 +2142,8 @@ EntryComputeGeometry(
     }
 
     Tk_GetFontMetrics(entryPtr->tkfont, &fm);
-    height = fm.linespace + 2*entryPtr->inset + 2*(YPAD-XPAD);
+    height = fm.linespace + 2*(entryPtr->inset - entryPtr->innerPad)
+	    + 2*(YPAD-XPAD);
     if (entryPtr->prefWidth > 0) {
 	width = entryPtr->prefWidth*entryPtr->avgWidth + 2*entryPtr->inset;
     } else if (totalLength == 0) {
@@ -4377,7 +4382,8 @@ GetSpinboxElement(
 	return SEL_NONE;
     }
 
-    if (x > (Tk_Width(entryPtr->tkwin) - entryPtr->inset - entryPtr->xWidth)) {
+    if (x > (Tk_Width(entryPtr->tkwin) - (entryPtr->inset - entryPtr->innerPad)
+	    - entryPtr->xWidth)) {
 	if (y > (Tk_Height(entryPtr->tkwin) / 2)) {
 	    return SEL_BUTTONDOWN;
 	} else {
