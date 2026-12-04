@@ -708,6 +708,32 @@ MODULE_SCOPE TkWlColor TkWaylandPixelToColor(unsigned long pixel);
 MODULE_SCOPE TkWlColor TkWaylandXColorToColor(XColor *xcolor);
 MODULE_SCOPE void	TkWaylandSnapRect(TkWaylandDrawingContext *dcPtr,
 			    float *x, float *y, float *w, float *h);
+
+/* tkWaylandModern.c: the modern look of the classic widgets. */
+MODULE_SCOPE int	TkWlModernLook(Tk_Window tkwin);
+MODULE_SCOPE int	TkWlModernHighContrast(Tk_Window tkwin);
+MODULE_SCOPE int	TkWlModernColor(Tk_Window tkwin, const char *name,
+			    const char *className, TkWlColor *colorPtr);
+MODULE_SCOPE int	TkWlModernIsDefault(Tk_Window tkwin, const char *value,
+			    const char *name, const char *className,
+			    const char *dflt);
+MODULE_SCOPE void	TkWlModernBox(Tk_Window tkwin, Drawable d, int x, int y,
+			    int w, int h, int inset, float radius, int surround,
+			    const TkWlColor *fill, const TkWlColor *edge,
+			    const TkWlColor *ring);
+MODULE_SCOPE void	TkWlModernFill(Drawable d, float x, float y, float w,
+			    float h, float radius, const TkWlColor *fill,
+			    const TkWlColor *edge);
+MODULE_SCOPE int	TkWaylandDrawModernField(Tk_Window tkwin, Drawable d,
+			    const char *relief, const char *dRelief,
+			    const char *bd, const char *dBd, const char *bg,
+			    int focus);
+MODULE_SCOPE int	TkWaylandDrawModernFrame(Tk_Window tkwin, Drawable d,
+			    const char *relief, const char *dRelief,
+			    const char *bd, const char *dBd,
+			    int x, int y, int w, int h);
+MODULE_SCOPE void	TkWlModernMark(Drawable d, float x, float y, float s,
+			    int kind, TkWlColor color);
 MODULE_SCOPE void TkWaylandRApplyGC(TkWlRenderer *r, GC gc);
 
 /*

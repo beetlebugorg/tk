@@ -1565,9 +1565,13 @@ DisplayFrame(
 	 * Draw border
 	 */
 
-	Tk_Draw3DRectangle(tkwin, pixmap, framePtr->border, bdX1, bdY1,
-		bdX2 - bdX1, bdY2 - bdY1, borderWidth,
-		framePtr->relief);
+	if (!TkpDrawWidgetBorder(tkwin, pixmap, TK_WIDGET_BORDER_LABELFRAME,
+		framePtr->border, framePtr->relief, framePtr->borderWidthObj,
+		bdX1, bdY1, bdX2 - bdX1, bdY2 - bdY1, 0)) {
+	    Tk_Draw3DRectangle(tkwin, pixmap, framePtr->border, bdX1, bdY1,
+		    bdX2 - bdX1, bdY2 - bdY1, borderWidth,
+		    framePtr->relief);
+	}
 
 	if (labelframePtr->labelWin == NULL) {
 	    /*
@@ -1649,6 +1653,43 @@ DisplayFrame(
 #endif /* TK_NO_DOUBLE_BUFFERING */
 }
 
+#ifndef TK_USE_WAYLAND
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkpDrawWidgetBorder --
+ *
+ *	Draws the border of a listbox, a text, or a labelframe (KIND) in the
+ *	look of the platform, in place of a 3D border and a focus highlight.
+ *	This default draws nothing: the widget draws its classic border.
+ *
+ * Results:
+ *	1 when the platform drew the border, else 0.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkpDrawWidgetBorder(
+    TCL_UNUSED(Tk_Window),
+    TCL_UNUSED(Drawable),
+    TCL_UNUSED(int),		/* kind */
+    TCL_UNUSED(Tk_3DBorder),
+    TCL_UNUSED(int),		/* relief */
+    TCL_UNUSED(Tcl_Obj *),	/* borderWidthObj */
+    TCL_UNUSED(int),		/* x */
+    TCL_UNUSED(int),		/* y */
+    TCL_UNUSED(int),		/* width */
+    TCL_UNUSED(int),		/* height */
+    TCL_UNUSED(int))		/* focus */
+{
+    return 0;
+}
+#endif /* not TK_USE_WAYLAND */
+
 /*
  *----------------------------------------------------------------------
  *
