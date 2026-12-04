@@ -453,6 +453,19 @@ TkWaylandGetScreenSize(
 		break;
 	    }
 	}
+	/*
+	 * Some outputs give no size, or a size that is not physical: the
+	 * headless output of weston gives one millimeter for each pixel.
+	 * Use the physical size only if it gives 48 to 480 logical pixels
+	 * per inch.
+	 */
+	if (mmW > 0 && mmH > 0) {
+	    double dpi = largest->width * 25.4 / mmW;
+
+	    if (dpi < 48.0 || dpi > 480.0) {
+		mmW = mmH = 0;
+	    }
+	}
 	if (mmW <= 0 || mmH <= 0) {
 	    /* Assume 96 logical pixels per inch. */
 	    mmW = (int) (largest->width * 25.4 / 96.0 + 0.5);
