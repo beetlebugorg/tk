@@ -46,10 +46,33 @@
 
 #define CPU_DIRTY 8
 
+/*
+ * With TK_WAYLAND_DEBUG_FRAME, each present prints the time that the
+ * device spent since the last present: in draws, in clip masks, in
+ * clears, and in the present itself.
+ */
+
+static int frameDebug = -1;
+static double frameTimes[4];	/* Draw, mask, clear, present: ms. */
+
+static double
+NowMs(void)
+{
+    struct timespec ts;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+}
+
+#define FRAME_DEBUG() (frameDebug < 0 \
+	? (frameDebug = getenv("TK_WAYLAND_DEBUG_FRAME") != NULL) \
+	: frameDebug)
+
 typedef struct CPUSurface {
     int width, height;
     unsigned char *pixels;
-    unsigned char *mask;
+    int (*mask)[4];		/* The clip mask: rectangles x0, y0, x1, */
+    int nmask, cmask;		/* y1 that a draw does not touch. */
     int ndirty;			/* Rectangles that changed since the last */
     int dirty[CPU_DIRTY][4];	/* present: x0, y0, x1, y1. */
 } CPUSurface;
@@ -136,6 +159,7 @@ typedef struct CPUFrag {
     float extent[2];
     float radius, feather, strokeMult, strokeThr;
     int texType, type;
+    int solid;			/* A gradient of one color. */
 } CPUFrag;
 
 typedef struct CPUBlend {
@@ -178,6 +202,8 @@ typedef struct CPURenderer {
     CPUFrag *frags;
     int nfrags, cfrags;
     CPUSurface *bound;
+    unsigned char *rowMask;	/* One row of the clip mask, for Triangle. */
+    int rowMaskSize;
     unsigned char *stencil;
     size_t stencilSize;
 } CPURenderer;
@@ -192,12 +218,17 @@ typedef struct CPURenderer {
 
 #define CPU_BUFFERS 8
 
+#define CPU_STALE 32
+
 typedef struct CPUBuffer {
     struct wl_buffer *buffer;
     unsigned char *data;
     size_t size;
     int width, height;
     int busy;
+    int stale;			/* The buffer is stale everywhere. */
+    int nstale;			/* Rectangles of the target that changed */
+    int staleRects[CPU_STALE][4]; /* since the buffer was last filled. */
 } CPUBuffer;
 
 typedef struct CPUOutput {
@@ -520,6 +551,8 @@ ConvertPaint(
 	}
     } else {
 	frag->type = SHADER_GRAD;
+	frag->solid = memcmp(frag->inner, frag->outer,
+		sizeof(frag->inner)) == 0;
 	frag->radius = paint->radius;
 	frag->feather = paint->feather;
 	nvgTransformInverse(inv, paint->xform);
@@ -903,9 +936,18 @@ Shade(
     }
     switch (f->type) {
     case SHADER_GRAD: {
-	float tx = f->paintMat[0] * px + f->paintMat[2] * py + f->paintMat[4];
-	float ty = f->paintMat[1] * px + f->paintMat[3] * py + f->paintMat[5];
-	float d = f->feather != 0.0f
+	float tx, ty, d;
+
+	if (f->solid) {
+	    m = strokeAlpha * scissor;
+	    for (k = 0; k < 4; k++) {
+		out[k] = f->inner[k] * m;
+	    }
+	    break;
+	}
+	tx = f->paintMat[0] * px + f->paintMat[2] * py + f->paintMat[4];
+	ty = f->paintMat[1] * px + f->paintMat[3] * py + f->paintMat[5];
+	d = f->feather != 0.0f
 		? Clamp01((SdRoundRect(tx, ty, f->extent[0], f->extent[1],
 		f->radius) + f->feather * 0.5f) / f->feather)
 		: (SdRoundRect(tx, ty, f->extent[0], f->extent[1],
@@ -980,6 +1022,19 @@ Blend(
     float dst[4], r;
     int k;
 
+    if (b->srcRGB == NVG_ONE && b->dstRGB == NVG_ONE_MINUS_SRC_ALPHA
+	    && b->srcAlpha == NVG_ONE
+	    && b->dstAlpha == NVG_ONE_MINUS_SRC_ALPHA) {
+	/* Source over, premultiplied: the blend of almost every draw. */
+	float ia = 1.0f - Clamp01(src[3]);
+
+	for (k = 0; k < 4; k++) {
+	    r = src[k] * 255.0f + p[k] * ia;
+	    p[k] = (unsigned char) (r > 255.0f ? 255.0f
+		    : r < 0.0f ? 0.0f : r + 0.5f);
+	}
+	return;
+    }
     for (k = 0; k < 4; k++) {
 	dst[k] = p[k] / 255.0f;
     }
@@ -1024,7 +1079,9 @@ Triangle(
     double cross;
     int front, x0, x1, y0, y1, x, y;
     int edgeAA = (ra->c->flags & TKWL_ANTIALIAS) != 0;
-    int tl0, tl1, tl2;
+    int tl0, tl1, tl2, needShade, constant, opaque = 0;
+    uint32_t packed = 0;
+    float ccol[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     double area;
     float sx = 1.0f, sy = 1.0f;
 
@@ -1098,39 +1155,181 @@ Triangle(
     tl0 = TopLeft(p2->x - p1->x, p2->y - p1->y);
     tl1 = TopLeft(p0->x - p2->x, p0->y - p2->y);
     tl2 = TopLeft(p1->x - p0->x, p1->y - p0->y);
-    for (y = y0; y < y1; y++) {
-	double py = y + 0.5;
+    if (x1 <= x0 || y1 <= y0) {
+	return;
+    }
+    if (s->nmask > 0 && ra->c->rowMaskSize < s->width) {
+	ra->c->rowMask = (unsigned char *) ckrealloc(ra->c->rowMask,
+		s->width);
+	ra->c->rowMaskSize = s->width;
+    }
 
-	for (x = x0; x < x1; x++) {
+    /*
+     * A paint of one color, with no scissor and the same u and v at the
+     * three vertices, gives the same color at each pixel: shade it once.
+     */
+
+    {
+	const CPUFrag *f = ra->frag;
+
+	needShade = ra->pass->color || f->strokeThr > -1.0f;
+	constant = needShade && f->type == SHADER_GRAD && f->solid
+		&& f->scissorMat[0] == 0.0f && f->scissorMat[1] == 0.0f
+		&& f->scissorMat[2] == 0.0f && f->scissorMat[3] == 0.0f
+		&& f->scissorMat[4] == 0.0f && f->scissorMat[5] == 0.0f
+		&& (!edgeAA || (p0->u == p1->u && p1->u == p2->u
+		&& p0->v == p1->v && p1->v == p2->v));
+	if (constant && !Shade(edgeAA, f, ra->img, 0.0f, 0.0f, p0->u, p0->v,
+		ccol)) {
+	    return;
+	}
+
+	/*
+	 * An opaque color with the blend "source over", and no stencil:
+	 * write the pixels.
+	 */
+
+	opaque = constant && ra->pass->color && ra->pass->test == TEST_ALWAYS
+		&& ra->pass->op == OP_KEEP && ccol[3] >= 1.0f
+		&& ra->blend->srcRGB == NVG_ONE
+		&& ra->blend->dstRGB == NVG_ONE_MINUS_SRC_ALPHA
+		&& ra->blend->srcAlpha == NVG_ONE
+		&& ra->blend->dstAlpha == NVG_ONE_MINUS_SRC_ALPHA;
+	if (opaque) {
+	    unsigned char px[4];
+
+	    Blend(ra->blend, ccol, px);
+	    memcpy(&packed, px, 4);
+	}
+    }
+
+#define EDGE(pa, pb, px, py) \
+	(((double) (pb)->x - (pa)->x) * ((py) - (pa)->y) \
+	- ((double) (pb)->y - (pa)->y) * ((px) - (pa)->x))
+#define INSIDE(xx, py) \
+	(e = EDGE(p1, p2, (xx) + 0.5, py), (e > 0.0 || (e == 0.0 && tl0)) \
+	&& (e = EDGE(p2, p0, (xx) + 0.5, py), (e > 0.0 || (e == 0.0 && tl1))) \
+	&& (e = EDGE(p0, p1, (xx) + 0.5, py), (e > 0.0 || (e == 0.0 && tl2))))
+
+    for (y = y0; y < y1; y++) {
+	double py = y + 0.5, e, lo = x0, hi = x1;
+	unsigned char *rowMask = NULL;
+	int m, xs, xe;
+
+	/*
+	 * The span of the row: each edge is linear in x, so solve for its
+	 * zero, then move the ends by the exact test.
+	 */
+
+	{
+	    const NVGvertex *ea[3] = {p1, p2, p0}, *eb[3] = {p2, p0, p1};
+
+	    for (m = 0; m < 3; m++) {
+		double dy = (double) eb[m]->y - ea[m]->y;
+		double c0 = ((double) eb[m]->x - ea[m]->x) * (py - ea[m]->y);
+
+		/* e(px) = c0 - dy * (px - ax). */
+		if (dy == 0.0) {
+		    if (c0 < 0.0) {
+			lo = hi;
+		    }
+		} else {
+		    double z = ea[m]->x + c0 / dy - 0.5;
+
+		    if (dy < 0.0) {
+			if (z > lo) lo = z;
+		    } else {
+			if (z + 1.0 < hi) hi = z + 1.0;
+		    }
+		}
+	    }
+	}
+	if (lo >= hi) {
+	    xs = xe = x0;
+	} else {
+	    xs = (int) floor(lo);
+	    xe = (int) ceil(hi);
+	    if (xs < x0) xs = x0;
+	    if (xe > x1) xe = x1;
+	}
+	while (xs < xe && !INSIDE(xs, py)) {
+	    xs++;
+	}
+	while (xe > xs && !INSIDE(xe - 1, py)) {
+	    xe--;
+	}
+	while (xs > x0 && INSIDE(xs - 1, py)) {
+	    xs--;
+	}
+	while (xe < x1 && INSIDE(xe, py)) {
+	    xe++;
+	}
+	if (xs >= xe) {
+	    continue;
+	}
+
+	/* The pixels of this row in the clip mask. */
+	for (m = 0; m < s->nmask; m++) {
+	    const int *mr = s->mask[m];
+	    int a, b;
+
+	    if (y < mr[1] || y >= mr[3] || mr[2] <= xs || mr[0] >= xe) {
+		continue;
+	    }
+	    if (rowMask == NULL) {
+		rowMask = ra->c->rowMask;
+		memset(rowMask + xs, 0, xe - xs);
+	    }
+	    a = mr[0] > xs ? mr[0] : xs;
+	    b = mr[2] < xe ? mr[2] : xe;
+	    memset(rowMask + a, 1, b - a);
+	}
+
+	if (opaque) {
+	    uint32_t *dp = (uint32_t *) s->pixels + (size_t) y * s->width;
+
+	    for (x = xs; x < xe; x++) {
+		if (!rowMask || !rowMask[x]) {
+		    dp[x] = packed;
+		}
+	    }
+	    if (ra->bx1 <= ra->bx0) {
+		ra->bx0 = xs;
+		ra->by0 = y;
+		ra->bx1 = xe;
+		ra->by1 = y + 1;
+	    } else {
+		if (xs < ra->bx0) ra->bx0 = xs;
+		if (y < ra->by0) ra->by0 = y;
+		if (xe > ra->bx1) ra->bx1 = xe;
+		if (y >= ra->by1) ra->by1 = y + 1;
+	    }
+	    continue;
+	}
+	for (x = xs; x < xe; x++) {
 	    double px = x + 0.5;
-	    double e0 = ((double) p2->x - p1->x) * (py - p1->y)
-		    - ((double) p2->y - p1->y) * (px - p1->x);
-	    double e1 = ((double) p0->x - p2->x) * (py - p2->y)
-		    - ((double) p0->y - p2->y) * (px - p2->x);
-	    double e2 = ((double) p1->x - p0->x) * (py - p0->y)
-		    - ((double) p1->y - p0->y) * (px - p0->x);
 	    size_t i = (size_t) y * s->width + x;
 	    unsigned char *st;
-	    float col[4];
+	    float colBuf[4];
+	    const float *col = ccol;
 
-	    if (e0 < 0.0 || (e0 == 0.0 && !tl0)
-		    || e1 < 0.0 || (e1 == 0.0 && !tl1)
-		    || e2 < 0.0 || (e2 == 0.0 && !tl2)) {
+	    if (rowMask && rowMask[x]) {
 		continue;
 	    }
-	    if (s->mask && s->mask[i]) {
-		continue;
-	    }
-	    if (ra->pass->color || ra->frag->strokeThr > -1.0f) {
+	    if (needShade && !constant) {
+		double e0 = EDGE(p1, p2, px, py);
+		double e1 = EDGE(p2, p0, px, py);
+		double e2 = EDGE(p0, p1, px, py);
 		double l0 = e0 / area, l1 = e1 / area, l2 = e2 / area;
 		double u = l0 * p0->u + l1 * p1->u + l2 * p2->u;
 		double v = l0 * p0->v + l1 * p1->v + l2 * p2->v;
 
 		if (!Shade(edgeAA, ra->frag, ra->img, (float) px / sx,
 			(float) py / sy,
-			(float) u, (float) v, col)) {
+			(float) u, (float) v, colBuf)) {
 		    continue;
 		}
+		col = colBuf;
 	    }
 	    st = &ra->c->stencil[i];
 	    if ((ra->pass->test == TEST_EQUAL0 && *st != 0)
@@ -1166,6 +1365,8 @@ Triangle(
 	    }
 	}
     }
+#undef INSIDE
+#undef EDGE
 }
 
 enum { PRIM_TRIANGLES, PRIM_STRIP, PRIM_FAN };
@@ -1299,12 +1500,17 @@ NFlush(
     CPUSurface *s = c->bound;
     int i;
 
+    double t0 = FRAME_DEBUG() ? NowMs() : 0.0;
+
     if (s != NULL && c->stencil != NULL) {
 	for (i = 0; i < c->ncalls; i++) {
 	    RunCall(c, s, &c->calls[i]);
 	}
     }
     NCancel(uptr);
+    if (frameDebug) {
+	frameTimes[0] += NowMs() - t0;
+    }
 }
 
 static void
@@ -1334,6 +1540,9 @@ NDelete(
     }
     if (c->stencil) {
 	ckfree(c->stencil);
+    }
+    if (c->rowMask) {
+	ckfree(c->rowMask);
     }
     ckfree(c);
 }
@@ -1597,6 +1806,7 @@ CPUCreateTarget(
     s->width = width;
     s->height = height;
     s->mask = NULL;
+    s->nmask = s->cmask = 0;
     s->ndirty = 0;
     s->pixels = (unsigned char *) attemptckalloc((size_t) width * height * 4);
     if (s->pixels == NULL) {
@@ -1671,6 +1881,8 @@ CPUClearTarget(
     unsigned char px[4];
     size_t i, n = (size_t) s->width * s->height;
 
+    double t0 = FRAME_DEBUG() ? NowMs() : 0.0;
+
     (void) r;
     px[0] = (unsigned char) (Clamp01(color.r) * 255.0f + 0.5f);
     px[1] = (unsigned char) (Clamp01(color.g) * 255.0f + 0.5f);
@@ -1680,6 +1892,9 @@ CPUClearTarget(
 	memcpy(s->pixels + i * 4, px, 4);
     }
     AddDirty(s, 0, 0, s->width, s->height);
+    if (frameDebug) {
+	frameTimes[2] += NowMs() - t0;
+    }
 }
 
 /*
@@ -1816,13 +2031,20 @@ CPUClipMask(
     int count)
 {
     CPUSurface *s = SURF(t);
-    int i, x, y;
+    int i;
+    double t0 = FRAME_DEBUG() ? NowMs() : 0.0;
+
+    /*
+     * Keep the rectangles, not a byte for each pixel: a window with many
+     * children sets its mask at each draw of each widget.
+     */
 
     (void) r;
-    if (s->mask == NULL) {
-	s->mask = (unsigned char *) ckalloc((size_t) s->width * s->height);
+    s->nmask = 0;
+    if (count > s->cmask) {
+	s->mask = (int (*)[4]) ckrealloc(s->mask, sizeof(int[4]) * count);
+	s->cmask = count;
     }
-    memset(s->mask, 0, (size_t) s->width * s->height);
     for (i = 0; i < count; i++) {
 	int x0 = (int) ceilf(rects[i].x - 0.5f);
 	int x1 = (int) ceilf(rects[i].x + rects[i].w - 0.5f);
@@ -1841,11 +2063,16 @@ CPUClipMask(
 	if (y1 > s->height) {
 	    y1 = s->height;
 	}
-	for (y = y0; y < y1; y++) {
-	    for (x = x0; x < x1; x++) {
-		s->mask[(size_t) y * s->width + x] = 1;
-	    }
+	if (x1 > x0 && y1 > y0) {
+	    s->mask[s->nmask][0] = x0;
+	    s->mask[s->nmask][1] = y0;
+	    s->mask[s->nmask][2] = x1;
+	    s->mask[s->nmask][3] = y1;
+	    s->nmask++;
 	}
+    }
+    if (frameDebug) {
+	frameTimes[1] += NowMs() - t0;
     }
 }
 
@@ -1868,12 +2095,13 @@ CPUClipMask(
 static void
 ShadowCheck(
     CPUOutput *out,
+    const CPUBuffer *b,
     CPUSurface *s,
     int fbW, int fbH,
     const int (*rects)[4],
     int count)
 {
-    int i, x, y, bad = 0;
+    int i, x, y, bad = 0, stale = 0;
     int w = fbW < s->width ? fbW : s->width;
     int h = fbH < s->height ? fbH : s->height;
 
@@ -1889,8 +2117,13 @@ ShadowCheck(
     for (i = 0; i < count; i++) {
 	for (y = rects[i][1]; y < rects[i][3] && y < h; y++) {
 	    for (x = rects[i][0]; x < rects[i][2] && x < w; x++) {
-		memcpy(out->shadow + ((size_t) y * fbW + x) * 4,
-			s->pixels + ((size_t) y * s->width + x) * 4, 4);
+		const unsigned char *bp = b->data + ((size_t) y * fbW + x) * 4;
+		unsigned char *dp = out->shadow + ((size_t) y * fbW + x) * 4;
+
+		dp[0] = bp[2];
+		dp[1] = bp[1];
+		dp[2] = bp[0];
+		dp[3] = bp[3];
 	    }
 	}
     }
@@ -1905,8 +2138,19 @@ ShadowCheck(
 	    }
 	}
     }
-    fprintf(stderr, "tkWaylandShadow: frame %d %dx%d bad %d\n", ++out->frames,
-	    fbW, fbH, bad);
+    for (y = 0; y < h; y++) {
+	for (x = 0; x < w; x++) {
+	    const unsigned char *bp = b->data + ((size_t) y * fbW + x) * 4;
+	    const unsigned char *sp = s->pixels + ((size_t) y * s->width + x) * 4;
+
+	    if (bp[0] != sp[2] || bp[1] != sp[1] || bp[2] != sp[0]
+		    || bp[3] != sp[3]) {
+		stale++;
+	    }
+	}
+    }
+    fprintf(stderr, "tkWaylandShadow: frame %d %dx%d bad %d stale %d\n",
+	    ++out->frames, fbW, fbH, bad, stale);
 }
 
 /*
@@ -1931,6 +2175,50 @@ ShadowCheck(
  *----------------------------------------------------------------------
  */
 
+/*
+ * Copy a rectangle of the target into a buffer: RGBA bytes to ARGB8888
+ * pixels (B, G, R, A bytes in memory).  The part of the buffer outside
+ * the target is 0.
+ */
+
+static void
+FillBuffer(
+    CPUBuffer *b,
+    const CPUSurface *s,
+    int x0,
+    int y0,
+    int x1,
+    int y1)
+{
+    int x, y, xe, w = b->width;
+
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > b->width) x1 = b->width;
+    if (y1 > b->height) y1 = b->height;
+    xe = x1 < s->width ? x1 : s->width;
+    for (y = y0; y < y1; y++) {
+	uint32_t *dp = (uint32_t *) (b->data + ((size_t) y * w + x0) * 4);
+
+	x = x0;
+	if (y < s->height) {
+	    const uint32_t *sp = (const uint32_t *) (s->pixels
+		    + ((size_t) y * s->width + x0) * 4);
+
+	    /* Swap the bytes 0 and 2 of each pixel. */
+	    for (; x < xe; x++) {
+		uint32_t p = *sp++;
+
+		*dp++ = (p & 0xff00ff00u) | ((p & 0xffu) << 16)
+			| ((p >> 16) & 0xffu);
+	    }
+	}
+	for (; x < x1; x++) {
+	    *dp++ = 0;
+	}
+    }
+}
+
 static int
 CPUPresent(
     TkWlRenderer *r,
@@ -1944,7 +2232,8 @@ CPUPresent(
     CPUSurface *s = SURF(t);
     CPUBuffer *b = NULL;
     int rects[TKWL_MAX_DAMAGE + CPU_DIRTY][4];
-    int n = 0, full, fbW = 0, fbH = 0, i, j, w, h;
+    int n = 0, full, fbW = 0, fbH = 0, i, j;
+    double t0;
 
     (void) r;
     if (out == NULL || s == NULL || win->surface == NULL) {
@@ -1959,6 +2248,8 @@ CPUPresent(
     if (fbW <= 0 || fbH <= 0) {
 	return 0;
     }
+
+    t0 = FRAME_DEBUG() ? NowMs() : 0.0;
 
     /* A free buffer that exists, the oldest first, else a new one. */
     for (i = 0; i < CPU_BUFFERS; i++) {
@@ -1983,26 +2274,7 @@ CPUPresent(
 	if (!MakeBuffer(b, fbW, fbH)) {
 	    return 0;
 	}
-    }
-
-    /* RGBA bytes to ARGB8888 pixels: B, G, R, A bytes in memory. */
-    w = fbW < s->width ? fbW : s->width;
-    h = fbH < s->height ? fbH : s->height;
-    if (w < fbW || h < fbH) {
-	memset(b->data, 0, b->size);
-    }
-    for (j = 0; j < h; j++) {
-	const unsigned char *sp = s->pixels + (size_t) j * s->width * 4;
-	unsigned char *dp = b->data + (size_t) j * fbW * 4;
-
-	for (i = 0; i < w; i++) {
-	    dp[0] = sp[2];
-	    dp[1] = sp[1];
-	    dp[2] = sp[0];
-	    dp[3] = sp[3];
-	    sp += 4;
-	    dp += 4;
-	}
+	b->stale = 1;
     }
 
     /*
@@ -2036,6 +2308,55 @@ CPUPresent(
 	n = 1;
     }
     s->ndirty = 0;
+    /*
+     * Fill the buffer: the parts of the target that changed since its
+     * last use, and the damage of this frame.  Then each other buffer
+     * notes the damage of this frame as stale.
+     */
+
+    {
+	double area = 0.0;
+
+	for (i = 0; i < b->nstale; i++) {
+	    area += (double) (b->staleRects[i][2] - b->staleRects[i][0])
+		    * (b->staleRects[i][3] - b->staleRects[i][1]);
+	}
+	for (i = 0; i < n; i++) {
+	    area += (double) (rects[i][2] - rects[i][0])
+		    * (rects[i][3] - rects[i][1]);
+	}
+	if (area * 2.0 > (double) fbW * fbH) {
+	    b->stale = 1;
+	}
+    }
+    if (b->stale || full) {
+	FillBuffer(b, s, 0, 0, fbW, fbH);
+    } else {
+	for (i = 0; i < b->nstale; i++) {
+	    FillBuffer(b, s, b->staleRects[i][0], b->staleRects[i][1],
+		    b->staleRects[i][2], b->staleRects[i][3]);
+	}
+	for (i = 0; i < n; i++) {
+	    FillBuffer(b, s, rects[i][0], rects[i][1], rects[i][2],
+		    rects[i][3]);
+	}
+    }
+    b->stale = 0;
+    b->nstale = 0;
+    for (j = 0; j < CPU_BUFFERS; j++) {
+	CPUBuffer *o = &out->buffers[j];
+
+	if (o == b || o->buffer == NULL || o->stale) {
+	    continue;
+	}
+	if (full || o->nstale + n > CPU_STALE) {
+	    o->stale = 1;
+	    continue;
+	}
+	for (i = 0; i < n; i++) {
+	    memcpy(o->staleRects[o->nstale++], rects[i], sizeof(rects[i]));
+	}
+    }
 
     if (debug) {
 	/* One line, before the requests that WAYLAND_DEBUG prints. */
@@ -2058,13 +2379,20 @@ CPUPresent(
 	}
     }
     if (shadow) {
-	ShadowCheck(out, s, fbW, fbH, (const int (*)[4]) rects, n);
+	ShadowCheck(out, b, s, fbW, fbH, (const int (*)[4]) rects, n);
     }
     b->busy = 1;
     out->last = (int) (b - out->buffers);
     TkWlRequestFrame(win);
     wl_surface_commit(win->surface);
     TkWlNoteCommit(win);
+    if (frameDebug) {
+	fprintf(stderr, "tkWaylandFrame: %dx%d draw %.1f mask %.1f clear %.1f"
+		" present %.1f ms, %s damage\n", fbW, fbH, frameTimes[0],
+		frameTimes[1], frameTimes[2], NowMs() - t0,
+		full ? "full" : "partial");
+	frameTimes[0] = frameTimes[1] = frameTimes[2] = 0.0;
+    }
     return 1;
 }
 

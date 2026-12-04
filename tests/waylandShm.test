@@ -58,8 +58,9 @@ set shmScript {
 }
 
 # Runs the child on the CPU device with TK_WAYLAND_DEBUG_SHADOW, and returns
-# the number of presented frames and the number of frames whose model of
-# the copy of the compositor differs from the frame.
+# the number of presented frames and the number of bad frames.  A frame is
+# bad if the model of the copy of the compositor differs from the frame, or
+# if the wl_shm buffer differs from the frame anywhere.
 proc shmCounts {} {
     set script [makeFile $::shmScript shm.tcl]
     set ::env(TK_WAYLAND_RENDERER) cpu
@@ -73,9 +74,9 @@ proc shmCounts {} {
     set frames 0
     set bad 0
     foreach line [split $out \n] {
-	if {[regexp {tkWaylandShadow: frame \d+ \d+x\d+ bad (\d+)} $line -> n]} {
+	if {[regexp {tkWaylandShadow: frame \d+ \d+x\d+ bad (\d+) stale (\d+)} $line -> n m]} {
 	    incr frames
-	    if {$n > 0} {
+	    if {$n > 0 || $m > 0} {
 		incr bad
 	    }
 	}
