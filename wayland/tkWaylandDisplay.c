@@ -16,6 +16,9 @@
  * of this file, and for a DISCLAIMER OF ALL WARRANTIES.
  */
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE		/* memfd_create */
+#endif
 #include "tkInt.h"
 #include "tkWaylandInt.h"
 #include "tkWaylandDisplay.h"
@@ -27,7 +30,11 @@
 #include "cursor-shape-v1-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <sys/mman.h>
+#include <wayland-cursor.h>
 #include <unistd.h>
 #include <xkbcommon/xkbcommon-compose.h>
 #include <poll.h>
@@ -758,6 +765,7 @@ static struct {
 } seat;
 
 static void	StopRepeat(void);
+static void	CursorsTerminate(void);
 
 /*
  *----------------------------------------------------------------------
@@ -1107,6 +1115,7 @@ PointerEnter(
     seat.pointerWin = win;
     win->cursorX = wl_fixed_to_double(sx);
     win->cursorY = wl_fixed_to_double(sy);
+    TkWlApplyCursor(win);
     if (win->callbacks && win->callbacks->cursorEnter) {
 	win->callbacks->cursorEnter(win, 1);
     }
@@ -1283,6 +1292,7 @@ static void
 ReleasePointer(void)
 {
     seat.pointerWin = NULL;
+    TkWlCursorsReleasePointer();
     if (tkWl.seatVersion >= WL_POINTER_RELEASE_SINCE_VERSION) {
 	wl_pointer_release(seat.pointer);
     } else {
@@ -1339,6 +1349,7 @@ TkWlSeatTerminate(void)
     if (seat.pointer) {
 	ReleasePointer();
     }
+    CursorsTerminate();
 }
 
 /*
@@ -1393,6 +1404,379 @@ TkWlGetCursorPos(
     }
     if (yPtr) {
 	*yPtr = win ? win->cursorY : 0.0;
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * Cursors --
+ *
+ *	A standard cursor is a shape of wp_cursor_shape_device_v1, which
+ *	the compositor draws from its own theme.  Without that protocol, Tk
+ *	loads the cursor theme of the user with libwayland-cursor
+ *	(XCURSOR_THEME, XCURSOR_SIZE) and draws the cursor on a surface of
+ *	its own.  A cursor from an image is a wl_shm buffer on that surface.
+ *
+ *	The cursor of a window is set again at each enter of the pointer,
+ *	with the serial of that enter, as wl_pointer requires.
+ *
+ *----------------------------------------------------------------------
+ */
+
+struct TkWlCursor {
+    int shape;			/* TKWL_CURSOR_*, or 0 for an image. */
+    struct wl_buffer *buffer;	/* The image of an image cursor. */
+    int xhot, yhot;
+};
+
+static struct {
+    struct wp_cursor_shape_device_v1 *shapeDevice;
+    struct wl_surface *surface;	/* Surface of a theme or image cursor. */
+    struct wl_cursor_theme *theme;
+    int themeScale;
+} cursors;
+
+/*
+ * Names of the standard cursors in a cursor theme: the CSS name first,
+ * then the X11 name.
+ */
+
+static const struct {
+    int shape;
+    const char *names[2];
+} themeNames[] = {
+    {TKWL_CURSOR_ARROW,		{"default", "left_ptr"}},
+    {TKWL_CURSOR_POINTER,	{"pointer", "hand2"}},
+    {TKWL_CURSOR_CROSSHAIR,	{"crosshair", "cross"}},
+    {TKWL_CURSOR_IBEAM,		{"text", "xterm"}},
+    {TKWL_CURSOR_RESIZE_ALL,	{"move", "fleur"}},
+    {TKWL_CURSOR_RESIZE_EW,	{"ew-resize", "sb_h_double_arrow"}},
+    {TKWL_CURSOR_RESIZE_NS,	{"ns-resize", "sb_v_double_arrow"}},
+    {TKWL_CURSOR_RESIZE_NESW,	{"nesw-resize", "fd_double_arrow"}},
+    {TKWL_CURSOR_RESIZE_NWSE,	{"nwse-resize", "bd_double_arrow"}},
+    {0,				{NULL, NULL}}
+};
+
+TkWlCursor *
+TkWlCreateStandardCursor(
+    int shape)
+{
+    TkWlCursor *cursor = (TkWlCursor *) Tcl_Alloc(sizeof(TkWlCursor));
+
+    memset(cursor, 0, sizeof(TkWlCursor));
+    cursor->shape = shape;
+    return cursor;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * CreateShmFile --
+ *
+ *	An anonymous file of the given size for a wl_shm pool.
+ *
+ * Results:
+ *	The file descriptor, or -1.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+CreateShmFile(
+    size_t size)
+{
+    int fd = -1;
+
+#ifdef MFD_CLOEXEC
+    fd = memfd_create("tk-cursor", MFD_CLOEXEC);
+#endif
+    if (fd < 0) {
+	char name[64];
+
+	snprintf(name, sizeof(name), "/tk-cursor-%ld-%p", (long) getpid(),
+		(void *) &name);
+	fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
+	if (fd >= 0) {
+	    shm_unlink(name);
+	}
+    }
+    if (fd >= 0 && ftruncate(fd, (off_t) size) < 0) {
+	close(fd);
+	fd = -1;
+    }
+    return fd;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlCreateCursor --
+ *
+ *	A cursor from an RGBA image, with its hot spot.
+ *
+ * Results:
+ *	The cursor, or NULL if the compositor has no wl_shm or the buffer
+ *	cannot be created.
+ *
+ *----------------------------------------------------------------------
+ */
+
+TkWlCursor *
+TkWlCreateCursor(
+    const TkWlImage *image,
+    int xhot,
+    int yhot)
+{
+    size_t stride, size;
+    unsigned char *data;
+    const unsigned char *src;
+    struct wl_shm_pool *pool;
+    TkWlCursor *cursor;
+    int fd, i;
+
+    if (tkWl.shm == NULL || image->width <= 0 || image->height <= 0) {
+	return NULL;
+    }
+    stride = (size_t) image->width * 4;
+    size = stride * image->height;
+    fd = CreateShmFile(size);
+    if (fd < 0) {
+	return NULL;
+    }
+    data = (unsigned char *) mmap(NULL, size, PROT_READ | PROT_WRITE,
+	    MAP_SHARED, fd, 0);
+    if (data == MAP_FAILED) {
+	close(fd);
+	return NULL;
+    }
+
+    /*
+     * WL_SHM_FORMAT_ARGB8888 is premultiplied, in the byte order of the
+     * host: B, G, R, A in memory on a little-endian host.
+     */
+
+    src = image->pixels;
+    for (i = 0; i < image->width * image->height; i++, src += 4) {
+	uint32_t a = src[3];
+	uint32_t pixel = (a << 24)
+		| (((uint32_t) src[0] * a / 255) << 16)
+		| (((uint32_t) src[1] * a / 255) << 8)
+		| ((uint32_t) src[2] * a / 255);
+
+	((uint32_t *) data)[i] = pixel;
+    }
+    munmap(data, size);
+
+    pool = wl_shm_create_pool(tkWl.shm, fd, (int32_t) size);
+    cursor = (TkWlCursor *) Tcl_Alloc(sizeof(TkWlCursor));
+    memset(cursor, 0, sizeof(TkWlCursor));
+    cursor->buffer = wl_shm_pool_create_buffer(pool, 0, image->width,
+	    image->height, (int32_t) stride, WL_SHM_FORMAT_ARGB8888);
+    cursor->xhot = xhot;
+    cursor->yhot = yhot;
+    wl_shm_pool_destroy(pool);
+    close(fd);
+    return cursor;
+}
+
+void
+TkWlDestroyCursor(
+    TkWlCursor *cursor)
+{
+    if (cursor == NULL) {
+	return;
+    }
+    if (cursor->buffer) {
+	wl_buffer_destroy(cursor->buffer);
+    }
+    Tcl_Free(cursor);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlSetCursor --
+ *
+ *	Sets the cursor of a window.  NULL is the default arrow.  The
+ *	cursor shows at once if the pointer is on the window.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlSetCursor(
+    TkWlWindow *win,
+    TkWlCursor *cursor)
+{
+    win->cursor = cursor;
+    if (seat.pointerWin == win) {
+	TkWlApplyCursor(win);
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * SetSurfaceCursor --
+ *
+ *	Shows a buffer on the cursor surface as the cursor of the pointer.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+SetSurfaceCursor(
+    struct wl_buffer *buffer,
+    int scale,
+    int xhot,
+    int yhot)
+{
+    if (cursors.surface == NULL) {
+	cursors.surface = wl_compositor_create_surface(tkWl.compositor);
+    }
+    wl_surface_attach(cursors.surface, buffer, 0, 0);
+    if (wl_proxy_get_version((struct wl_proxy *) cursors.surface)
+	    >= WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION) {
+	wl_surface_set_buffer_scale(cursors.surface, scale);
+    }
+    wl_surface_damage(cursors.surface, 0, 0, INT32_MAX, INT32_MAX);
+    wl_surface_commit(cursors.surface);
+    wl_pointer_set_cursor(seat.pointer, seat.enterSerial, cursors.surface,
+	    xhot, yhot);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * SetThemeCursor --
+ *
+ *	Shows a standard cursor from the cursor theme of the user, at the
+ *	scale of the window.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+SetThemeCursor(
+    TkWlWindow *win,
+    int shape)
+{
+    struct wl_cursor *wlCursor = NULL;
+    struct wl_cursor_image *image;
+    struct wl_buffer *buffer;
+    int scale = win->scale120 > 0 ? (win->scale120 + 119) / 120
+	    : win->bufferScale > 0 ? win->bufferScale : 1;
+    int i, j;
+
+    if (cursors.theme == NULL || cursors.themeScale != scale) {
+	const char *sizeStr = getenv("XCURSOR_SIZE");
+	int size = sizeStr ? atoi(sizeStr) : 0;
+
+	if (size <= 0) {
+	    size = 24;
+	}
+	if (cursors.theme) {
+	    wl_cursor_theme_destroy(cursors.theme);
+	}
+	cursors.theme = wl_cursor_theme_load(getenv("XCURSOR_THEME"),
+		size * scale, tkWl.shm);
+	cursors.themeScale = scale;
+	if (cursors.theme == NULL) {
+	    return;
+	}
+    }
+    for (i = 0; themeNames[i].shape; i++) {
+	if (themeNames[i].shape == shape) {
+	    for (j = 0; j < 2 && wlCursor == NULL; j++) {
+		wlCursor = wl_cursor_theme_get_cursor(cursors.theme,
+			themeNames[i].names[j]);
+	    }
+	    break;
+	}
+    }
+    if (wlCursor == NULL) {
+	wlCursor = wl_cursor_theme_get_cursor(cursors.theme, "left_ptr");
+    }
+    if (wlCursor == NULL || wlCursor->image_count < 1) {
+	return;
+    }
+    image = wlCursor->images[0];
+    buffer = wl_cursor_image_get_buffer(image);
+    if (buffer) {
+	SetSurfaceCursor(buffer, scale, (int) image->hotspot_x / scale,
+		(int) image->hotspot_y / scale);
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlApplyCursor --
+ *
+ *	Shows the cursor of a window, which has the pointer.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlApplyCursor(
+    TkWlWindow *win)
+{
+    TkWlCursor *cursor = win->cursor;
+    int shape;
+
+    if (seat.pointer == NULL) {
+	return;
+    }
+    if (cursor && cursor->buffer) {
+	SetSurfaceCursor(cursor->buffer, 1, cursor->xhot, cursor->yhot);
+	return;
+    }
+    shape = cursor ? cursor->shape : TKWL_CURSOR_ARROW;
+    if (tkWl.cursorShapeManager) {
+	if (cursors.shapeDevice == NULL) {
+	    cursors.shapeDevice = wp_cursor_shape_manager_v1_get_pointer(
+		    tkWl.cursorShapeManager, seat.pointer);
+	}
+	wp_cursor_shape_device_v1_set_shape(cursors.shapeDevice,
+		seat.enterSerial, (uint32_t) shape);
+    } else if (tkWl.shm) {
+	SetThemeCursor(win, shape);
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlCursorsReleasePointer, TkWlCursorsTerminate --
+ *
+ *	Free the objects of the cursors that belong to the pointer, and the
+ *	others at the end.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlCursorsReleasePointer(void)
+{
+    if (cursors.shapeDevice) {
+	wp_cursor_shape_device_v1_destroy(cursors.shapeDevice);
+	cursors.shapeDevice = NULL;
+    }
+}
+
+static void
+CursorsTerminate(void)
+{
+    TkWlCursorsReleasePointer();
+    if (cursors.surface) {
+	wl_surface_destroy(cursors.surface);
+	cursors.surface = NULL;
+    }
+    if (cursors.theme) {
+	wl_cursor_theme_destroy(cursors.theme);
+	cursors.theme = NULL;
     }
 }
 
