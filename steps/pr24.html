@@ -57,10 +57,13 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 17 of 24 · Modern look</p>
+<p class="eyebrow">Step 17 of 25 · Modern look</p>
 <h1>Wayland: fix stale pieces of text after a scroll at a fractional scale</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/24">#24 on GitHub</a> · +275 −23 · on #23</p>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/24">#24 on GitHub</a> · +284 −23 · on #23</p>
 <p class="tag">Accessibility: Fractional scale</p>
 <aside class="try" aria-labelledby="try24"><h2 id="try24">Try this step</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr24">Test build uber-step-pr24</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
@@ -90,14 +93,25 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/24/files"><code>wayland/tkWayland3D.c</code></a> <span class="num">+24 −8</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/24/files"><code>wayland/tkWaylandSubwindows.c</code></a> <span class="num">+30 −2</span></li>
 </ul>
-<h3 class="fg">Window &amp; events <span class="muted">+31 −3</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/24/files"><code>wayland/tkWaylandSurface.c</code></a> <span class="num">+21 −3</span></li>
+<h3 class="fg">Window &amp; events <span class="muted">+34 −3</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/24/files"><code>wayland/tkWaylandSurface.c</code></a> <span class="num">+24 −3</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/24/files"><code>wayland/tkWaylandInit.c</code></a> <span class="num">+5 −0</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/24/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+5 −0</span></li>
 </ul>
-<h3 class="fg">Build &amp; tests <span class="muted">+103 −2</span></h3><ul class="files">
+<h3 class="fg">Build &amp; tests <span class="muted">+109 −2</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/24/files"><code>tests/waylandScale.test</code></a> <span class="num">+103 −2</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/24/files"><code>doc/colorscheme.n</code></a> <span class="num">+6 −0</span></li>
 </ul></div></div>
+<h2>Fixes after the review</h2>
+<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<ul>
+<li>TK_WAYLAND_DEBUG_SCALE120 is used only from 120 to 480 (scale 1 to 4).</li>
+</ul>
+<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
+<h2>Docs</h2>
+<ul>
+<li><code>doc/colorscheme.n</code> (from <a href="pr22.html">#22</a>) gets an entry for <code>TK_WAYLAND_DEBUG_SCALE120</code>.</li>
+</ul>
 <h2>The widget demo after three scrolls</h2>
 <figure class="ba">
 <figcaption>The widget demo at scale 1.5 in the dark scheme, after three scrolls, on each device.</figcaption>

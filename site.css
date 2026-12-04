@@ -22,7 +22,7 @@ p, li { max-width: 70ch; }
 a { color: var(--link); text-underline-offset: .18em; }
 a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; border-radius: 2px; }
-code { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
+code, .mono { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
 .muted { color: var(--mu); font-weight: 400; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .skip { position: absolute; left: -999px; top: 0; background: var(--card); padding: .5rem 1rem; z-index: 10; }

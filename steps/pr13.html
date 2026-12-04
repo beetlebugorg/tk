@@ -57,10 +57,13 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 6 of 24 · Protocol</p>
+<p class="eyebrow">Step 6 of 25 · Protocol</p>
 <h1>Show menus and popups as xdg_popup on Wayland</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/13">#13 on GitHub</a> · +1,042 −28 · on #12</p>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/13">#13 on GitHub</a> · +1,068 −28 · on #12</p>
 
 <aside class="try" aria-labelledby="try13"><h2 id="try13">Try this step</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr13">Test build uber-step-pr13</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
@@ -87,9 +90,9 @@ xdg_popup.popup_done → <span class="cm">unpost at idle time</span></code></pre
 <ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+93 −5</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/13/files"><code>wayland/tkWaylandMenu.c</code></a> <span class="num">+93 −5</span></li>
 </ul>
-<h3 class="fg">Window &amp; events <span class="muted">+825 −23</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/13/files"><code>wayland/tkWaylandPopup.c</code></a> <span class="num">+474 −6</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/13/files"><code>wayland/tkWaylandDisplay.c</code></a> <span class="num">+255 −12</span></li>
+<h3 class="fg">Window &amp; events <span class="muted">+851 −23</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/13/files"><code>wayland/tkWaylandPopup.c</code></a> <span class="num">+485 −6</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/13/files"><code>wayland/tkWaylandDisplay.c</code></a> <span class="num">+270 −12</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/13/files"><code>wayland/tkWaylandSurface.c</code></a> <span class="num">+33 −0</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/13/files"><code>wayland/tkWaylandWm.c</code></a> <span class="num">+29 −4</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/13/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+17 −0</span></li>
@@ -99,6 +102,13 @@ xdg_popup.popup_done → <span class="cm">unpost at idle time</span></code></pre
 <h3 class="fg">Build &amp; tests <span class="muted">+124 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/13/files"><code>tests/waylandPopup.test</code></a> <span class="num">+124 −0</span></li>
 </ul></div></div>
+<h2>Fixes after the review</h2>
+<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<ul>
+<li>The wait for the first configure of a popup is bounded to 3 roundtrips. With no configure after that, the popup falls back to a subsurface.</li>
+<li>The input refs of the popups of a destroyed window are removed.</li>
+</ul>
+<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
 <h2>Details</h2><p>This is step 3 of the plan of the port. Placement: a posted menu goes below its anchor or above it when there is no room (FLIP_Y, SLIDE_X, SLIDE_Y); the menus of a menubar anchor on their entry; a cascade anchors on its entry row and flips left (FLIP_X); an override-redirect toplevel only slides. A menu that a script posts takes no grab, because the compositor needs a press. The xdg objects of popups are on a queue of their own, so a new popup waits for its first configure with no dispatch of window input. The menubar stays a subsurface, as does a popup on an unmapped window. Not tested in CI: the grab (no real input), the flip of cascades, keyboard focus in a grabbed popup, and a scale above 1. See the menus diagram for the whole tree.</p>
 <nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr12.html">← #12 Drop GLFW</a><a rel="next" href="pr14.html">#14 Frame pacing →</a></nav>
 </main>

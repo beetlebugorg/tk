@@ -57,10 +57,13 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 5 of 24 · Protocol</p>
+<p class="eyebrow">Step 5 of 25 · Protocol</p>
 <h1>Drop GLFW: talk to the compositor with libwayland-client</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/12">#12 on GitHub</a> · +5,533 −12,857 · on #11</p>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/12">#12 on GitHub</a> · +5,790 −12,893 · on #11</p>
 
 <aside class="try" aria-labelledby="try12"><h2 id="try12">Try this step</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">Test build uber-step-pr12</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
@@ -93,25 +96,25 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandColor.c</code></a> <span class="num">+1 −1</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandXId.c</code></a> <span class="num">+1 −1</span></li>
 </ul>
-<h3 class="fg">Window &amp; events <span class="muted">+4,900 −12,409</span></h3><ul class="files">
+<h3 class="fg">Window &amp; events <span class="muted">+5,153 −12,445</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/wayland-client-protocol.h</code></a> <span class="num">+0 −6,410</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/xdg-shell-client-protocol.h</code></a> <span class="num">+0 −1,839</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandDisplay.c</code></a> <span class="num">+1,793 −0</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandSurface.c</code></a> <span class="num">+1,546 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandSurface.c</code></a> <span class="num">+1,578 −0</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/text-input-unstable-v3-client-protocol.h</code></a> <span class="num">+0 −1,103</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandInit.c</code></a> <span class="num">+353 −450</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/wayland-util.h</code></a> <span class="num">+0 −760</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandInit.c</code></a> <span class="num">+304 −450</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandWm.c</code></a> <span class="num">+308 −311</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/xdg-output-client-protocol.h</code></a> <span class="num">+0 −415</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandNotify.c</code></a> <span class="num">+161 −193</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandDisplay.h</code></a> <span class="num">+339 −0</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandKey.c</code></a> <span class="num">+107 −115</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandClipboard.c</code></a> <span class="num">+271 −75</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandDisplay.h</code></a> <span class="num">+340 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandKey.c</code></a> <span class="num">+133 −109</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandCursor.c</code></a> <span class="num">+93 −121</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/xdg-shell-protocol.c</code></a> <span class="num">+0 −174</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandPopup.c</code></a> <span class="num">+22 −147</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandClipboard.c</code></a> <span class="num">+127 −33</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/text-input-unstable-v3-protocol.c</code></a> <span class="num">+0 −103</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+46 −47</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+47 −47</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/xdg-output-protocol.c</code></a> <span class="num">+0 −79</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandMouseEvent.c</code></a> <span class="num">+31 −32</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/wayland-client.h</code></a> <span class="num">+0 −42</span></li>
@@ -120,14 +123,26 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandWm.h</code></a> <span class="num">+3 −3</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandEmbed.c</code></a> <span class="num">+2 −2</span></li>
 </ul>
-<h3 class="fg">Build &amp; tests <span class="muted">+434 −126</span></h3><ul class="files">
+<h3 class="fg">Build &amp; tests <span class="muted">+438 −126</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>unix/configure</code></a> <span class="num">+135 −40</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>unix/Makefile.in</code></a> <span class="num">+124 −19</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>unix/Makefile.in</code></a> <span class="num">+128 −19</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>unix/configure.ac</code></a> <span class="num">+68 −35</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>tests/waylandClipboard.test</code></a> <span class="num">+75 −0</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/README</code></a> <span class="num">+32 −29</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>unix/tkConfig.h.in</code></a> <span class="num">+0 −3</span></li>
 </ul></div></div>
+<h2>Fixes after the review</h2>
+<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<ul>
+<li>Exit: before the shutdown closes the connection, it now clears the Wayland windows of each Tk window (ForgetWlWindows). Tk_FreePixmap checks that its window still exists (TkWlWindowIsLive). This fixes the use-after-free at each exit with live windows that ASan found.</li>
+<li>Drag and drop: each wl_data_offer has its own list of MIME types. A drag offer no longer replaces the list of the selection. The drag offer is destroyed on leave and on drop.</li>
+<li>The zwp_text_input_v3 object and its strings are freed before the disconnect (TkWaylandTextInputCleanup).</li>
+</ul>
+<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
+<h2>Fixes after the review: X11 and Aqua builds</h2>
+<ul>
+<li>The rule that makes the objects of the Wayland port depend on the generated protocol headers now names <code>WAYLAND_PORT_OBJS</code>: <code>WAYLAND_OBJS</code> without <code>SheenBidi.o</code>, <code>tkPointer.o</code>, and the objects of <code>WAYLAND_UNIX_OBJS</code>. The X11 and Aqua builds also compile these objects, and they have no protocol headers. This fix was in <a href="pr25.html">#25</a> before. Built here as X11 at the heads of <a href="pr12.html">#12</a>, <a href="pr13.html">#13</a>, <a href="pr16.html">#16</a>, <a href="pr22.html">#22</a>, <a href="pr24.html">#24</a>, and <a href="pr32.html">#32</a>.</li>
+</ul>
 <h2>The protocols that Tk binds, and the build</h2>
 <h3>Globals in the registry (tkWaylandDisplay.c)</h3>
 <pre class="code"><code>wl_compositor · wl_subcompositor · wl_shm · wl_output

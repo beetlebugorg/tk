@@ -18,7 +18,7 @@
 <nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
 </header>
 <main id="main">
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr30.html">← #30 Text at scale</a><a href="../review.html">The review round →</a></nav>
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr30.html">← #30 Text at scale</a><a rel="next" href="pr32.html">#32 DPI and cursors →</a></nav>
 <nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
 <nav class="strip" aria-label="The stack, step by step">
 <div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
@@ -57,8 +57,11 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill done" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 24 of 24 · Menus</p>
+<p class="eyebrow">Step 24 of 25 · Menus</p>
 <h1>Show the text of a Wayland menu entry on its own background</h1>
 <p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/31">#31 on GitHub</a> · +75 −0 · on #30</p>
 
@@ -86,8 +89,9 @@
 <h3 class="fg">Build &amp; tests <span class="muted">+50 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/31/files"><code>tests/waylandTheme.test</code></a> <span class="num">+50 −0</span></li>
 </ul></div></div>
+
 <h2>Details</h2><p>This takes item 10 of the QA list in #25. The active entry keeps the accent fill and its own colors. The change is 25 lines in wayland/tkWaylandMenu.c. Suites: classic 9026 passed, ttk unchanged.</p>
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr30.html">← #30 Text at scale</a><a href="../review.html">The review round →</a></nav>
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr30.html">← #30 Text at scale</a><a rel="next" href="pr32.html">#32 DPI and cursors →</a></nav>
 </main>
 <footer class="foot">
 <p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>

@@ -57,13 +57,16 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 1 of 24 · Foundations</p>
+<p class="eyebrow">Step 1 of 25 · Foundations</p>
 <h1>Add the test command testsnapshot</h1>
 <p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/3">#3 on GitHub</a> · +257 −0 · on main</p>
 
 <aside class="try" aria-labelledby="try3"><h2 id="try3">Try this step</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr3">Test build uber-step-pr3</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p>This step has no test build: the release workflow cannot build its base, which still uses GLFW. Build the branch <a href="https://github.com/beetlebugorg/tk/pull/3">#3</a> from source, or try the first test build, <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">uber-step-pr12</a>, which has this step too.</p>
 <p><span class="mono">tktest</span> with <span class="mono">tests/snapshot.test</span>: 6 pixel tests.</p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/3">the conversation of #3</a>.</p></aside>
 <div class="cols"><div class="colmain">
@@ -89,6 +92,7 @@ snap get 10 10  <span class="cm">;# red green blue</span></code></pre>
 <li><a href="https://github.com/beetlebugorg/tk/pull/3/files"><code>generic/tkTest.c</code></a> <span class="num">+124 −0</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/3/files"><code>tests/constraints.tcl</code></a> <span class="num">+1 −0</span></li>
 </ul></div></div>
+
 <h2>Details</h2><p>testsnapshot is in generic/tkTest.c and uses the visual masks and the error handler of testpixel. It is not built on macOS, where testpixel needs a conversion of the color profile. On Wayland, XGetImage already reads the backing store of the toplevel and crops it to the window, so this PR changes nothing there. CI: the Wayland workflow of the fork builds 8 configurations and runs the classic and ttk suites on a headless gnome-shell. Classic: 9974 total, 9030 passed, 4 failed (unixEmbed-9.4 to 9.7, as on the base). Ttk: 2066 total, 2036 passed. Many later PRs of the stack use this command for their pixel tests.</p>
 <nav class="prevnext" aria-label="Steps"><span></span><a rel="next" href="pr4.html">#4 XCopyArea →</a></nav>
 </main>

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#32 Wayland: take the cursor sizes from the cursor font, and ignore a physical size with no real DPI · Tk on Wayland</title>
+<meta name="description" content="Step 25 of the Tk Wayland stack: Wayland: take the cursor sizes from the cursor font, and ignore a physical size with no real DPI.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="../index.html">Tk on Wayland</a></p>
+<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+</header>
+<main id="main">
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr31.html">← #31 Menu entry colors</a><a href="../review.html">The review round →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
+<nav class="strip" aria-label="The stack, step by step">
+<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Damage">#11</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
+<li><a class="pill done" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
+<li><a class="pill done" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
+<li><a class="pill done" href="../steps/pr16.html" title="GL device">#16</a></li>
+<li><a class="pill done" href="../steps/pr17.html" title="CPU device">#17</a></li>
+<li><a class="pill done" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<li><a class="pill done" href="../steps/pr19.html" title="Faster start">#19</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
+<li><a class="pill done" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill done" href="../steps/pr23.html" title="Menu width">#23</a></li>
+<li><a class="pill done" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
+<li><a class="pill done" href="../steps/pr29.html" title="Menubar look">#29</a></li>
+<li><a class="pill done" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr22.html" title="Modern theme">#22</a></li>
+<li><a class="pill done" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
+<li><a class="pill done" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
+<li><a class="pill done" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
+<li><a class="pill done" href="../steps/pr30.html" title="Text at scale">#30</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
+<li><a class="pill done" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
+</ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill now" href="../steps/pr32.html" aria-current="page" title="DPI and cursors">#32</a></li>
+</ul></div>
+</nav>
+<p class="eyebrow">Step 25 of 25 · Base fixes</p>
+<h1>Wayland: take the cursor sizes from the cursor font, and ignore a physical size with no real DPI</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/32">#32 on GitHub</a> · +321 −133 · on #31</p>
+
+<aside class="try" aria-labelledby="try32"><h2 id="try32">Try this step</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr32">Test build uber-step-pr32</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p>In <span class="mono">wayland/bin/wish</span>: <span class="mono">tk scaling</span> is near 1.33 on any output; <span class="mono">. configure -cursor circle</span> sets a cursor.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/32">the conversation of #32</a>.</p></aside>
+<div class="cols"><div class="colmain">
+<h2>Why</h2>
+<p>The headless output of weston gives one millimeter for each pixel, so Tk computed tk scaling 0.35 and a 10 point font was 5 pixels high. The table of built-in cursors gave one size for each glyph, and the conversion read past the end of 63 arrays.</p>
+<h2>What it adds</h2>
+<ul><li>The physical size of an output is used only if it gives 48 to 480 pixels per inch. Else Tk takes 96.</li><li>Each built-in cursor has the size and the place of its source and its mask, from the BBX lines of x11_cursors.h.</li><li>The test command <span class="mono">testwaylandcursors</span> lists entries with too few bytes.</li></ul>
+<h2>Tests</h2>
+<p>New <span class="mono">waylandCursor.test</span>. Suites at this PR: classic 10016 / 9055 / 942 / 19, ttk 2066 / 2036 / 30 / 0. The DPI fix removes 22 classic failures and all 32 ttk failures.</p>
+</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+<ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
+<ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly">Renderer interface</li></ul>
+<ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
+<ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+13 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/32/files"><code>wayland/tkWaylandGC.c</code></a> <span class="num">+13 −0</span></li>
+</ul>
+<h3 class="fg">Window &amp; events <span class="muted">+230 −133</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/32/files"><code>wayland/tkWaylandCursor.c</code></a> <span class="num">+229 −133</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/32/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+1 −0</span></li>
+</ul>
+<h3 class="fg">Build &amp; tests <span class="muted">+78 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/32/files"><code>tests/waylandCursor.test</code></a> <span class="num">+42 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/32/files"><code>generic/tkTest.c</code></a> <span class="num">+36 −0</span></li>
+</ul></div></div>
+
+<h2>Details</h2><p>These two fixes are for code that the stack did not add. Each one is its own commit. The failures that the DPI fix removes came only from the tiny fonts of the headless output: canvImg, filebox, image, text, textImage, unixWm 40.2, treeview rows and bbox, and others. The change adds no new failure. Not tested: a real output with a physical size outside 48 to 480 dpi, and the look of each built-in cursor on screen.</p>
+<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr31.html">← #31 Menu entry colors</a><a href="../review.html">The review round →</a></nav>
+</main>
+<footer class="foot">
+<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+</footer>
+</body>
+</html>

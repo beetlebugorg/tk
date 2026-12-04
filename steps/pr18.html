@@ -57,8 +57,11 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 11 of 24 · Renderers</p>
+<p class="eyebrow">Step 11 of 25 · Renderers</p>
 <h1>Watch a copy of each descriptor in the Wayland notifier</h1>
 <p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/18">#18 on GitHub</a> · +257 −36 · on #17</p>
 
@@ -94,6 +97,7 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/18/files"><code>tests/waylandNotify.test</code></a> <span class="num">+38 −0</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/18/files"><code>.github/workflows/wayland-render.yml</code></a> <span class="num">+2 −0</span></li>
 </ul></div></div>
+
 <h2>Details</h2><p>The CPU run of font.test in #17 showed this case. Before this change, Tcl_DeleteFileHandler got EPERM from epoll for a regular file on a reused number. The test command testwaylandfd reuse runs the case with a socketpair in place of IBus. Not tested: IBus on a real desktop. See the event path diagram, step 2.</p>
 <nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr17.html">← #17 CPU device</a><a rel="next" href="pr19.html">#19 Faster start →</a></nav>
 </main>

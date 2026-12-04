@@ -57,11 +57,14 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill done" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 20 of 24 · Modern look</p>
+<p class="eyebrow">Step 20 of 25 · Modern look</p>
 <h1>Wayland: segmented controls, theme text on canvases, and space in menus</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/27">#27 on GitHub</a> · +334 −17 · on #25</p>
-
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/27">#27 on GitHub</a> · +353 −19 · on #26</p>
+<p class="tag">Accessibility: Contrast cue</p>
 <aside class="try" aria-labelledby="try27"><h2 id="try27">Try this step</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr27">Test build uber-step-pr27</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
 <p>A row of radio buttons with <span class="mono">-indicatoron 0</span>: one segmented control.</p>
@@ -86,16 +89,25 @@
 <h3 class="fg">Theme <span class="muted">+69 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/27/files"><code>wayland/tkWaylandModern.c</code></a> <span class="num">+69 −0</span></li>
 </ul>
-<h3 class="fg">Xlib &amp; widgets <span class="muted">+216 −15</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/27/files"><code>wayland/tkWaylandButton.c</code></a> <span class="num">+211 −10</span></li>
+<h3 class="fg">Xlib &amp; widgets <span class="muted">+232 −15</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/27/files"><code>wayland/tkWaylandButton.c</code></a> <span class="num">+227 −10</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/27/files"><code>wayland/tkWaylandMenu.c</code></a> <span class="num">+5 −5</span></li>
 </ul>
 <h3 class="fg">Window &amp; events <span class="muted">+4 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/27/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+4 −0</span></li>
 </ul>
-<h3 class="fg">Build &amp; tests <span class="muted">+34 −2</span></h3><ul class="files">
+<h3 class="fg">Build &amp; tests <span class="muted">+37 −4</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/27/files"><code>tests/waylandTheme.test</code></a> <span class="num">+34 −2</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/27/files"><code>doc/colorscheme.n</code></a> <span class="num">+3 −2</span></li>
 </ul></div></div>
+<h2>Fixes after the review: the palette</h2>
+<ul>
+<li>The base of this PR is now <a href="pr26.html">#26</a> (<code>wl-speechd-dlopen</code>), so that each step after <a href="pr25.html">#25</a> loads libspeechd at run time.</li>
+<li>A segment uses <code>controlBorderColor</code> for its edge. In the high contrast set, the selected segment has a check mark before its label and an edge of 2 pixels.</li>
+</ul>
+<ul>
+<li><code>doc/colorscheme.n</code> (from <a href="pr22.html">#22</a>) names the high contrast cue of the selected segment.</li>
+</ul>
 <h2>Segments, canvas text, and menu space</h2>
 <figure class="ba">
 <figcaption>Top: radio buttons with -indicatoron 0, light scheme. Bottom: canvas text in the dark scheme.</figcaption>

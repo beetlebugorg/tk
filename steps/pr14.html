@@ -57,8 +57,11 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 7 of 24 · Protocol</p>
+<p class="eyebrow">Step 7 of 25 · Protocol</p>
 <h1>Pace the presents of a window with frame callbacks on Wayland</h1>
 <p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/14">#14 on GitHub</a> · +255 −34 · on #13</p>
 
@@ -92,6 +95,7 @@ int TkWlFramePending(TkWlWindow *window);
 <h3 class="fg">Build &amp; tests <span class="muted">+139 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/14/files"><code>tests/waylandFrame.test</code></a> <span class="num">+139 −0</span></li>
 </ul></div></div>
+
 <h2>Details</h2><p>This is the frame-callback half of step 6 of the plan; the damage half is #11. Measured in CI on a headless gnome-shell at 60 Hz, two test jobs each, four phases of 2 s: an idle window (0.5 swaps per second before and after), a blinking cursor (2 per second before and after), a label that changes every 2 ms (119–120 before, 60 after; processor time 99.5–115% before, 79.5–84.5% after), and the same label with the window withdrawn (0 swaps, 47–48% processor time, which is the work of the redraws themselves). A hidden window drops its callback. Not tested: hardware EGL, outputs other than 60 Hz, and hidden workspaces on real desktops. See the frame path diagram.</p>
 <nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr13.html">← #13 xdg_popup</a><a rel="next" href="pr15.html">#15 Renderer interface →</a></nav>
 </main>

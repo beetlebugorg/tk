@@ -57,13 +57,16 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 3 of 24 · Foundations</p>
+<p class="eyebrow">Step 3 of 25 · Foundations</p>
 <h1>Use the text-input-v3 protocol for input methods on Wayland</h1>
 <p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/5">#5 on GitHub</a> · +1,758 −19 · on #4</p>
 <p class="tag">Accessibility: Input methods</p>
 <aside class="try" aria-labelledby="try5"><h2 id="try5">Try this step</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr5">Test build uber-step-pr5</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p>This step has no test build: the release workflow cannot build its base, which still uses GLFW. Build the branch <a href="https://github.com/beetlebugorg/tk/pull/5">#5</a> from source, or try the first test build, <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">uber-step-pr12</a>, which has this step too.</p>
 <p>Type in an entry of <span class="mono">wayland/bin/wish</span> with fcitx5 or ibus: the preedit shows at the cursor.</p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/5">the conversation of #5</a>.</p></aside>
 <div class="cols"><div class="colmain">
@@ -95,6 +98,7 @@ enable · set_cursor_rectangle · commit
 <li><a href="https://github.com/beetlebugorg/tk/pull/5/files"><code>wayland/README</code></a> <span class="num">+9 −6</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/5/files"><code>unix/Makefile.in</code></a> <span class="num">+7 −2</span></li>
 </ul></div></div>
+
 <h2>Details</h2><p>Before this PR, IME support came from a direct D-Bus connection to IBus, and Fcitx 5 worked through its IBus front-end. The protocol code was generated with wayland-scanner 1.26.0 from wayland-protocols 1.49. Tk binds version 1, so the version 2 events (action, language) do not come, and it sends no surrounding text. Tk_SetCaretPos sends the cursor rectangle in surface coordinates when it changes. A leave event or a focus loss removes the preedit string. In #12 the text input moves to the globals that Tk binds itself, with no second registry.</p>
 <nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr4.html">← #4 XCopyArea</a><a rel="next" href="pr11.html">#11 Damage →</a></nav>
 </main>

@@ -57,10 +57,13 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 13 of 24 · Menus</p>
+<p class="eyebrow">Step 13 of 25 · Menus</p>
 <h1>Draw menus and popups at the scale of their window</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/20">#20 on GitHub</a> · +240 −34 · on #19</p>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/20">#20 on GitHub</a> · +359 −44 · on #19</p>
 <p class="tag">Accessibility: Sharp text at scale</p>
 <aside class="try" aria-labelledby="try20"><h2 id="try20">Try this step</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr20">Test build uber-step-pr20</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
@@ -83,8 +86,9 @@
 <ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+20 −5</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/20/files"><code>wayland/tkWaylandMenu.c</code></a> <span class="num">+20 −5</span></li>
 </ul>
-<h3 class="fg">Window &amp; events <span class="muted">+108 −26</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/20/files"><code>wayland/tkWaylandPopup.c</code></a> <span class="num">+108 −26</span></li>
+<h3 class="fg">Window &amp; events <span class="muted">+227 −36</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/20/files"><code>wayland/tkWaylandPopup.c</code></a> <span class="num">+221 −36</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/20/files"><code>wayland/tkWaylandInit.c</code></a> <span class="num">+6 −0</span></li>
 </ul>
 <h3 class="fg">CPU device <span class="muted">+24 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/20/files"><code>wayland/tkWaylandRenderCPU.c</code></a> <span class="num">+24 −0</span></li>
@@ -92,6 +96,15 @@
 <h3 class="fg">Build &amp; tests <span class="muted">+88 −3</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/20/files"><code>tests/waylandScale.test</code></a> <span class="num">+88 −3</span></li>
 </ul></div></div>
+<h2>Fixes after the review</h2>
+<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<ul>
+<li>Each popup is in a list. The xdg role of a child popup is destroyed before the role of its parent, as xdg-shell requires. A freed parent clears the parentPopup of its children.</li>
+<li>The shutdown destroys the objects of each popup before the disconnect.</li>
+<li>The error paths of the subsurface popup destroy the viewport.</li>
+<li>The buffer of a popup is at most 16384 x 16384 pixels.</li>
+</ul>
+<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
 <h2>Details</h2><p>Override-redirect windows such as tooltips are no longer filtered down to the logical size. The canvas-28.1 failure of #17 came from a stencil count that a skipped pixel kept after button.test and canvText.test; the reset of the written rows fixes it in the full suite. On Hyprland at scale 1.5 a posted menu has text as sharp as the label in its window, on GL and CPU. Open: a change of scale while a popup is open keeps the old scale. The new look of the menus comes in #21.</p>
 <nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr19.html">← #19 Faster start</a><a rel="next" href="pr21.html">#21 Menu look →</a></nav>
 </main>

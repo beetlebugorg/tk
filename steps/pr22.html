@@ -57,22 +57,25 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 15 of 24 · Modern look</p>
+<p class="eyebrow">Step 15 of 25 · Modern look</p>
 <h1>Give Tk on Wayland the modern look: a ttk theme and color schemes</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/22">#22 on GitHub</a> · +1,312 −2 · on #21</p>
-<p class="tag">Accessibility: Focus ring and dark scheme</p>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/22">#22 on GitHub</a> · +2,262 −2 · on #21</p>
+<p class="tag">Accessibility: Palette, contrast, accent</p>
 <aside class="try" aria-labelledby="try22"><h2 id="try22">Try this step</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr22">Test build uber-step-pr22</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
-<p>In <span class="mono">wayland/bin/wish</span>: <span class="mono">tk::colorscheme dark</span>, or start with <span class="mono">TK_COLOR_SCHEME=dark</span>.</p>
+<p>In <span class="mono">wayland/bin/wish</span>: <span class="mono">tk::colorscheme dark</span>, then <span class="mono">ttk::theme::modern::setContrast high</span>; or start with <span class="mono">TK_CONTRAST=high</span>.</p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/22">the conversation of #22</a>.</p></aside>
 <div class="cols"><div class="colmain">
 <h2>Why</h2>
-<p>Tk on Wayland gets a ttk theme of its own, a light and a dark scheme, and colors for the classic widgets. Nothing changes on X11, Aqua, or Windows.</p>
+<p>Tk on Wayland gets a ttk theme of its own, light and dark schemes, a high contrast set, and the accent of the desktop. Nothing changes on X11, Aqua, or Windows.</p>
 <h2>What it adds</h2>
-<ul><li>A ttk theme <span class="mono">modern</span>, the default on Wayland: elements in <span class="mono">ttkWaylandTheme.c</span>, styles in <span class="mono">modernTheme.tcl</span>.</li><li>Round fills with a 1 px edge, a focus ring that shows on keyboard moves, thin scroll bars, chevrons.</li><li>Dark mode from <span class="mono">TK_COLOR_SCHEME</span> or the settings portal; <span class="mono">tk::colorscheme</span> switches at run time.</li></ul>
+<ul><li>A ttk theme <span class="mono">modern</span>, the default on Wayland: elements in <span class="mono">ttkWaylandTheme.c</span>, styles in <span class="mono">modernTheme.tcl</span>.</li><li>A palette of our own, shared with ztk: a warm neutral ramp and a steel blue-green accent, in four sets: light, dark, and high contrast of each. Each pair that carries text or marks a control passes WCAG 2.2 AA; the high contrast sets pass AAA.</li><li><span class="mono">::tk::wayland::appearance</span> reads the settings portal over sd-bus: <span class="mono">color-scheme</span>, <span class="mono">contrast</span>, <span class="mono">accent-color</span>, and <span class="mono">reduced-motion</span>.</li><li>The accent of the desktop goes through one rule that keeps its hue and moves its lightness, so its labels stay readable.</li><li>High contrast cues that are not color: a bold selected tab, a dashed edge when disabled, a 2 px edge when pressed.</li><li>Control borders use <span class="mono">borderstrong</span>, with 3:1 contrast. A focus ring shows on keyboard moves, with a gap of 2 px.</li><li>A new manual page, <span class="mono">doc/colorscheme.n</span>.</li></ul>
 <h2>Tests</h2>
-<p>New <span class="mono">waylandTheme.test</span>, 7 tests: the default theme, the elements, the scheme switch, classic colors, a script option that wins, and the focus ring state.</p>
+<p><span class="mono">waylandTheme.test</span>, 12 tests: the default theme, the elements, the scheme switch, the key colors of the four sets, <span class="mono">accentPalette</span> on 9 test accents in each set (36 rows), high contrast and its cues, the desktop accent, <span class="mono">TK_CONTRAST</span> and <span class="mono">TK_ACCENT_COLOR</span>, the classic colors, and the focus ring state.</p>
 </div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly on">Tk core <span class="vh">(changed)</span></li><li class="ly on">Theme <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly">Xlib &amp; widgets</li></ul>
@@ -84,26 +87,71 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>library/ttk/ttk.tcl</code></a> <span class="num">+3 −1</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>generic/ttk/ttkWidget.h</code></a> <span class="num">+3 −0</span></li>
 </ul>
-<h3 class="fg">Theme <span class="muted">+1,208 −0</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>wayland/ttkWaylandTheme.c</code></a> <span class="num">+779 −0</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>library/ttk/modernTheme.tcl</code></a> <span class="num">+429 −0</span></li>
+<h3 class="fg">Theme <span class="muted">+1,884 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>wayland/ttkWaylandTheme.c</code></a> <span class="num">+1,002 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>library/ttk/modernTheme.tcl</code></a> <span class="num">+882 −0</span></li>
 </ul>
-<h3 class="fg">Build &amp; tests <span class="muted">+98 −1</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>tests/waylandTheme.test</code></a> <span class="num">+93 −0</span></li>
+<h3 class="fg">Build &amp; tests <span class="muted">+372 −1</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>tests/waylandTheme.test</code></a> <span class="num">+236 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>doc/colorscheme.n</code></a> <span class="num">+131 −0</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/22/files"><code>unix/Makefile.in</code></a> <span class="num">+5 −1</span></li>
 </ul></div></div>
-<h2>tk::colorscheme, TK_COLOR_SCHEME, and the theme</h2>
+<h2>Fixes after the review: the palette</h2>
+<p>These fixes are squashed into the commit of this PR.</p>
+<ul>
+<li>The new palette, the appearance settings over sd-bus (no <code>busctl</code>), the control borders, the gap of the focus ring, and the cues of high contrast, as described above.</li>
+<li>Suites at the head of this PR (headless weston, CPU device, -singleproc 1): classic 10004 total, 9021 passed, 942 skipped, 41 failed; ttk 2066 / 2004 / 30 / 32. The names of the failed tests are the same as on the base. They come from the DPI of the headless output, which <a href="pr32.html">#32</a> fixes.</li>
+<li>Suites at the top of the stack (<a href="pr32.html">#32</a>): classic 10021 / 9060 / 942 / 19, ttk 2066 / 2036 / 30 / 0. The failed tests are the same as before the palette (unixEmbed-9.4..9.7, unixWm-59.1..59.3, window-2.4..2.13, image-1.11, image-1.12).</li>
+</ul>
+<h2>Docs</h2>
+<ul>
+<li>New page <code>doc/colorscheme.n</code>: <code>tk::colorscheme</code>, <code>ttk::theme::modern::setContrast</code>, <code>ttk::theme::modern::setAccent</code>, <code>::tk::wayland::appearance</code>, and the variables of the environment: <code>TK_COLOR_SCHEME</code>, <code>TK_CONTRAST</code>, <code>TK_ACCENT_COLOR</code>, <code>TK_REDUCED_MOTION</code>, <code>TK_WAYLAND_RENDERER</code>, and the debug variables <code>TK_WAYLAND_DEBUG_CURSOR</code>, <code>_DAMAGE</code>, <code>_FRAME</code>, <code>_LATENCY</code>, <code>_POPUP</code>, <code>_SHADOW</code>, and <code>_TIME</code>. <a href="pr24.html">#24</a> adds <code>TK_WAYLAND_DEBUG_SCALE120</code>, and <a href="pr27.html">#27</a> the cue of the selected segment.</li>
+</ul>
+<h2>The palette, before and after</h2>
+<figure class="ba">
+<figcaption>A settings panel in the light scheme, GL device, scale 1.5.</figcaption>
+<div class="bacol"><p class="balbl">Before, light</p>
+<img src="../img/pr22b-before.png" width="1360" height="1080" alt="Before, light: a settings panel with an entry, a combobox, check and radio buttons, a scale, a progress bar, a segmented control, tabs, and buttons" loading="lazy"></div>
+<div class="bacol"><p class="balbl">After, light <span class="muted">· marked: Steel blue-green accent; Focus ring with a gap</span></p>
+<div class="hlwrap"><img src="../img/pr22b-after.png" width="1360" height="1080" alt="After, light: a settings panel with an entry, a combobox, check and radio buttons, a scale, a progress bar, a segmented control, tabs, and buttons. Marked: Steel blue-green accent; Focus ring with a gap." loading="lazy"><span class="hl" style="--d:0;left:72.94%;top:80.74%;width:22.35%;height:8.52%"><span class="hlt">Steel blue-green accent</span></span><span class="hl b" style="--d:1;left:3.38%;top:13.52%;width:41.03%;height:10.56%"><span class="hlt">Focus ring with a gap</span></span></div></div>
+<div class="zoom"><p class="balbl">Zoom ×3: Steel blue-green accent</p>
+<img src="../img/pr22b-zoom.png" width="600" height="186" alt="After, light, 3 times larger: Steel blue-green accent" loading="lazy"></div>
+</figure>
+<h3>The dark scheme, before and after</h3>
+<figure class="ba">
+<figcaption>The same panel in the dark scheme.</figcaption>
+<div class="bacol"><p class="balbl">Before, dark</p>
+<img src="../img/pr22c-before.png" width="1360" height="1080" alt="Before, dark: The dark scheme, before and after" loading="lazy"></div>
+<div class="bacol"><p class="balbl">After, dark <span class="muted">· marked: Accent with a readable label</span></p>
+<div class="hlwrap"><img src="../img/pr22c-after.png" width="1360" height="1080" alt="After, dark: The dark scheme, before and after. Marked: Accent with a readable label." loading="lazy"><span class="hl" style="--d:0;left:70.59%;top:77.78%;width:22.35%;height:8.89%"><span class="hlt">Accent with a readable label</span></span></div></div>
+<div class="zoom"><p class="balbl">Zoom ×3: Accent with a readable label</p>
+<img src="../img/pr22c-zoom.png" width="456" height="150" alt="After, dark, 3 times larger: Accent with a readable label" loading="lazy"></div>
+</figure>
+<h3>The high contrast sets, after</h3>
+<figure class="ba">
+<figcaption>After, with the high contrast set of each scheme.</figcaption>
+<div class="bacol"><p class="balbl">High contrast, light</p>
+<img src="../img/pr22d-before.png" width="1360" height="1080" alt="High contrast, light: The high contrast sets, after" loading="lazy"></div>
+<div class="bacol"><p class="balbl">High contrast, dark <span class="muted">· marked: Check mark on the selected segment; Dashed edge when disabled</span></p>
+<div class="hlwrap"><img src="../img/pr22d-after.png" width="1360" height="1080" alt="High contrast, dark: The high contrast sets, after. Marked: Check mark on the selected segment; Dashed edge when disabled." loading="lazy"><span class="hl" style="--d:0;left:58.24%;top:47.78%;width:14.71%;height:8.52%"><span class="hlt">Check mark on the selected segment</span></span><span class="hl b" style="--d:1;left:21.76%;top:81.85%;width:22.35%;height:8.89%"><span class="hlt">Dashed edge when disabled</span></span></div></div>
+<div class="zoom"><p class="balbl">Zoom ×3: Check mark on the selected segment</p>
+<img src="../img/pr22d-zoom.png" width="300" height="138" alt="High contrast, dark, 3 times larger: Check mark on the selected segment" loading="lazy"></div>
+</figure>
+<h2>The appearance commands and variables</h2>
 <h3>Tcl</h3>
-<pre class="code"><code>tk::colorscheme          <span class="cm">;# → light or dark</span>
-tk::colorscheme dark     <span class="cm">;# restyle at run time</span>
-ttk::style theme use     <span class="cm">;# → modern on Wayland</span></code></pre>
-<h3>Environment</h3>
-<pre class="code"><code>TK_COLOR_SCHEME=dark wish app.tcl <span class="cm"># wins</span>
-<span class="cm"># else: color-scheme of the settings portal (busctl)</span>
-<span class="cm"># else: light</span></code></pre>
+<pre class="code"><code>tk::colorscheme                         <span class="cm">;# → light or dark</span>
+tk::colorscheme dark                    <span class="cm">;# restyle at run time</span>
+ttk::theme::modern::setContrast high    <span class="cm">;# or normal</span>
+ttk::theme::modern::setAccent #3679b9   <span class="cm">;# or none</span>
+::tk::wayland::appearance               <span class="cm">;# → dict of the portal keys</span></code></pre>
+<h3>Environment (wins over the portal)</h3>
+<pre class="code"><code>TK_COLOR_SCHEME=dark|light
+TK_CONTRAST=high|normal
+TK_ACCENT_COLOR=#3679b9|none
+TK_REDUCED_MOTION=1</code></pre>
 <h3>Rule</h3>
 <p>A switch restyles the ttk widgets and gives the classic widgets the new colors, except options that a script set.</p>
-<h2>Details</h2><p>Values come from the modern theme of ztk: radius 6 (10 for a label frame), a 2 px focus ring, and the spacing scale 2, 4, 8, 12, 16. The theme also registers its elements under the names of the clam elements, so clam layouts can use them; where clam draws a border after its children, the theme has its own layouts. Feel: hover gives an accent edge or a fill; the focus ring uses the state user1, set on TraverseIn and cleared on a press or FocusOut. The classic widgets get the colors of the scheme at priority widgetDefault; their sizes and fonts stay. Every option of a script, a style, or the option database wins. Suites: classic 9014 passed (7 new), ttk unchanged. Open by design: the theme keeps TkDefaultFont and the classic spacing, so test geometry stays the same. The review asks for a palette of our own and for docs; see <a href="../palette.html">the palette</a>.</p><p>The portal read uses busctl, if busctl is installed, and adds no library; it is skipped in a safe interpreter. A change of the desktop scheme while an app runs is not followed yet; a script can call tk::colorscheme. The theme diagram shows the whole path. The review of #22 asks to document tk::colorscheme, TK_COLOR_SCHEME, and the theme in doc/*.n, and to keep the portal read off the start path; both are in the list of open items.</p>
+<h2>Details</h2><p>Other values come from the modern theme of ztk: radius 6 (10 for a label frame), a focus ring of 2 px (3 px in high contrast), and the spacing scale 2, 4, 8, 12, 16. The theme also registers its elements under the names of the clam elements. The focus ring uses the state user1, set on TraverseIn and cleared on a press or FocusOut. The classic widgets get the colors of the scheme at priority widgetDefault; their sizes and fonts stay. Every option of a script, a style, or the option database wins. Not done: the theme reads the portal once, so a change of the desktop settings while an app runs is not followed; a script can call tk::colorscheme, setContrast, or setAccent. The theme has no animation now; reduced-motion is read into ttk::theme::modern::reducedMotion for later use. The fonts and the spacing of the classic widgets stay, so test geometry stays the same.</p><p>The page doc/colorscheme.n describes each command and variable.</p>
 <nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr21.html">← #21 Menu look</a><a rel="next" href="pr23.html">#23 Menu width →</a></nav>
 </main>
 <footer class="foot">

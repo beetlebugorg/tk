@@ -57,11 +57,14 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 18 of 24 · Modern look</p>
+<p class="eyebrow">Step 18 of 25 · Modern look</p>
 <h1>Wayland: give the classic widgets the modern look</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/25">#25 on GitHub</a> · +1,071 −105 · on #24</p>
-
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/25">#25 on GitHub</a> · +1,097 −99 · on #24</p>
+<p class="tag">Accessibility: Control borders</p>
 <aside class="try" aria-labelledby="try25"><h2 id="try25">Try this step</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr25">Test build uber-step-pr25</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
 <p>Widget demo: buttons, entries, scales; compare with <span class="mono">option add *modernLook 0</span>.</p>
@@ -90,22 +93,29 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>generic/tkFrame.c</code></a> <span class="num">+7 −0</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>generic/tkEntry.c</code></a> <span class="num">+2 −2</span></li>
 </ul>
-<h3 class="fg">Theme <span class="muted">+542 −5</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>wayland/tkWaylandModern.c</code></a> <span class="num">+528 −0</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>library/ttk/modernTheme.tcl</code></a> <span class="num">+14 −5</span></li>
+<h3 class="fg">Theme <span class="muted">+574 −4</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>wayland/tkWaylandModern.c</code></a> <span class="num">+559 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>library/ttk/modernTheme.tcl</code></a> <span class="num">+15 −4</span></li>
 </ul>
-<h3 class="fg">Xlib &amp; widgets <span class="muted">+440 −84</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>wayland/tkWaylandButton.c</code></a> <span class="num">+164 −0</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>wayland/tkWaylandScale.c</code></a> <span class="num">+143 −1</span></li>
+<h3 class="fg">Xlib &amp; widgets <span class="muted">+444 −84</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>wayland/tkWaylandButton.c</code></a> <span class="num">+166 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>wayland/tkWaylandScale.c</code></a> <span class="num">+144 −1</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>wayland/tkWaylandScrlbr.c</code></a> <span class="num">+109 −0</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>wayland/tkWaylandMenubu.c</code></a> <span class="num">+24 −83</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>wayland/tkWaylandMenubu.c</code></a> <span class="num">+25 −83</span></li>
 </ul>
-<h3 class="fg">Window &amp; events <span class="muted">+17 −0</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+17 −0</span></li>
+<h3 class="fg">Window &amp; events <span class="muted">+18 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+18 −0</span></li>
 </ul>
-<h3 class="fg">Build &amp; tests <span class="muted">+17 −7</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>unix/Makefile.in</code></a> <span class="num">+17 −7</span></li>
+<h3 class="fg">Build &amp; tests <span class="muted">+6 −2</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/25/files"><code>unix/Makefile.in</code></a> <span class="num">+6 −2</span></li>
 </ul></div></div>
+<h2>Fixes after the review: the palette</h2>
+<ul>
+<li>Classic controls (check and radio indicators, segment edges, menubutton, entry-like edges, scale trough and slider) use the new option <code>controlBorderColor</code>, with the color <code>borderstrong</code> of the palette. Frames keep <code>borderColor</code>.</li>
+<li>The option <code>highContrast</code> tells the C code that the high contrast set is in use.</li>
+<li><code>*accentForeground</code> comes from the palette (<code>accentfg</code>) in place of <code>#ffffff</code>.</li>
+<li>The stack is rebased. <a href="pr26.html">#26</a> now sits between this PR and <a href="pr27.html">#27</a>.</li>
+</ul>
 <h2>The gallery, before and after</h2>
 <figure class="ba">
 <figcaption>Buttons, check buttons, and lists of the widget gallery. Light scheme, GL device.</figcaption>

@@ -57,13 +57,16 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 2 of 24 · Foundations</p>
+<p class="eyebrow">Step 2 of 25 · Foundations</p>
 <h1>Make XCopyArea copy pixels on Wayland</h1>
 <p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/4">#4 on GitHub</a> · +266 −46 · on #3</p>
 
 <aside class="try" aria-labelledby="try4"><h2 id="try4">Try this step</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr4">Test build uber-step-pr4</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p>This step has no test build: the release workflow cannot build its base, which still uses GLFW. Build the branch <a href="https://github.com/beetlebugorg/tk/pull/4">#4</a> from source, or try the first test build, <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">uber-step-pr12</a>, which has this step too.</p>
 <p>In <span class="mono">wayland/bin/wish</span>: a photo with <span class="mono">-gamma 2</span> in a label shows its pixels.</p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/4">the conversation of #4</a>.</p></aside>
 <div class="cols"><div class="colmain">
@@ -86,6 +89,7 @@
 <h3 class="fg">Build &amp; tests <span class="muted">+36 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/4/files"><code>tests/snapshot.test</code></a> <span class="num">+36 −0</span></li>
 </ul></div></div>
+
 <h2>Details</h2><p>Before this PR, XCopyArea on the port returned Success and left the destination as it was, so a double-buffered widget showed an empty window. The source rectangle is clipped to the framebuffer, and the destination moves by the same amount. The copy goes through a texture, so a copy inside one framebuffer (source and destination in one toplevel) also works. TkScrollWindow keeps its own copy inside the backing store. Not tested in this PR: a scale other than 1, a copy between two toplevels, and the GC clip region (the Wayland GC has no clip region yet, as for the other drawing calls). From #16, the copy moves into the device interface.</p>
 <nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr3.html">← #3 testsnapshot</a><a rel="next" href="pr5.html">#5 text-input-v3 →</a></nav>
 </main>

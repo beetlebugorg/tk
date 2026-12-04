@@ -57,8 +57,11 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill now" href="../steps/pr26.html" aria-current="page" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 19 of 24 · Packaging</p>
+<p class="eyebrow">Step 19 of 25 · Packaging</p>
 <h1>Load libspeechd at run time</h1>
 <p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/26">#26 on GitHub</a> · +276 −237 · on #25</p>
 <p class="tag">Accessibility: Speech</p>
@@ -97,7 +100,9 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/26/files"><code>unix/Makefile.in</code></a> <span class="num">+13 −12</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/26/files"><code>unix/tkConfig.h.in</code></a> <span class="num">+0 −3</span></li>
 </ul></div></div>
-<h2>Details</h2><p>Tk finds spd_open, spd_say, spd_cancel_all, spd_stop_all, and spd_close with Tcl_FindSymbol, behind a mutex on the first load; the library stays loaded until the process ends. unix/tkSpeechd.h declares the few types that Tk uses. Both tkUnixAccessibility.c (X11) and tkWaylandAccessibility.c call through tkSpdFns. This PR sits on #25 beside #27, and it is in the release builds from uber-2026.12.04-2. The suite change of one skip and one failure came from other tktest processes on the same machine during the run (send-13.2).</p>
+<h2>Stack</h2>
+<p>This PR is now in the line of the stack: <a href="pr25.html">#25</a>, then this PR, then <a href="pr27.html">#27</a>. The base of <a href="pr27.html">#27</a> is <code>wl-speechd-dlopen</code>.</p>
+<h2>Details</h2><p>Tk finds spd_open, spd_say, spd_cancel_all, spd_stop_all, and spd_close with Tcl_FindSymbol, behind a mutex on the first load; the library stays loaded until the process ends. unix/tkSpeechd.h declares the few types that Tk uses. Both tkUnixAccessibility.c (X11) and tkWaylandAccessibility.c call through tkSpdFns. This PR sits on #25 beside #27, and it is in the release builds from uber-2026.12.04-2. The suite change of one skip and one failure came from other tktest processes on the same machine during the run (send-13.2). This PR now sits in the line of the stack: #25, then this PR, then #27.</p>
 <nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr25.html">← #25 Classic widgets</a><a rel="next" href="pr27.html">#27 Segments, canvas text →</a></nav>
 </main>
 <footer class="foot">

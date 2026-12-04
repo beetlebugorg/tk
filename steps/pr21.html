@@ -57,10 +57,13 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 14 of 24 · Menus</p>
+<p class="eyebrow">Step 14 of 25 · Menus</p>
 <h1>Give the posted menus of Wayland a new look</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/21">#21 on GitHub</a> · +412 −67 · on #20</p>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/21">#21 on GitHub</a> · +411 −67 · on #20</p>
 
 <aside class="try" aria-labelledby="try21"><h2 id="try21">Try this step</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr21">Test build uber-step-pr21</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
@@ -80,8 +83,9 @@
 <ul class="lr"><li class="ly">Renderer interface</li></ul>
 <ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
 <ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
-<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Tk core <span class="muted">+14 −0</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/21/files"><code>generic/tkMenuDraw.c</code></a> <span class="num">+14 −0</span></li>
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Tk core <span class="muted">+13 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/21/files"><code>generic/tkMenuDraw.c</code></a> <span class="num">+10 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/21/files"><code>generic/tkMenu.h</code></a> <span class="num">+3 −0</span></li>
 </ul>
 <h3 class="fg">Xlib &amp; widgets <span class="muted">+209 −30</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/21/files"><code>wayland/tkWaylandMenu.c</code></a> <span class="num">+209 −30</span></li>
@@ -92,6 +96,12 @@
 <h3 class="fg">Build &amp; tests <span class="muted">+26 −8</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/21/files"><code>tests/waylandScale.test</code></a> <span class="num">+26 −8</span></li>
 </ul></div></div>
+<h2>Fixes after the review</h2>
+<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<ul>
+<li>The prototype of TkWaylandMenuEventuallyRedraw is in generic/tkMenu.h, not in tkMenuDraw.c.</li>
+</ul>
+<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
 <h2>Details</h2><p>The surface of a popup is 20 px larger on each side for the shadow; the window geometry of the xdg_surface is the menu, so the compositor places the menu as before, and the input region is the menu. The shadow is 32 rounded rectangles at 0.78% alpha each. The inset is in the popup, not in the geometry of the menu, so yposition, index, and the other subcommands give the same values. Fixes on the way: TkEventuallyRedrawMenu now redraws a posted popup, so $m activate N and keyboard moves show; the buffer prune compares device pixels at a scale above 1. The pictures of this PR are with the coordinator; the later pictures of #23 and #27 show this look as their before. Open: a rare local failure of waylandScale-2.1 and an &quot;alloc: invalid block&quot; stop, both still under study.</p>
 <nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr20.html">← #20 Popups at scale</a><a rel="next" href="pr22.html">#22 Modern theme →</a></nav>
 </main>

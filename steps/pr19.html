@@ -57,10 +57,13 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 12 of 24 · Renderers</p>
+<p class="eyebrow">Step 12 of 25 · Renderers</p>
 <h1>Make the start and the frames of the Wayland port faster</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/19">#19 on GitHub</a> · +735 −81 · on #18</p>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/19">#19 on GitHub</a> · +736 −81 · on #18</p>
 
 <aside class="try" aria-labelledby="try19"><h2 id="try19">Try this step</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr19">Test build uber-step-pr19</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
@@ -83,8 +86,8 @@
 <ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+9 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/19/files"><code>wayland/tkWaylandFont.c</code></a> <span class="num">+9 −0</span></li>
 </ul>
-<h3 class="fg">Window &amp; events <span class="muted">+195 −9</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/19/files"><code>wayland/tkWaylandDisplay.c</code></a> <span class="num">+140 −2</span></li>
+<h3 class="fg">Window &amp; events <span class="muted">+196 −9</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/19/files"><code>wayland/tkWaylandDisplay.c</code></a> <span class="num">+141 −2</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/19/files"><code>wayland/tkWaylandAccessibility.c</code></a> <span class="num">+27 −7</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/19/files"><code>wayland/tkWaylandSurface.c</code></a> <span class="num">+13 −0</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/19/files"><code>wayland/tkWaylandInit.c</code></a> <span class="num">+12 −0</span></li>
@@ -104,6 +107,12 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/19/files"><code>tests/waylandScale.test</code></a> <span class="num">+8 −6</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/19/files"><code>tests/waylandShm.test</code></a> <span class="num">+5 −4</span></li>
 </ul></div></div>
+<h2>Fixes after the review</h2>
+<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<ul>
+<li>The start time is computed only when sysconf(_SC_CLK_TCK) is positive.</li>
+</ul>
+<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
 <h2>Three debug variables, and the start in numbers</h2>
 <h3>Environment</h3>
 <pre class="code"><code>TK_WAYLAND_DEBUG_TIME=1    <span class="cm"># each phase of the start</span>

@@ -57,10 +57,13 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 9 of 24 · Renderers</p>
+<p class="eyebrow">Step 9 of 25 · Renderers</p>
 <h1>Move all GL and EGL calls of the Wayland port into the GL device</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/16">#16 on GitHub</a> · +2,449 −1,998 · on #15</p>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/16">#16 on GitHub</a> · +2,603 −2,016 · on #15</p>
 
 <aside class="try" aria-labelledby="try16"><h2 id="try16">Try this step</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr16">Test build uber-step-pr16</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
@@ -80,10 +83,10 @@
 <ul class="lr"><li class="ly on">Renderer interface <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly on">GL device <span class="vh">(changed)</span></li><li class="ly">CPU device</li></ul>
 <ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
-<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+654 −1,049</span></h3><ul class="files">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+717 −1,067</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandMenu.c</code></a> <span class="num">+267 −265</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandFont.c</code></a> <span class="num">+216 −173</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandSubwindows.c</code></a> <span class="num">+55 −260</span></li>
-<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandFont.c</code></a> <span class="num">+153 −155</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandImage.c</code></a> <span class="num">+90 −122</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandDraw.c</code></a> <span class="num">+19 −85</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandGC.c</code></a> <span class="num">+29 −65</span></li>
@@ -107,13 +110,22 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandRenderNVG.c</code></a> <span class="num">+181 −43</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandRender.h</code></a> <span class="num">+222 −1</span></li>
 </ul>
-<h3 class="fg">GL device <span class="muted">+915 −0</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandRenderGL.c</code></a> <span class="num">+915 −0</span></li>
+<h3 class="fg">GL device <span class="muted">+970 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>wayland/tkWaylandRenderGL.c</code></a> <span class="num">+970 −0</span></li>
 </ul>
-<h3 class="fg">Build &amp; tests <span class="muted">+117 −2</span></h3><ul class="files">
+<h3 class="fg">Build &amp; tests <span class="muted">+153 −2</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>tests/waylandRenderer.test</code></a> <span class="num">+112 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>tests/waylandPopup.test</code></a> <span class="num">+36 −0</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/16/files"><code>unix/Makefile.in</code></a> <span class="num">+5 −2</span></li>
 </ul></div></div>
+<h2>Fixes after the review</h2>
+<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<ul>
+<li>The fonts of a popup renderer (sans, TkDefaultFont, TkMenuFont) are made only once, and an exit handler frees them. Before, each menu post leaked about 9 MB. Test waylandPopup-4.1 checks that the growth of the memory for each post is under 1000 kB.</li>
+<li>A GL target is deleted in the context of the renderer that made it. When that renderer is gone, only the memory of the target is freed.</li>
+<li>A current EGL context is released before its destroy.</li>
+</ul>
+<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
 <h2>TkWlDevice: everything that is not drawing</h2>
 <h3>From wayland/tkWaylandRender.h (excerpt)</h3>
 <pre class="code"><code>int  (*attachWindow)(TkWlWindow *win, TkWlWindow *share);

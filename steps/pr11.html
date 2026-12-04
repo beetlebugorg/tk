@@ -57,13 +57,16 @@
 <div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
 <li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
 </ul></div>
+<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
+<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
+</ul></div>
 </nav>
-<p class="eyebrow">Step 4 of 24 · Foundations</p>
+<p class="eyebrow">Step 4 of 25 · Foundations</p>
 <h1>Tell the compositor which parts of a Wayland window changed</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/11">#11 on GitHub</a> · +376 −2 · on #5</p>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/11">#11 on GitHub</a> · +384 −2 · on #5</p>
 
 <aside class="try" aria-labelledby="try11"><h2 id="try11">Try this step</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr11">Test build uber-step-pr11</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
+<p>This step has no test build: the release workflow cannot build its base, which still uses GLFW. Build the branch <a href="https://github.com/beetlebugorg/tk/pull/11">#11</a> from source, or try the first test build, <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">uber-step-pr12</a>, which has this step too.</p>
 <p><span class="mono">TK_WAYLAND_DEBUG_DAMAGE=1</span> <span class="mono">wayland/bin/wish</span>, focus an entry: each blink swaps a small rectangle.</p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/11">the conversation of #11</a>.</p></aside>
 <div class="cols"><div class="colmain">
@@ -86,13 +89,19 @@
 <ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+5 −1</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/11/files"><code>wayland/tkWaylandDraw.c</code></a> <span class="num">+5 −1</span></li>
 </ul>
-<h3 class="fg">Window &amp; events <span class="muted">+237 −1</span></h3><ul class="files">
-<li><a href="https://github.com/beetlebugorg/tk/pull/11/files"><code>wayland/tkWaylandInit.c</code></a> <span class="num">+226 −1</span></li>
+<h3 class="fg">Window &amp; events <span class="muted">+245 −1</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/11/files"><code>wayland/tkWaylandInit.c</code></a> <span class="num">+234 −1</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/11/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+11 −0</span></li>
 </ul>
 <h3 class="fg">Build &amp; tests <span class="muted">+134 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/11/files"><code>tests/waylandDamage.test</code></a> <span class="num">+134 −0</span></li>
 </ul></div></div>
+<h2>Fixes after the review</h2>
+<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<ul>
+<li>The damage boxes stay inside 0..32767. A merge of boxes can no longer wrap the width of the unsigned short.</li>
+</ul>
+<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
 <h2>Details</h2><p>The back buffer stays complete, because renderFBO still blits the whole backing store; the damage limits what the compositor draws again. A forced present, a new framebuffer size, an empty list, or an EGL without the extension gives a full swap. The EGL display and surface come from the current context. Measured in CI: the swap damage drops from 100% to 10% during a cursor blink. At the compositor the damage stays full in CI, because the software driver of Mesa sends full damage for each commit; a hardware driver sends the rectangles as wl_surface.damage_buffer. TK_WAYLAND_DEBUG_DAMAGE prints one line per swap, and the EGL vendor and extensions on the first swap.</p>
 <nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr5.html">← #5 text-input-v3</a><a rel="next" href="pr12.html">#12 Drop GLFW →</a></nav>
 </main>

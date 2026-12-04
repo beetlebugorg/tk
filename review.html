@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The review round · Tk on Wayland</title>
-<meta name="description" content="The review round of the Tk Wayland stack: counts, blockers, and fixes.">
+<meta name="description" content="The review round of the Tk Wayland stack: what is fixed and what is open.">
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,22 +19,35 @@
 </header>
 <main id="main">
 <h1>The review round</h1>
-<p class="lead">A review of 22 PRs, #3 to #5 and #11 to #29, with two sanitizer runs. Findings are the normal next step of a large port. Each one has a fix in progress.</p>
-<ul class="facts"><li><b>0</b> UBSan errors in the full suites, GL and CPU</li><li><b>0</b> compiler warnings with <code>-Wall -Wextra</code> at #29</li><li><b>10</b> new test files across the stack</li><li><b>4 · 34</b> blocker and major items</li></ul>
-<h2>What held</h2>
-<p>The suites under the sanitizers pass with the totals of a plain build: at #29, 10,007 classic tests and 2,066 ttk tests on each device. The Wayland test files of the range pass. Each PR adds tests or keeps the suite totals of its base.</p>
-<h2>The four blocker items</h2>
+<p class="lead">A review of 22 PRs, #3 to #5 and #11 to #29, with two sanitizer runs. Findings are the normal next step of a large port. The fixes are now in the PRs, in a section “Fixes after the review” of each PR body.</p>
+<ul class="facts"><li><b>4 of 4</b> blocker items fixed</li><li><b>0</b> UBSan errors in the full suites, GL and CPU</li><li><b>0</b> ttk failures at #32</li><li><b>19</b> classic failures at #32, from 41</li></ul>
+<h2>Fixed now</h2>
 <ul>
-<li><a href="steps/pr12.html">#12</a>: close the connection after Tk destroys its windows at exit. The exit handler of Wayland ran before the handler that destroys the windows. Fix in progress.</li>
-<li><a href="steps/pr16.html">#16</a>: free the three fonts that each popup renderer loads. Fix in progress.</li>
-<li><a href="steps/pr28.html">#28</a>: one menubar setup timer for each toplevel. Fix in progress.</li>
-<li><a href="steps/pr28.html">#28</a>: clear the menu stack when its toplevel goes. Fix in progress.</li>
+<li><a href="steps/pr12.html">#12</a>: at exit, the shutdown clears the Wayland windows of each Tk window before it closes the connection. This fixes the use-after-free that ASan found. Each drag offer has its own list of MIME types, and the text input object is freed before the disconnect.</li>
+<li><a href="steps/pr16.html">#16</a>: the fonts of a popup renderer are made once and freed at exit. Before, each menu post leaked about 9 MB. Test waylandPopup-4.1 checks the growth for each post.</li>
+<li><a href="steps/pr28.html">#28</a>: the menubar setup is an idle call that the map of the toplevel starts, with no global timer. The destroy of a toplevel cancels it and removes a dying menu from the menu stack. This fixes the ASan items A3, A4, A6, A7, and A8. Four new tests cover these cases.</li>
+<li><a href="steps/pr11.html">#11</a>, <a href="steps/pr13.html">#13</a>, <a href="steps/pr17.html">#17</a>, <a href="steps/pr19.html">#19</a>, <a href="steps/pr20.html">#20</a>, <a href="steps/pr21.html">#21</a>, <a href="steps/pr24.html">#24</a>: limits and cleanup, such as damage boxes inside 0..32767, a bounded wait for the first configure of a popup, wl_shm files with close-on-exec, the order of popup destroys, and a size limit for popup buffers.</li>
+<li><a href="steps/pr28.html">#28</a> and <a href="steps/pr30.html">#30</a>: the test hooks are now the tktest commands <code>testwaylandkey</code> and <code>testwaylandscale</code>. <code>TK_WAYLAND_TEST</code> is gone.</li>
+<li><a href="steps/pr12.html">#12</a> and <a href="steps/pr23.html">#23</a>: the X11 and Aqua builds no longer need the Wayland protocol headers.</li>
+<li><a href="steps/pr22.html">#22</a>: a palette of our own, the appearance settings over sd-bus, and a manual page, <code>doc/colorscheme.n</code>. See <a href="palette.html">the palette</a>.</li>
+<li><a href="steps/pr32.html">#32</a>: two fixes in code older than the stack: the DPI of an output with no real size, and the sizes of the built-in cursors, which ASan found.</li>
+<li>Tcl: the environ array of Tcl stays valid after <code>Tcl_Finalize</code>, in <a href="https://github.com/beetlebugorg/tcl/pull/8">beetlebugorg/tcl#8</a>.</li>
 </ul>
-<h2>Common major items</h2>
-<ul><li>Docs for the new commands and variables in <code>doc/*.n</code>.</li><li>Header comment blocks in the Tk style.</li><li>More tests: key repeat, outputs, scale, theme switch.</li><li>A palette of our own for the theme (see <a href="palette.html">the palette</a>).</li></ul>
-<h2>Counts</h2>
+<h2>Still open</h2>
+<ul>
+<li>A change of the desktop settings while an app runs: the theme reads them once (<a href="steps/pr22.html">#22</a>).</li>
+<li>Windows on two outputs with different scales: Tk measures text at one scale (<a href="steps/pr30.html">#30</a>).</li>
+<li>The 19 classic failures at #32: unixEmbed-9.4..9.7, unixWm-59.1..59.3, window-2.4..2.13, image-1.11, and image-1.12. They are the same as before the palette.</li>
+<li>The items of the “Not tested” section of each PR, and the minor items and nits of the review, stay on their PRs.</li>
+</ul>
+<h2>Suites</h2>
+<div class="tw"><table><tr><th scope="col">Head</th><th scope="col">classic: total / passed / skipped / failed</th><th scope="col">ttk</th></tr>
+<tr><td>#31</td><td>10014 / 9031 / 942 / 41</td><td>2066 / 2004 / 30 / 32</td></tr>
+<tr><td>#32</td><td>10021 / 9060 / 942 / 19</td><td>2066 / 2036 / 30 / 0</td></tr></table></div>
+<p>Headless weston, CPU device, <code>-singleproc 1</code>. #32 removes the failures that come from the DPI of the headless output.</p>
+<h2>The first counts</h2>
 <div class="tw"><table><tr><th scope="col">Kind</th><th scope="col">Items</th></tr><tr><td>Blocker</td><td>4</td></tr><tr><td>Major</td><td>34</td></tr><tr><td>Minor</td><td>91</td></tr><tr><td>Nit</td><td>36</td></tr></table></div>
-<p>Many leaks that LSan lists are in code older than the stack. The review records them for later. One more item is in Tcl, not Tk: at exit, <code>getenv</code> in a library destructor can read the environment after Tcl has finalized it. A fix is on a branch of the Tcl fork, with no PR yet. #30 and #31 came after the round.</p>
+<p>Many leaks that LSan listed are in code older than the stack. The review records them for later.</p>
 </main>
 <footer class="foot">
 <p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
