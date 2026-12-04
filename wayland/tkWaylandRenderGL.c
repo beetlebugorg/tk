@@ -575,6 +575,18 @@ GLBindTarget(
     }
     nvgluBindFramebuffer(FB(t));
     glViewport(0, 0, t->width, t->height);
+
+    /*
+     * NanoVG needs the stencil at 0 before each draw.  With the NVIDIA
+     * driver it was not always 0 (a new renderbuffer, or after other
+     * draws), and the strokes and concave fills were lost.  A clear of
+     * the stencil is cheap on a GPU.
+     */
+
+    glDisable(GL_SCISSOR_TEST);
+    glStencilMask(0xff);
+    glClearStencil(0);
+    glClear(GL_STENCIL_BUFFER_BIT);
     return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 }
 
