@@ -21,15 +21,10 @@
 #include "tkImgPhoto.h"
 #include "tkColor.h"
 #include "tkWaylandInt.h"
-#include <GLES3/gl3.h>
-#include <GLES3/gl3ext.h>
 #include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
-
-#define NANOVG_GLES3
-#include "nanovg_gl_utils.h"
 
 #ifdef XDestroyImage
 #undef XDestroyImage
@@ -41,7 +36,8 @@ static unsigned long    ImageGetPixel(XImage *image, int x, int y);
 static int              PutPixel(XImage *image, int x, int y, unsigned long pixel);
 static int              GetFramebuffer(Drawable drawable,
                             TkWlWindow **wlWindowPtr,
-                            NVGLUframebuffer **fbPtr, int *fbWidthPtr,
+                            TkWlInfo **infoPtrPtr, TkWlTarget **targetPtr,
+                            int *fbWidthPtr,
                             int *fbHeightPtr, float *scalePtr, int *xPtr,
                             int *yPtr);
 
@@ -367,7 +363,6 @@ TkpPutRGBAImage(
 {
     TkWaylandDrawingContext dc;
     int imageId;
-    NVGpaint imgPaint;
     size_t numPixels;
     unsigned char *rgbaData = NULL;
 
@@ -402,7 +397,7 @@ TkpPutRGBAImage(
         return TCL_ERROR;
     }
     if (gc) {
-        TkWaylandApplyGC(dc.vg, gc);
+        TkWaylandRApplyGC(dc.r, gc);
     }
 
     numPixels = (size_t)width * (size_t)height;
@@ -435,8 +430,8 @@ TkpPutRGBAImage(
         }
     }
 
-    /* Create the texture atlas inside the active GLES NanoVG context. */
-    imageId = nvgCreateImageRGBA(dc.vg, width, height, 0, rgbaData);
+    /* Create an image of the renderer from the pixels. */
+    imageId = TkWlRCreateImage(dc.r, width, height, rgbaData);
     ckfree(rgbaData);
 
     if (imageId <= 0) {
@@ -445,23 +440,22 @@ TkpPutRGBAImage(
     }
 
     /* Construct the texture pattern brush positioned relative to destination offsets. */
-    imgPaint = nvgImagePattern(dc.vg, (float)dst_x, (float)dst_y,
-                                (float)width, (float)height, 0.0f, imageId, 1.0f);
+    TkWlRFillImage(dc.r, (float)dst_x, (float)dst_y,
+                                (float)width, (float)height, imageId, 1.0f);
 
     /* Draw the texture path onto the active canvas window. */
-    nvgBeginPath(dc.vg);
-    nvgRect(dc.vg, (float)dst_x, (float)dst_y, (float)width, (float)height);
-    nvgFillPaint(dc.vg, imgPaint);
-    nvgFill(dc.vg);
+    TkWlRBeginPath(dc.r);
+    TkWlRRect(dc.r, (float)dst_x, (float)dst_y, (float)width, (float)height);
+    TkWlRFill(dc.r);
 
     /*
-     * As in XCopyPlane: nvgFill() only queues the draw, it doesn't
-     * touch the GPU. The texture must stay alive until TkWaylandEndDraw()
-     * flushes the frame (nvgEndFrame()) and NanoVG actually issues the
-     * textured draw call. Only delete the image after that point.
+     * As in XCopyPlane: a fill only queues the draw, it doesn't
+     * touch the target. The image must stay alive until TkWaylandEndDraw()
+     * flushes the frame and the renderer actually draws it. Only delete
+     * the image after that point.
      */
     TkWaylandEndDraw(&dc);
-    nvgDeleteImage(dc.vg, imageId);
+    TkWlRDeleteImage(dc.r, imageId);
 
     return 0;
 }
@@ -477,7 +471,7 @@ TkpPutRGBAImage(
  *
  * Results:
  *      Returns 1 if the drawable has a framebuffer, else 0.  On success
- *      it stores the Wayland window that owns the GL context, the
+ *      it stores the Wayland window whose renderer owns the target, the
  *      framebuffer, its size in pixels, the number of framebuffer pixels
  *      in one window pixel, and the origin of the drawable in the
  *      framebuffer, in window coordinates.
@@ -492,7 +486,8 @@ static int
 GetFramebuffer(
     Drawable drawable,
     TkWlWindow **wlWindowPtr,
-    NVGLUframebuffer **fbPtr,
+    TkWlInfo **infoPtrPtr,
+    TkWlTarget **targetPtr,
     int *fbWidthPtr,
     int *fbHeightPtr,
     float *scalePtr,
@@ -500,7 +495,8 @@ GetFramebuffer(
     int *yPtr)
 {
     TkWlWindow *wlWindow = NULL;
-    NVGLUframebuffer *fb = NULL;
+    TkWlTarget *target = NULL;
+    TkWlInfo *infoPtr;
     int fbW = 0, fbH = 0;
     float scale = 1.0f;
     int x = 0, y = 0;
@@ -509,7 +505,7 @@ GetFramebuffer(
         TkWaylandPixmap *pixmapPtr = TkWaylandPixmapFromDrawable(drawable);
         if (pixmapPtr) {
             wlWindow = pixmapPtr->wlWindow;
-            fb = pixmapPtr->fb;
+            target = pixmapPtr->target;
             fbW = pixmapPtr->width;
             fbH = pixmapPtr->height;
         }
@@ -522,7 +518,7 @@ GetFramebuffer(
         }
         if (winPtr && winPtr->privatePtr && Tk_Width(winPtr) > 0) {
             wlWindow = winPtr->privatePtr->wlWindow;
-            fb = winPtr->privatePtr->fb;
+            target = winPtr->privatePtr->target;
             if (wlWindow) {
                 TkWlGetFramebufferSize(wlWindow, &fbW, &fbH);
                 scale = (float)fbW / Tk_Width(winPtr);
@@ -530,11 +526,18 @@ GetFramebuffer(
         }
     }
 
-    if (!wlWindow || !fb || fbW <= 0 || fbH <= 0) {
+    if (!wlWindow || !target || fbW <= 0 || fbH <= 0) {
         return 0;
     }
+    infoPtr = (TkWlInfo *) TkWlGetWindowUserPointer(wlWindow);
+    if (!infoPtr || !infoPtr->r) {
+        return 0;
+    }
+    if (fbW > target->width) fbW = target->width;
+    if (fbH > target->height) fbH = target->height;
     *wlWindowPtr = wlWindow;
-    *fbPtr = fb;
+    *infoPtrPtr = infoPtr;
+    *targetPtr = target;
     *fbWidthPtr = fbW;
     *fbHeightPtr = fbH;
     *scalePtr = scale;
@@ -549,7 +552,7 @@ GetFramebuffer(
  * XGetImage --
  *
  *      Copies layout surface pixels back from the GPU to CPU memory storage
- *      via glReadPixels. Emulates standard Xlib fallback behaviors.
+ *      with the device of its renderer. Emulates standard Xlib fallback behaviors.
  *
  * Results:
  *      Returns a newly allocated XImage container, or NULL on absolute failure.
@@ -651,13 +654,14 @@ XGetImage(
     _XInitImageFuncPtrs(imagePtr);
 
     TkWlWindow *wlWindow;
-    NVGLUframebuffer *fb;
+    TkWlInfo *infoPtr;
+    TkWlTarget *target;
     int fbW, fbH;
     float scale;
     int left, top;	/* In window coordinates. */
 
-    if (GetFramebuffer(drawable, &wlWindow, &fb, &fbW, &fbH, &scale,
-            &left, &top)) {
+    if (GetFramebuffer(drawable, &wlWindow, &infoPtr, &target, &fbW, &fbH,
+            &scale, &left, &top)) {
         left += x;
         top += y;
 
@@ -672,21 +676,21 @@ XGetImage(
 
         if (x1 > x0 && y1 > y0) {
             int rw = x1 - x0, rh = y1 - y0;
-            unsigned char *glBuffer = ckalloc((size_t)rw * rh * 4);
+            unsigned char *buffer = ckalloc((size_t)rw * rh * 4);
 
-            TkWlMakeContextCurrent(wlWindow);
-            nvgluBindFramebuffer(fb);
+            if (!TkWlRReadTarget(infoPtr->r, target, x0, y0, rw, rh,
+                    buffer)) {
+                memset(buffer, 0, (size_t)rw * rh * 4);
+            }
             /* GL rows go from the bottom up. */
-            glReadPixels(x0, fbH - y1, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE,
-                    glBuffer);
-            nvgluBindFramebuffer(NULL);
+
 
             for (unsigned int j = 0; j < height; j++) {
                 int fy = (int)((top + (int)j) * scale);
                 if (fy < y0 || fy >= y1) {
                     continue;
                 }
-                unsigned char *row = glBuffer + (size_t)(y1 - 1 - fy) * rw * 4;
+                unsigned char *row = buffer + (size_t)(fy - y0) * rw * 4;
                 for (unsigned int i = 0; i < width; i++) {
                     int fx = (int)((left + (int)i) * scale);
                     if (fx < x0 || fx >= x1) {
@@ -698,7 +702,7 @@ XGetImage(
                             | ((unsigned long)p[1] << 8) | p[2]);
                 }
             }
-            ckfree(glBuffer);
+            ckfree(buffer);
         }
     }
 
@@ -714,13 +718,10 @@ XGetImage(
  *      source and the destination can be windows or pixmaps, and they can
  *      share a framebuffer (a scroll inside one toplevel).
  *
- *      The pixels of the source go first to a new texture with
- *      glCopyTexImage2D, in the GL context of the source.  NanoVG then
- *      draws that texture into the destination, in the GL context of the
- *      destination, so the copy follows the clipping of the destination
- *      as any other drawing does.  The texture is shared between the GL
- *      contexts of all windows.  A fence makes the destination context
- *      wait until the texture is complete.
+ *      The pixels of the source go first to a new image of the renderer
+ *      of the destination (TkWlRImageFromTarget).  The renderer then
+ *      draws that image into the destination, so the copy follows the
+ *      clipping of the destination as any other drawing does.
  *
  * Results:
  *      Always returns Success.
@@ -746,10 +747,8 @@ XCopyArea(
 {
     TkWaylandDrawingContext dc;
     TkWlWindow *wlWindow;
-    NVGLUframebuffer *fb;
-    NVGpaint paint;
-    GLuint texture;
-    GLsync sync;
+    TkWlInfo *srcInfoPtr;
+    TkWlTarget *target;
     int fbW, fbH, srcX, srcY, maxW, maxH, w, h, x0, y0, x1, y1, imageId;
     float scale;
 
@@ -762,8 +761,8 @@ XCopyArea(
             || height > (unsigned int)INT_MAX) {
         return Success;
     }
-    if (!GetFramebuffer(src, &wlWindow, &fb, &fbW, &fbH, &scale,
-            &srcX, &srcY)) {
+    if (!GetFramebuffer(src, &wlWindow, &srcInfoPtr, &target, &fbW, &fbH,
+            &scale, &srcX, &srcY)) {
         return Success;
     }
 
@@ -809,65 +808,36 @@ XCopyArea(
         return Success;
     }
 
-    /*
-     * Copy the source pixels to a new texture.  GL rows go from the bottom
-     * up, so the first row of the texture is the bottom row of the
-     * rectangle.
-     */
-
-    TkWlMakeContextCurrent(wlWindow);
-    nvgluBindFramebuffer(fb);
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, x0, fbH - y1, x1 - x0,
-            y1 - y0, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    nvgluBindFramebuffer(NULL);
-    sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-    glFlush();
-
     if (TkWaylandBeginDraw(dst, gc, &dc) != TCL_OK) {
-        glDeleteSync(sync);
-        glDeleteTextures(1, &texture);
         return Success;
     }
-    glWaitSync(sync, 0, GL_TIMEOUT_IGNORED);
-    glDeleteSync(sync);
 
     /*
-     * Draw the texture in place of the destination pixels, as a copy
-     * does: with no blend and with no antialiased edge.  The texture has
-     * the pixels of NanoVG, which have a premultiplied alpha.
+     * Copy the source pixels to a new image of the renderer of the
+     * destination, and draw it in place of the destination pixels, as a
+     * copy does: with no blend and with no antialiased edge.
      */
 
-    imageId = nvglCreateImageFromHandleGLES3(dc.vg, texture, x1 - x0,
-            y1 - y0, NVG_IMAGE_FLIPY | NVG_IMAGE_PREMULTIPLIED
-            | NVG_IMAGE_NODELETE);
+    imageId = TkWlRImageFromTarget(dc.r, target, x0, y0, x1 - x0, y1 - y0);
     if (imageId > 0) {
-        nvgGlobalCompositeOperation(dc.vg, NVG_COPY);
-        nvgShapeAntiAlias(dc.vg, 0);
-        paint = nvgImagePattern(dc.vg, (float)dest_x, (float)dest_y,
-                (float)w, (float)h, 0.0f, imageId, 1.0f);
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg, (float)dest_x, (float)dest_y, (float)w, (float)h);
-        nvgFillPaint(dc.vg, paint);
-        nvgFill(dc.vg);
+        TkWlRCompositeOperation(dc.r, TKWL_COPY);
+        TkWlRShapeAntiAlias(dc.r, 0);
+        TkWlRFillImage(dc.r, (float)dest_x, (float)dest_y,
+                (float)w, (float)h, imageId, 1.0f);
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, (float)dest_x, (float)dest_y, (float)w, (float)h);
+        TkWlRFill(dc.r);
     }
 
     /*
-     * As in TkpPutRGBAImage: NanoVG draws the texture in
+     * As in TkpPutRGBAImage: the renderer draws the image in
      * TkWaylandEndDraw, so delete it only after that.
      */
 
     TkWaylandEndDraw(&dc);
     if (imageId > 0) {
-        nvgDeleteImage(dc.vg, imageId);
+        TkWlRDeleteImage(dc.r, imageId);
     }
-    glDeleteTextures(1, &texture);
     return Success;
 }
 
@@ -923,15 +893,15 @@ XCreateBitmapFromData(
  *	Return a NanoVG image id for a 1-bit stipple pixmap, creating and
  *	caching it on the pixmap on first use.  The image is a white RGBA
  *	mask: alpha is 255 where the stipple bit is 1 and 0 elsewhere.  It
- *	is created with NVG_IMAGE_REPEATX/REPEATY so that nvgImagePattern
+ *	is created with TKWL_IMAGE_REPEATX/REPEATY so that an image pattern
  *	tiles it across the whole fill (the equivalent of a CGPattern on
- *	macOS), and NVG_IMAGE_NEAREST so the bits stay crisp.  The caller
+ *	macOS), and TKWL_IMAGE_NEAREST so the bits stay crisp.  The caller
  *	tints the mask by setting the paint's innerColor/outerColor to the
  *	GC foreground, so one texture serves every foreground color.
  *
- *	The image is cached because nvgFill only queues its draw; deleting
+ *	The image is cached because a fill only queues its draw; deleting
  *	it after each primitive would mean deferring the delete past
- *	nvgEndFrame every time.  The cache is freed by
+ *	the end of the frame every time.  The cache is freed by
  *	TkWaylandFreeStippleImage when the pixmap goes away.
  *
  * Results:
@@ -939,14 +909,14 @@ XCreateBitmapFromData(
  *	allocation fails.
  *
  * Side effects:
- *	May create a GL texture in the context of vg.
+ *	May create an image of the renderer vg.
  *
  *----------------------------------------------------------------------
  */
 
 MODULE_SCOPE int
 TkWaylandGetStippleImage(
-    NVGcontext      *vg,
+    TkWlRenderer    *vg,
     TkWaylandPixmap *pixmapPtr)
 {
     unsigned char *rgba;
@@ -979,17 +949,17 @@ TkWaylandGetStippleImage(
 	}
     }
 
-    id = nvgCreateImageRGBA(vg, w, h,
-	    NVG_IMAGE_REPEATX | NVG_IMAGE_REPEATY | NVG_IMAGE_NEAREST, rgba);
+    id = TkWlRCreateImageFlags(vg, w, h,
+	    TKWL_IMAGE_REPEATX | TKWL_IMAGE_REPEATY | TKWL_IMAGE_NEAREST, rgba);
     ckfree(rgba);
     if (id <= 0) {
 	return 0;
     }
 
     /*
-     * If the pixmap was last used with a different NanoVG context, that
-     * texture is not reachable from here; it is reclaimed when its
-     * context is deleted.
+     * If the pixmap was last used with a different renderer, that
+     * image is not reachable from here; it is reclaimed when its
+     * renderer is deleted.
      */
 
     pixmapPtr->stippleImage = id;
@@ -1086,7 +1056,6 @@ XCopyPlane(
     TkWaylandDrawingContext dc;
     unsigned char *expandedData = NULL;
     int imageId = -1;
-    NVGpaint imgPaint;
     unsigned char fg_r, fg_g, fg_b;
     size_t numPixels;
 
@@ -1181,8 +1150,8 @@ XCopyPlane(
         }
     }
 
-    /* Create NanoVG image from expanded RGBA data. */
-    imageId = nvgCreateImageRGBA(dc.vg, width, height, 0, expandedData);
+    /* Create an image of the renderer from expanded RGBA data. */
+    imageId = TkWlRCreateImage(dc.r, width, height, expandedData);
     ckfree(expandedData);
 
     if (imageId <= 0) {
@@ -1191,23 +1160,22 @@ XCopyPlane(
     }
 
     /* Draw the expanded image at the destination position. */
-    imgPaint = nvgImagePattern(dc.vg, (float)dest_x, (float)dest_y,
-                               (float)width, (float)height, 0.0f, imageId, 1.0f);
+    TkWlRFillImage(dc.r, (float)dest_x, (float)dest_y,
+                               (float)width, (float)height, imageId, 1.0f);
 
-    nvgBeginPath(dc.vg);
-    nvgRect(dc.vg, (float)dest_x, (float)dest_y, (float)width, (float)height);
-    nvgFillPaint(dc.vg, imgPaint);
-    nvgFill(dc.vg);
+    TkWlRBeginPath(dc.r);
+    TkWlRRect(dc.r, (float)dest_x, (float)dest_y, (float)width, (float)height);
+    TkWlRFill(dc.r);
 
     /*
-     * IMPORTANT: nvgFill() only queues this path/paint into NanoVG's
-     * internal draw-call list -- it does not touch the GPU. The actual
-     * texture bind and draw happen later, inside nvgEndFrame(), which
+     * IMPORTANT: a fill only queues this path/paint into the renderer's
+     * internal draw-call list -- it does not touch the target. The actual
+     * draw happens later, at the end of the frame, which
      * TkWaylandEndDraw() calls below. Deleting the image before that
-     * point destroys the GL texture before NanoVG ever issues the draw.
+     * point destroys the image before the renderer ever draws it.
      */
     TkWaylandEndDraw(&dc);
-    nvgDeleteImage(dc.vg, imageId);
+    TkWlRDeleteImage(dc.r, imageId);
 
     return Success;
 }
@@ -1264,12 +1232,12 @@ PutBitmapImage(
     }
 
     if (gc && TkWaylandGetGCValues(gc, GCForeground | GCBackground, &v)) {
-	NVGcolor c = TkWaylandPixelToNVG(v.foreground);
+	TkWlColor c = TkWaylandPixelToColor(v.foreground);
 
 	fg[0] = (unsigned char)lroundf(c.r * 255.0f);
 	fg[1] = (unsigned char)lroundf(c.g * 255.0f);
 	fg[2] = (unsigned char)lroundf(c.b * 255.0f);
-	c = TkWaylandPixelToNVG(v.background);
+	c = TkWaylandPixelToColor(v.background);
 	bg[0] = (unsigned char)lroundf(c.r * 255.0f);
 	bg[1] = (unsigned char)lroundf(c.g * 255.0f);
 	bg[2] = (unsigned char)lroundf(c.b * 255.0f);

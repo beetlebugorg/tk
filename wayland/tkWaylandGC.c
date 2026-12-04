@@ -39,10 +39,6 @@
 #include <wayland-client.h>
 #include "xdg-output-unstable-v1-client-protocol.h"
 
-#define NANOVG_GLES3 1
-#include "nanovg_gl.h"
-#include "nanovg_gl_utils.h"
-
 extern TkWlWindow *mainWlWindow;
 
 /* Hash table for pixmap ID to pointer mapping */
@@ -984,9 +980,9 @@ static inline Pixmap PixmapFromTkWaylandPixmap(
  *	None.
  *
  * Side effects:
- *	Deletes a NanoVG image if its context is still alive.  If the
- *	context is gone the texture went with it.  This is never called
- *	between nvgFill and nvgEndFrame, since every Xlib primitive
+ *	Deletes an image of a renderer if the renderer is still alive.  If
+ *	the renderer is gone the image went with it.  This is never called
+ *	between a fill and the end of the frame, since every Xlib primitive
  *	completes its own frame.
  *
  *----------------------------------------------------------------------
@@ -1006,9 +1002,9 @@ TkWaylandFreeStippleImage(
 	if (win && !TkWlWindowShouldClose(win)) {
 	    TkWlInfo *info = TkWlGetWindowUserPointer(win);
 
-	    if (info && info->vg == pixmapPtr->stippleVg) {
+	    if (info && info->r == pixmapPtr->stippleVg) {
 		TkWlMakeContextCurrent(win);
-		nvgDeleteImage(pixmapPtr->stippleVg, pixmapPtr->stippleImage);
+		TkWlRDeleteImage(pixmapPtr->stippleVg, pixmapPtr->stippleImage);
 	    }
 	}
     }
@@ -1021,17 +1017,17 @@ TkWaylandFreeStippleImage(
  *
  * Tk_GetPixmap --
  *
- *      Create an off-screen drawable (pixmap), which is associated with an
- *      NVGLUframebuffer.  The drawable should be a Tk window or None.  If a
- *      drawable is provided, the FBO is created in the GL context of the
- *      associated TkWlWindow.  Otherwise the context of the root window is
- *      used.  Note that the GL context is shared between windows.
+ *      Create an off-screen drawable (pixmap), which is associated with a
+ *      target of a renderer.  The drawable should be a Tk window or None.
+ *      If a drawable is provided, the target is created with the renderer
+ *      of the associated TkWlWindow.  Otherwise the renderer of the root
+ *      window is used.
  *
  * Results:
  *      Returns a Drawable associated to a Pixmap.
  *
  * Side effects:
- *      Allocates an NVGLUframebuffer.
+ *      Allocates a target.
  *
  *----------------------------------------------------------------------
  */
@@ -1045,9 +1041,7 @@ Tk_GetPixmap(
     TCL_UNUSED(int)) /* depth */
 {
     TkWaylandPixmap *pixmapPtr;
-    GLenum           status;
     TkWlWindow      *wlWindow;
-    GLint            prevFbo;
 
     if (width <= 0 || height <= 0) {
         return None;
@@ -1076,31 +1070,16 @@ Tk_GetPixmap(
     pixmapPtr->depth = 24;  /* Default depth */
 
     /*
-     * nvgluCreateFramebuffer leaves the newly created FBO bound as the
-     * active GL_FRAMEBUFFER. Tk_GetPixmap can be called well before any
+     * The device keeps the framebuffer that was bound before (see
+     * tkWaylandRenderGL.c): Tk_GetPixmap can be called well before any
      * window is actually redrawn (e.g. `image create bitmap` at script
-     * load time), so nothing else is guaranteed to rebind the real
-     * on-screen framebuffer afterward. Without saving/restoring here,
-     * whatever draws next -- for any window -- can silently land in
-     * this throwaway off-screen FBO instead of on screen.
+     * load time).
      */
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-
-    /* The GL context must be current when creating the FBO. */
-    TkWlMakeContextCurrent(wlWindow);
-    DEBUG_LOG("Tk_GetPixmap: Creating a framebuffer.");
-    pixmapPtr->fb = nvgluCreateFramebuffer(infoPtr->vg,
-					 width, height, 0);
-
-    /* Check FBO completeness. */
-    status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    if (status != GL_FRAMEBUFFER_COMPLETE) {
-        DEBUG_LOG(stderr, "Tk_GetPixmap: FBO incomplete (status=0x%x)\n", status);
+    DEBUG_LOG("Tk_GetPixmap: Creating a target.");
+    pixmapPtr->target = TkWlRCreateTarget(infoPtr->r, width, height);
+    if (pixmapPtr->target == NULL) {
+        DEBUG_LOG("Tk_GetPixmap: no target");
     }
-
-    /* Restore whatever framebuffer was bound before this call. */
-    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
-
     return PixmapFromTkWaylandPixmap(pixmapPtr);
 }
 
@@ -1137,49 +1116,34 @@ Tk_FreePixmap(
     }
 
     /* Already freed. */
-    if (pixmapPtr->fb == NULL && pixmapPtr->bitmapData == NULL) {
+    if (pixmapPtr->target == NULL && pixmapPtr->bitmapData == NULL) {
         return;
     }
 
     TkWaylandFreeStippleImage(pixmapPtr);
 
-    if (pixmapPtr->fb) {
+    if (pixmapPtr->target) {
         TkWlWindow *win = pixmapPtr->wlWindow
                           ? pixmapPtr->wlWindow
                           : mainWlWindow;
+        TkWlRenderer *r = NULL;
 
         /*
-         * Only attempt NanoVG / GL cleanup when we still have a live
-         * window *and* its NanoVG context is the one that owns the FBO.
-         * Otherwise just free the C structures; the GL objects are
-         * already gone (or will be destroyed with the context).
+         * Only delete the target with its renderer when we still have a
+         * live window *and* its renderer is the one that owns the
+         * target.  Otherwise the device frees what it can.
          */
-        int canDelete = 0;
         if (win && !TkWlWindowShouldClose(win)) {
-            TkWlMakeContextCurrent(win);
             TkWlInfo *info = TkWlGetWindowUserPointer(win);
-            if (info && info->vg &&
-                pixmapPtr->fb->ctx == info->vg) {
-                canDelete = 1;
+            if (info && info->r) {
+                r = info->r;
             }
         }
-
-        if (canDelete) {
-            nvgluDeleteFramebuffer(pixmapPtr->fb);
-        } else {
-            /* Context is gone or mismatched – free only the wrapper. */
-            if (pixmapPtr->fb->fbo) {
-                /* May already be invalid; ignore GL errors. */
-                glDeleteFramebuffers(1, &pixmapPtr->fb->fbo);
-            }
-            if (pixmapPtr->fb->rbo) {
-                glDeleteRenderbuffers(1, &pixmapPtr->fb->rbo);
-            }
-            free(pixmapPtr->fb);
+        if (tkWlDevice) {
+            tkWlDevice->deleteTarget(r, pixmapPtr->target);
         }
-        pixmapPtr->fb = NULL;
+        pixmapPtr->target = NULL;
     }
-
     if (pixmapPtr->bitmapData) {
         ckfree(pixmapPtr->bitmapData);
         pixmapPtr->bitmapData = NULL;

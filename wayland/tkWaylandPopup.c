@@ -49,33 +49,25 @@
 #include <errno.h>
 #include <math.h>
 
-/* NanoVG includes for software rendering. */
-#define NANOVG_GLES3 1
-#include "nanovg.h"
-#include "nanovg_gl.h"
-#include "nanovg_gl_utils.h"
-
-
 /*
  * Forward declarations from tkWaylandFont.c.
  */
-MODULE_SCOPE int TkWaylandLoadNamedFontIntoContext(NVGcontext *vg, const char *tkFontName);
-MODULE_SCOPE void TkWaylandFontContextDestroyed(NVGcontext *vg);
+MODULE_SCOPE int TkWaylandLoadNamedFontIntoContext(TkWlRenderer *vg, const char *tkFontName);
+MODULE_SCOPE void TkWaylandFontContextDestroyed(TkWlRenderer *vg);
 
 /*
  * Software renderer context - uses NanoVG with a custom renderer that outputs
  * to a memory buffer.
  */
 typedef struct SoftRenderer {
-    NVGcontext *vg;           /* NanoVG context for drawing commands. */
+    TkWlRenderer *vg;         /* The renderer of the popup. */
     unsigned char *pixels;    /* Raw pixel data in RGBA format. */
     int width;
     int height;
     int stride;
     int size;
     int needs_redraw;
-    GLuint fbo;                /* Offscreen framebuffer sized to width x height. */
-    GLuint texture;            /* Color attachment backing fbo. */
+    TkWlTarget *target;       /* Offscreen target sized to width x height. */
 } SoftRenderer;
 
 /*
@@ -233,97 +225,53 @@ TkWaylandPopupCreateRenderer(
     renderer->stride = stride;
     renderer->size = size;
     renderer->needs_redraw = 1;
-    renderer->fbo = 0;
-    renderer->texture = 0;
+    renderer->target = NULL;
 
     /* Clear the buffer to transparent. */
     memset(renderer->pixels, 0, size);
 
     /*
-     * We are about to create GL objects (texture, FBO, NanoVG's own
-     * GL resources), so make sure a context is current first.
+     * Create a renderer with the context of the main window, and a
+     * dedicated offscreen target sized exactly to this popup.
      */
-    if (popupGlobals.mainWindow) {
-        TkWlMakeContextCurrent(popupGlobals.mainWindow);
-    } else {
+    if (!popupGlobals.mainWindow) {
         DEBUG_LOG("TkWaylandPopupCreateRenderer: WARNING - no main window, "
                   "GL context may not be current");
     }
-
-    /*
-     * Create a dedicated offscreen framebuffer sized exactly to this
-     * popup.
-     */
-    glGenTextures(1, &renderer->texture);
-    glBindTexture(GL_TEXTURE_2D, renderer->texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0,
-                 GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-
-    glGenFramebuffers(1, &renderer->fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, renderer->fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                            GL_TEXTURE_2D, renderer->texture, 0);
-
-    GLenum fboStatus = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    if (fboStatus != GL_FRAMEBUFFER_COMPLETE) {
-        DEBUG_LOG("TkWaylandPopupCreateRenderer: FBO incomplete, status=0x%x",
-                   (unsigned int)fboStatus);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glDeleteFramebuffers(1, &renderer->fbo);
-        glDeleteTextures(1, &renderer->texture);
-        renderer->fbo = 0;
-        renderer->texture = 0;
+    renderer->vg = TkWlCreateRenderer(popupGlobals.mainWindow,
+            TKWL_STENCIL_STROKES | TKWL_DEBUG);
+    if (renderer->vg) {
+        renderer->target = TkWlRCreateTarget(renderer->vg, width, height);
+    }
+    if (!renderer->target) {
+        DEBUG_LOG("TkWaylandPopupCreateRenderer: no target");
+        if (renderer->vg) {
+            TkWlDeleteRenderer(renderer->vg);
+        }
         free(renderer->pixels);
         free(renderer);
         return NULL;
     }
-
-    /* Create a NanoVG context using the GLES3 backend. */
-    renderer->vg = nvgCreateGLES3(NVG_STENCIL_STROKES | NVG_DEBUG);
-    if (!renderer->vg) {
-        DEBUG_LOG("TkWaylandPopupCreateRenderer: nvgCreateGLES3 failed, trying fallback");
-        renderer->vg = nvgCreateGLES3(0);
+    DEBUG_LOG("TkWaylandPopupCreateRenderer: renderer %p created", (void*)renderer->vg);
+    /*
+     * Load fonts using the Tk font system.
+     * The fonts will be loaded on demand. Guard: during very early
+     * startup Tk_MainWindow may not yet be mapped, so TkWaylandGetTkWindow
+     * can return NULL and InitFont would have dereferenced NULL -> segv.
+     * InitFont now handles NULL, but we also tolerate failure here.
+     */
+    {
+        int fid;
+        fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "sans");
+        if (fid < 0) DEBUG_LOG("PopupCreateRenderer: sans load failed (expected if fonts missing)");
+        fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "TkDefaultFont");
+        fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "TkMenuFont");
+        (void) fid;
     }
-
-    if (renderer->vg) {
-        DEBUG_LOG("TkWaylandPopupCreateRenderer: NanoVG context %p created", (void*)renderer->vg);
-
-        /*
-         * Load fonts using the Tk font system.
-         * The fonts will be loaded on demand. Guard: during very early
-         * startup Tk_MainWindow may not yet be mapped, so TkWaylandGetTkWindow
-         * can return NULL and InitFont would have dereferenced NULL -> segv.
-         * InitFont now handles NULL, but we also tolerate failure here.
-         */
-        if (renderer->vg) {
-            int fid;
-            fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "sans");
-            if (fid < 0) DEBUG_LOG("PopupCreateRenderer: sans load failed (expected if fonts missing)");
-            fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "TkDefaultFont");
-            fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "TkMenuFont");
-        }
-
-        DEBUG_LOG("TkWaylandPopupCreateRenderer: fonts registered using Tk font system");
-
-        /* Initialize the FBO's contents to actual transparent. */
-        glViewport(0, 0, width, height);
-        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-        nvgBeginFrame(renderer->vg, width, height, 1.0f);
-        nvgEndFrame(renderer->vg);
-    } else {
-        DEBUG_LOG("TkWaylandPopupCreateRenderer: WARNING - no NanoVG context created");
-    }
-
-    /* Don't leave our FBO bound. */
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-
-    DEBUG_LOG("TkWaylandPopupCreateRenderer: renderer %p created (fbo=%u texture=%u)",
-              (void*)renderer, (unsigned int)renderer->fbo, (unsigned int)renderer->texture);
+    DEBUG_LOG("TkWaylandPopupCreateRenderer: fonts registered using Tk font system");
+    /* Initialize the target's contents to actual transparent. */
+    TkWlRClearTarget(renderer->vg, renderer->target, TkWlRGBA(0, 0, 0, 0));
+    DEBUG_LOG("TkWaylandPopupCreateRenderer: renderer %p created", (void*)renderer);
 
     return renderer;
 }
@@ -352,29 +300,21 @@ TkWaylandPopupDestroyRenderer(
 
     if (renderer->vg) {
         /*
-         * Must happen before nvgDeleteGLES3(): once the context is
+         * Must happen before TkWlDeleteRenderer(): once the renderer is
          * freed, its address may be reused by the very next popup's
-         * nvgCreateGLES3() call, and any stale EnsureNvgFont() cache
+         * TkWlCreateRenderer() call, and any stale EnsureNvgFont() cache
          * entries still pointing at this address would then be
          * mistaken for entries belonging to the new context.
          */
         TkWaylandFontContextDestroyed(renderer->vg);
+        if (renderer->target) {
+            TkWlRDeleteTarget(renderer->vg, renderer->target);
+            renderer->target = NULL;
+        }
 	GL_DEBUG_LOG("TkWaylandPopupDestroyRenderer: before\n");
-        nvgDeleteGLES3(renderer->vg);
+        TkWlDeleteRenderer(renderer->vg);
 	GL_DEBUG_LOG("TkWaylandPopupDestroyRenderer: after\n");
         renderer->vg = NULL;
-    }
-
-    if (popupGlobals.mainWindow) {
-        TkWlMakeContextCurrent(popupGlobals.mainWindow);
-    }
-    if (renderer->fbo) {
-        glDeleteFramebuffers(1, &renderer->fbo);
-        renderer->fbo = 0;
-    }
-    if (renderer->texture) {
-        glDeleteTextures(1, &renderer->texture);
-        renderer->texture = 0;
     }
 
     if (renderer->pixels) {
@@ -450,7 +390,7 @@ TkWaylandPopupCopyPixelsToBuffer(
     }
 
     /*
-     * renderer->pixels comes straight out of glReadPixels(GL_RGBA), so
+     * renderer->pixels comes from TkWlRReadTarget (RGBA), so
      * each pixel is stored in memory as R,G,B,A. wl_shm's ARGB8888
      * format (the only alpha format every compositor is guaranteed to
      * support) is defined MSB-to-LSB as A,R,G,B, which in little-endian
@@ -1500,39 +1440,29 @@ TkWaylandPopupBeginDraw(TkWaylandPopup *popup)
     }
 
     if (!popup->renderer->vg) {
-        DEBUG_LOG("TkWaylandPopupBeginDraw: no NanoVG context");
+        DEBUG_LOG("TkWaylandPopupBeginDraw: no renderer");
         return TCL_ERROR;
     }
 
-    /* Make the GL context current if we have a main window. */
-    if (popupGlobals.mainWindow) {
-        TkWlMakeContextCurrent(popupGlobals.mainWindow);
-    } else {
+    if (!popupGlobals.mainWindow) {
         DEBUG_LOG("TkWaylandPopupBeginDraw: no main window for context");
         return TCL_ERROR;
     }
-
-    /*
-     * Bind this popup's own offscreen FBO and size the viewport to
-     * match exactly.
-     */
-    if (!popup->renderer->fbo) {
-        DEBUG_LOG("TkWaylandPopupBeginDraw: no FBO on renderer");
+    if (!popup->renderer->target) {
+        DEBUG_LOG("TkWaylandPopupBeginDraw: no target on renderer");
         return TCL_ERROR;
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, popup->renderer->fbo);
-    glViewport(0, 0, popup->width, popup->height);
 
     /*
      * Clear to fully transparent before every frame.
      * This prevents any window border or previous content from
-     * bleeding through.
+     * bleeding through.  Then bind this popup's own offscreen target.
      */
-    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-
-    /* Begin the NanoVG frame. */
-    nvgBeginFrame(popup->renderer->vg, popup->width, popup->height, 1.0f);
+    TkWlRClearTarget(popup->renderer->vg, popup->renderer->target,
+            TkWlRGBA(0, 0, 0, 0));
+    TkWlRBindTarget(popup->renderer->vg, popup->renderer->target);
+    /* Begin the frame. */
+    TkWlRBeginFrame(popup->renderer->vg, popup->width, popup->height, 1.0f);
     popup->drawing = 1;
 
     return TCL_OK;
@@ -1568,11 +1498,11 @@ TkWaylandPopupDrawBorderWithShadow(
         return;
     }
 
-    NVGcontext *vg = popup->renderer->vg;
+    TkWlRenderer *vg = popup->renderer->vg;
     float w = (float)popup->width;
     float h = (float)popup->height;
 
-    nvgSave(vg);
+    TkWlRSave(vg);
 
     /*
      * Draw a thin consistent hairline border, inset 1 full pixel from
@@ -1586,12 +1516,12 @@ TkWaylandPopupDrawBorderWithShadow(
      * half-pixel (y = 1.5) makes the full-weight coverage land on a
      * single pixel row/column, giving a crisp hairline.
      */
-    nvgStrokeColor(vg, nvgRGBA(popup->borderR, popup->borderG,
+    TkWlRStrokeColor(vg, TkWlRGBA(popup->borderR, popup->borderG,
                                popup->borderB, popup->borderA));
-    nvgStrokeWidth(vg, 1.0f);
-    nvgBeginPath(vg);
-    nvgRect(vg, 1.5f, 1.5f, w - 3.0f, h - 3.0f);
-    nvgStroke(vg);
+    TkWlRStrokeWidth(vg, 1.0f);
+    TkWlRBeginPath(vg);
+    TkWlRRect(vg, 1.5f, 1.5f, w - 3.0f, h - 3.0f);
+    TkWlRStroke(vg);
 
     /*
      * Subtle shadow along the bottom and right edges. This is drawn at
@@ -1602,23 +1532,23 @@ TkWaylandPopupDrawBorderWithShadow(
      */
     if (popup->drawShadow) {
         /* Bottom shadow - subtle, at the true outer edge. */
-        nvgStrokeColor(vg, nvgRGBA(0, 0, 0, 25));
-        nvgStrokeWidth(vg, 1.0f);
-        nvgBeginPath(vg);
-        nvgMoveTo(vg, 2.0f, h - 0.5f);
-        nvgLineTo(vg, w - 2.0f, h - 0.5f);
-        nvgStroke(vg);
+        TkWlRStrokeColor(vg, TkWlRGBA(0, 0, 0, 25));
+        TkWlRStrokeWidth(vg, 1.0f);
+        TkWlRBeginPath(vg);
+        TkWlRMoveTo(vg, 2.0f, h - 0.5f);
+        TkWlRLineTo(vg, w - 2.0f, h - 0.5f);
+        TkWlRStroke(vg);
 
         /* Right shadow - subtle, at the true outer edge. */
-        nvgStrokeColor(vg, nvgRGBA(0, 0, 0, 20));
-        nvgStrokeWidth(vg, 1.0f);
-        nvgBeginPath(vg);
-        nvgMoveTo(vg, w - 0.5f, 2.0f);
-        nvgLineTo(vg, w - 0.5f, h - 2.0f);
-        nvgStroke(vg);
+        TkWlRStrokeColor(vg, TkWlRGBA(0, 0, 0, 20));
+        TkWlRStrokeWidth(vg, 1.0f);
+        TkWlRBeginPath(vg);
+        TkWlRMoveTo(vg, w - 0.5f, 2.0f);
+        TkWlRLineTo(vg, w - 0.5f, h - 2.0f);
+        TkWlRStroke(vg);
     }
 
-    nvgRestore(vg);
+    TkWlRRestore(vg);
 
     DEBUG_LOG("TkWaylandPopupDrawBorderWithShadow: drew consistent border at (0,0) %dx%d",
               popup->width, popup->height);
@@ -1846,9 +1776,8 @@ TkWaylandPopupOverlayBorder(
  *----------------------------------------------------------------------
  * TkWaylandPopupPresentPixels --
  *
- *     Show an externally rendered image in the popup.  The image is the
- *     raw result of glReadPixels(GL_RGBA) on a framebuffer, i.e. bottom
- *     row first.  If its size differs from the popup (HiDPI backing
+ *     Show an externally rendered image in the popup.  The image is
+ *     RGBA, top row first (TkWlRReadTarget).  If its size differs from the popup (HiDPI backing
  *     store) it is box-filtered down to the popup size.  This is how an
  *     override-redirect toplevel, whose widgets draw into the backing
  *     store of its hidden Wayland window, gets onto the screen.
@@ -1909,7 +1838,7 @@ TkWaylandPopupPresentPixels(
             }
             for (ty = t0; ty < t1; ty++) {
                 const unsigned char *row =
-                        src + (size_t)(srcH - 1 - ty) * srcW * 4;
+                        src + (size_t)ty * srcW * 4;
 
                 for (tx = l0; tx < l1; tx++) {
                     sum[0] += row[tx * 4];
@@ -1954,32 +1883,18 @@ TkWaylandPopupEndDraw(TkWaylandPopup *popup)
     }
 
     if (popup->renderer && popup->renderer->vg) {
-        nvgEndFrame(popup->renderer->vg);
+        TkWlREndFrame(popup->renderer->vg);
         popup->drawing = 0;
 
-        /* Read GL pixels (NanoVG renders upside-down). */
+        /* Read the pixels, from the top row down. */
         if (popup->renderer->pixels) {
-            glPixelStorei(GL_PACK_ALIGNMENT, 1);
-            glReadPixels(0, 0, popup->width, popup->height,
-                         GL_RGBA, GL_UNSIGNED_BYTE,
-                         popup->renderer->pixels);
-
-            /* Vertical flip. */
-            unsigned char *temp_row = (unsigned char *)malloc(popup->renderer->stride);
-            if (temp_row) {
-                for (int y = 0; y < popup->height / 2; y++) {
-                    int top = y * popup->renderer->stride;
-                    int bottom = (popup->height - 1 - y) * popup->renderer->stride;
-                    memcpy(temp_row, popup->renderer->pixels + top, popup->renderer->stride);
-                    memcpy(popup->renderer->pixels + top, popup->renderer->pixels + bottom, popup->renderer->stride);
-                    memcpy(popup->renderer->pixels + bottom, temp_row, popup->renderer->stride);
-                }
-                free(temp_row);
-            }
+            TkWlRReadTarget(popup->renderer->vg, popup->renderer->target,
+                    0, 0, popup->width, popup->height,
+                    popup->renderer->pixels);
         }
 
-        /* Unbind our FBO. */
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        /* Unbind our target. */
+        TkWlRBindTarget(popup->renderer->vg, NULL);
     }
 
     TkWaylandPopupFlushPixels(popup);
@@ -1990,20 +1905,20 @@ TkWaylandPopupEndDraw(TkWaylandPopup *popup)
 /*
  *---------------------------------------------------------------------------
  *
- * TkWaylandPopupGetNVGContext --
+ * TkWaylandPopupGetRenderer --
  *
- *     Return the popup's NanoVG context.
+ *     Return the popup's renderer.
  *
  * Results:
- *     The NVGcontext pointer, or NULL.
+ *     The renderer, or NULL.
  *
  * Side effects:
  *     None.
  *---------------------------------------------------------------------------
  */
 
-MODULE_SCOPE NVGcontext*
-TkWaylandPopupGetNVGContext(TkWaylandPopup *popup)
+MODULE_SCOPE TkWlRenderer *
+TkWaylandPopupGetRenderer(TkWaylandPopup *popup)
 {
     if (!popup || !popup->renderer) {
         return NULL;

@@ -2,9 +2,10 @@
  * tkWaylandSurface.c --
  *
  *	The toplevel windows of the Wayland client of Tk.  A TkWlWindow is a
- *	wl_surface with a wl_egl_window, an EGL surface and an EGL context
- *	of its own.  While the window is shown, the surface has the role of
- *	an xdg_toplevel.
+ *	wl_surface with an output of the device (tkWaylandRender.h): with
+ *	the GL device, a wl_egl_window, an EGL surface and an EGL context of
+ *	its own.  While the window is shown, the surface has the role of an
+ *	xdg_toplevel.
  *
  *	A hidden window has no role.  Tk draws into it and swaps its buffers
  *	before the first show, so TkWlShowWindow detaches the buffer before
@@ -40,20 +41,15 @@
 #include "fractional-scale-v1-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include <libdecor.h>
-#include <EGL/eglext.h>
-#include <wayland-egl.h>
 #include <math.h>
 #include <string.h>
 
 static TkWlWindow *windowList = NULL;
 static TkWlWindow *currentWindow = NULL;
-static EGLDisplay eglDpy = EGL_NO_DISPLAY;
-static EGLConfig eglCfg = NULL;
 
 #define CALLBACK(win, name) \
     ((win)->callbacks && (win)->callbacks->name ? (win)->callbacks->name : NULL)
 
-static int	InitEGL(void);
 static void	CreateShellObjects(TkWlWindow *win);
 static void	DestroyShellObjects(TkWlWindow *win);
 static void	ResizeWindow(TkWlWindow *win, int width, int height);
@@ -61,69 +57,6 @@ static void	ResizeFramebuffer(TkWlWindow *win);
 static void	SetOpaqueRegion(TkWlWindow *win);
 static void	UpdateSizeLimits(TkWlWindow *win);
 static void	UpdateScale(TkWlWindow *win);
-
-/*
- *----------------------------------------------------------------------
- *
- * InitEGL --
- *
- *	Opens the EGL display of the connection and chooses the one config
- *	that all windows use: RGBA 8888, a depth buffer and a stencil
- *	buffer, for OpenGL ES 2 or later.
- *
- * Results:
- *	1 on success, 0 otherwise.
- *
- *----------------------------------------------------------------------
- */
-
-static int
-InitEGL(void)
-{
-    static const EGLint configAttribs[] = {
-	EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-	EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-	EGL_RED_SIZE, 8,
-	EGL_GREEN_SIZE, 8,
-	EGL_BLUE_SIZE, 8,
-	EGL_ALPHA_SIZE, 8,
-	EGL_DEPTH_SIZE, 24,
-	EGL_STENCIL_SIZE, 8,
-	EGL_NONE
-    };
-    PFNEGLGETPLATFORMDISPLAYEXTPROC getPlatformDisplay;
-    EGLint major, minor, count = 0;
-
-    if (eglDpy != EGL_NO_DISPLAY) {
-	return 1;
-    }
-    getPlatformDisplay = (PFNEGLGETPLATFORMDISPLAYEXTPROC)
-	    eglGetProcAddress("eglGetPlatformDisplayEXT");
-    if (getPlatformDisplay) {
-	eglDpy = getPlatformDisplay(EGL_PLATFORM_WAYLAND_EXT,
-		tkWl.display, NULL);
-    } else {
-	eglDpy = eglGetDisplay((EGLNativeDisplayType) tkWl.display);
-    }
-    if (eglDpy == EGL_NO_DISPLAY || !eglInitialize(eglDpy, &major, &minor)) {
-	eglDpy = EGL_NO_DISPLAY;
-	return 0;
-    }
-    if (!eglBindAPI(EGL_OPENGL_ES_API)
-	    || !eglChooseConfig(eglDpy, configAttribs, &eglCfg, 1, &count)
-	    || count < 1) {
-	eglTerminate(eglDpy);
-	eglDpy = EGL_NO_DISPLAY;
-	return 0;
-    }
-    return 1;
-}
-
-EGLDisplay
-TkWlGetEGLDisplay(void)
-{
-    return eglDpy;
-}
 
 /*
  *----------------------------------------------------------------------
@@ -298,9 +231,8 @@ ResizeFramebuffer(
 	win->fbWidth = win->width * win->bufferScale;
 	win->fbHeight = win->height * win->bufferScale;
     }
-    if (win->eglWindow) {
-	wl_egl_window_resize(win->eglWindow, win->fbWidth, win->fbHeight,
-		0, 0);
+    if (win->output) {
+	tkWlDevice->resizeWindow(win, win->fbWidth, win->fbHeight);
     }
     SetOpaqueRegion(win);
     if (CALLBACK(win, framebufferSize)) {
@@ -734,13 +666,9 @@ TkWlCreateWindow(
     const char *appId,
     TkWlWindow *share)
 {
-    static const EGLint contextAttribs[] = {
-	EGL_CONTEXT_CLIENT_VERSION, 2,
-	EGL_NONE
-    };
     TkWlWindow *win;
 
-    if (tkWl.display == NULL || !InitEGL()) {
+    if (tkWl.display == NULL || !TkWlDeviceInit()) {
 	return NULL;
     }
     win = (TkWlWindow *) Tcl_Alloc(sizeof(TkWlWindow));
@@ -776,21 +704,7 @@ TkWlCreateWindow(
 		&fractionalScaleListener, win);
     }
 
-    win->eglWindow = wl_egl_window_create(win->surface, win->fbWidth,
-	    win->fbHeight);
-    win->eglContext = eglCreateContext(eglDpy, eglCfg,
-	    share ? share->eglContext : EGL_NO_CONTEXT, contextAttribs);
-    if (win->eglWindow && win->eglContext != EGL_NO_CONTEXT) {
-	win->eglSurface = eglCreateWindowSurface(eglDpy, eglCfg,
-		(EGLNativeWindowType) win->eglWindow, NULL);
-    }
-    if (win->eglSurface == EGL_NO_SURFACE) {
-	if (win->eglContext != EGL_NO_CONTEXT) {
-	    eglDestroyContext(eglDpy, win->eglContext);
-	}
-	if (win->eglWindow) {
-	    wl_egl_window_destroy(win->eglWindow);
-	}
+    if (!tkWlDevice->attachWindow(win, share)) {
 	DestroyScaleObjects(win);
 	wl_surface_destroy(win->surface);
 	Tcl_Free(win->title);
@@ -808,7 +722,7 @@ TkWlCreateWindow(
  *
  * TkWlDestroyWindow --
  *
- *	Destroys a window, its role, its EGL objects and its surface.
+ *	Destroys a window, its role, its output and its surface.
  *
  *----------------------------------------------------------------------
  */
@@ -835,17 +749,14 @@ TkWlDestroyWindow(
     }
     TkWlSeatForgetWindow(win);
     if (currentWindow == win) {
-	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
-		EGL_NO_CONTEXT);
+	tkWlDevice->makeCurrent(NULL);
 	currentWindow = NULL;
     }
     if (win->activationToken) {
 	xdg_activation_token_v1_destroy(win->activationToken);
     }
     DestroyShellObjects(win);
-    eglDestroySurface(eglDpy, win->eglSurface);
-    eglDestroyContext(eglDpy, win->eglContext);
-    wl_egl_window_destroy(win->eglWindow);
+    tkWlDevice->detachWindow(win);
     DestroyScaleObjects(win);
     wl_surface_destroy(win->surface);
     Tcl_Free(win->title);
@@ -1413,10 +1324,10 @@ TkWlGetXdgSurface(
 /*
  *----------------------------------------------------------------------
  *
- * EGL --
+ * TkWlMakeContextCurrent, TkWlSwapBuffers --
  *
- *	The current context, the swap of the buffers, and the swap
- *	interval.  A swap commits the surface.
+ *	The current context and the swap of the buffers, with the device.
+ *	A swap commits the surface.
  *
  *----------------------------------------------------------------------
  */
@@ -1425,16 +1336,10 @@ void
 TkWlMakeContextCurrent(
     TkWlWindow *win)
 {
-    if (eglDpy == EGL_NO_DISPLAY) {
+    if (tkWlDevice == NULL) {
 	return;
     }
-    if (win) {
-	eglMakeCurrent(eglDpy, win->eglSurface, win->eglSurface,
-		win->eglContext);
-    } else {
-	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
-		EGL_NO_CONTEXT);
-    }
+    tkWlDevice->makeCurrent(win);
     currentWindow = win;
 }
 
@@ -1449,7 +1354,7 @@ TkWlSwapBuffers(
     TkWlWindow *win)
 {
     TkWlRequestFrame(win);
-    eglSwapBuffers(eglDpy, win->eglSurface);
+    tkWlDevice->swapWindow(win);
     TkWlNoteCommit(win);
 }
 
@@ -1526,7 +1431,7 @@ TkWlFramePending(
 }
 
 /*
- * Records that EGL committed a buffer to the surface of a window, also for
+ * Records that the device committed a buffer to the surface of a window, also for
  * a swap with damage outside TkWlSwapBuffers.
  */
 
@@ -1541,28 +1446,12 @@ TkWlNoteCommit(
     }
 }
 
-void
-TkWlSwapInterval(
-    int interval)
-{
-    if (eglDpy != EGL_NO_DISPLAY) {
-	eglSwapInterval(eglDpy, interval);
-    }
-}
-
-EGLSurface
-TkWlGetEGLSurface(
-    TkWlWindow *win)
-{
-    return win ? win->eglSurface : EGL_NO_SURFACE;
-}
-
 /*
  *----------------------------------------------------------------------
  *
  * TkWlDestroyAllWindows --
  *
- *	Destroys the windows that are left, and closes EGL.  Called by
+ *	Destroys the windows that are left, and closes the device.  Called by
  *	TkWlTerminate before the connection closes.
  *
  *----------------------------------------------------------------------
@@ -1574,29 +1463,8 @@ TkWlDestroyAllWindows(void)
     while (windowList) {
 	TkWlDestroyWindow(windowList);
     }
-    TkWlTerminateEGL();
-}
-
-/*
- *----------------------------------------------------------------------
- *
- * TkWlTerminateEGL --
- *
- *	Closes the EGL display after the last window is destroyed.
- *
- *----------------------------------------------------------------------
- */
-
-void
-TkWlTerminateEGL(void)
-{
-    if (eglDpy != EGL_NO_DISPLAY) {
-	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
-		EGL_NO_CONTEXT);
-	eglTerminate(eglDpy);
-	eglDpy = EGL_NO_DISPLAY;
-	currentWindow = NULL;
-    }
+    currentWindow = NULL;
+    TkWlDeviceTerminate();
 }
 
 /*

@@ -2,8 +2,9 @@
  * tkWaylandSubwindows.c --
  *
  *	This module implements subwindow clipping regions for the Wayland port
- *	of Tk.  The implementation uses the OpenGL depth buffer associated with
- *	the backing store framebuffer of a toplevel window.
+ *	of Tk.  It computes the clip mask of each window: a list of
+ *	rectangles.  The device of the renderer keeps the drawing of the
+ *	window out of them (TkWlRClipMask).
  *
  * Copyright © 2026 Marc Culler
  *
@@ -39,8 +40,11 @@
  * frame.
  *
  * This file contains an implementation of subwindow clipping regions for the
- * Wayland port of Tk.  The implementation uses the OpenGL depth buffer
- * associated to the backing store framebuffer of a toplevel.  (This requires
+ * Wayland port of Tk.  It computes the rectangles of the clip mask of each
+ * window, and gives them to the device of the renderer before the end of
+ * each frame (TkWlRClipMask).  The GL device (tkWaylandRenderGL.c) uses
+ * the OpenGL depth buffer associated to the backing store framebuffer of a
+ * toplevel.  (This requires
  * modifying nanoVG to ensure that an external framebuffer always has a depth
  * buffer.)  Before drawing any widget, rectangles corresponding to the
  * widget's clipping region are drawn at height z=-0.5 (depth 0.25), causing
@@ -54,157 +58,30 @@
  * modification to nanoVG to to prevent it from disabling the depth buffer
  * when drawing.)
  *
- * Each Tk window owns a VAO in the GL context of its toplevel window.  The
- * VAO manages a VBO that stores the vertices used to fill the rectangular
- * regions of the stencil corresponding to subwindows.  (Each rectangle is
- * triangulated with two triangles, described by 6 vertices in the VBO.)
+ * Each Tk window keeps the rectangles of its clip mask, in pixels of the
+ * backing store, and computes them again when its clipDirty flag is set.
  */
-
-/*
- * The glsl shaders below are used to draw the clipping rectangles in the
- * plane z=-0.5. The vertex shader just transforms coordinates.  Since no
- * pixel color values are changed when drawing the clipping mask, the fragment
- * shader can be a no-op.  The framebuffer size is provided to the vertex
- * shader as a uniform value in location 0.
- */
-
-static const char* clipVertexShader =
-    "#version 300 es\n"
-    "layout (location = 0) in vec2 aPos;\n"
-    "uniform vec2 fbSize;\n"
-    "void main() {\n"
-    "   gl_Position = vec4((aPos.x / fbSize.x) * 2.0 - 1.0, \n"
-    "                      1.0 - (aPos.y / fbSize.y) * 2.0, -0.5, 1.0);\n"
-    "}\n";
-
-static const char* clipFragmentShader =
-    "#version 300 es\n"
-    "precision highp float;\n"
-    "out vec4 fragColor;\n"
-    "void main() {\n"
-        "fragColor = vec4((0.0, 0.0, 0.0, 0.0));\n"
-    "}\n";
 
 /*
  *----------------------------------------------------------------------
  *
- * createClipShaders --
+ * tkWaylandInitClipMask --
  *
- *	Compiles and links the OpenGL shaders used to draw the clipping
- *	rectangles.  Also creates the vertex array and buffer objects for
- *	the window.  This function is called once per Tk window.
+ *	Starts the clip mask of a window: the first draw computes it.  This
+ *	function is called once per Tk window.
  *
  * Results:
  *	None.
  *
  * Side effects:
- *	Allocates OpenGL resources associated with winPtr.
+ *	Sets the clipDirty flag of winPtr.
  *
  *----------------------------------------------------------------------
  */
 
-void createClipShaders(TkWindow *winPtr) {
-    TkWindow* toplevelPtr;
-    if (!winPtr) return;
-    if (winPtr->flags & TK_ALREADY_DEAD) return;
-    if (!winPtr->privatePtr) return;
-    for (toplevelPtr = winPtr; toplevelPtr && !Tk_IsTopLevel(toplevelPtr);
-         toplevelPtr = toplevelPtr->parentPtr) {
-        if (!toplevelPtr) return;
-        if (toplevelPtr->flags & TK_ALREADY_DEAD) return;
-        if (!toplevelPtr->parentPtr && !Tk_IsTopLevel(toplevelPtr)) return;
-    }
-    if (!toplevelPtr) return;
-    if (toplevelPtr->flags & TK_ALREADY_DEAD) return;
-    if (!toplevelPtr->privatePtr) return;
-    if (!toplevelPtr->privatePtr->wlWindow) return;
-    if (toplevelPtr->wmInfoPtr == NULL) return;
-    TkWlMakeContextCurrent(toplevelPtr->privatePtr->wlWindow);
-    GLuint vs = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(vs, 1, &clipVertexShader, NULL);
-    /* Compile the vertex shader. */
-    glCompileShader(vs);
-#if 0 // activate to debug compilation of the vertex shader
-    GLint vertCompileStatus = GL_FALSE;
-    glGetShaderiv(vs, GL_COMPILE_STATUS, &vertCompileStatus);
-    if (vertCompileStatus == GL_FALSE) {
-	GLint logLength = 0;
-	glGetShaderiv(vs, GL_INFO_LOG_LENGTH, &logLength);
-	if (logLength > 0) {
-	    char logBuffer[logLength];
-	    glGetShaderInfoLog(vs, logLength, NULL, logBuffer);
-	    printf("VERTEX SHADER COMPILE ERROR:\n%s\n", logBuffer);
-	}
-    }
-#endif
-    GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(fs, 1, &clipFragmentShader, NULL);
-    /* Compile the no-op fragment shader. */
-    glCompileShader(fs);
-#if 0 // activate to debug compilation of the fragment shader
-    GLint fragCompileStatus = GL_FALSE;
-    glGetShaderiv(fs, GL_COMPILE_STATUS, &fragCompileStatus);
-    if (fragCompileStatus == GL_FALSE) {
-        GLint logLength = 0;
-	glGetShaderiv(fs, GL_INFO_LOG_LENGTH, &logLength);
-	if (logLength > 0) {
-	    char logBuffer[logLength];
-	    glGetShaderInfoLog(fs, logLength, NULL, logBuffer);
-	    printf("FRAGMENT SHADER COMPILE ERROR:\n%s\n", logBuffer);
-	}
-    }
-#endif
-    winPtr->privatePtr->clipShader = glCreateProgram();
-    glAttachShader(winPtr->privatePtr->clipShader, vs);
-    glAttachShader(winPtr->privatePtr->clipShader, fs);
-    /* Link the shaders into a program.*/
-    glLinkProgram(winPtr->privatePtr->clipShader);
-#if 0 // activate to debug linking
-    GLint linkStatus = GL_FALSE;
-    glGetProgramiv(winPtr->privatePtr->clipShader,
-		   GL_LINK_STATUS, &linkStatus);
-    if (linkStatus == GL_FALSE) {
-        GLint logLength = 0;
-	glGetProgramiv(winPtr->privatePtr->clipShader,
-		       GL_INFO_LOG_LENGTH, &logLength);
-	if (logLength > 0) {
-	    char logBuffer[logLength];
-	    glGetProgramInfoLog(winPtr->privatePtr->clipShader,
-				logLength, NULL, logBuffer);
-	    printf("GLSL LINKER FAILURE:\n%s\n", logBuffer);
-	} else {
-	    printf("GLSL Linker failed, but no reason was provided.\n");
-	}
-    }
-#endif
-    /* The shaders can be deleted once the program is linked. */
-    glDeleteShader(vs);
-    glDetachShader(winPtr->privatePtr->clipShader, vs);
-    glDeleteShader(fs);
-    glDetachShader(winPtr->privatePtr->clipShader, fs);
-
-    /* Save the location of the framebuffer size uniform. */
-    winPtr->privatePtr->fbSizeUniform = glGetUniformLocation(
-        winPtr->privatePtr->clipShader, "fbSize");
-
-    /* Create the vertex array and buffer objects. */
-    glGenVertexArrays(1, &(winPtr->privatePtr->clipVAO));
-    glGenBuffers(1, &(winPtr->privatePtr->clipVBO));
-
-    /* Assign location 0 for passing vertices to the vertex shader. */
-    glBindVertexArray(winPtr->privatePtr->clipVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, winPtr->privatePtr->clipVBO);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), 0);
-
-    /* Restore GL defaults. */
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+void tkWaylandInitClipMask(TkWindow *winPtr) {
+    if (!winPtr || !winPtr->privatePtr) return;
     winPtr->privatePtr->clipDirty = 1;
-    winPtr->privatePtr->scrollScratchFBO = 0;
-    winPtr->privatePtr->scrollScratchTex = 0;
-    winPtr->privatePtr->scrollScratchW = 0;
-    winPtr->privatePtr->scrollScratchH = 0;
 }
 
 /*
@@ -413,9 +290,9 @@ addClipRect(
 	    data->clipRectBufferSize * sizeof(clipRect));
     }
     /*
-     * The vertex shader used when drawing the clipping rectangles
-     * flips the y coordinate, so we should not do that here.  We
-     * can use Tk coordinates with origin at the upper left corner.
+     * The device flips the y coordinate if it needs to, so we should not
+     * do that here.  We can use Tk coordinates with origin at the upper
+     * left corner.
      */
     int n = data->clipRectCount;
     data->clipRectBuffer[data->clipRectCount++] = getBounds(subwinPtr, scale);
@@ -547,60 +424,17 @@ TkWaylandExposeOverlapping(
  *
  *	Rebuilds the list of clipping rectangles for a window based on the
  *	current geometry of its mapped children and higher siblings.  The
- *	rectangles are stored in the window's private data and uploaded to
- *	the VBO.
+ *	rectangles are stored in the window's private data, with the four
+ *	rectangles outside its bounds, as the clip mask.
  *
  * Results:
  *	None.
  *
  * Side effects:
- *	Updates clipRectCount, clipRectBuffer, and the VBO contents.
+ *	Updates clipRectCount, clipRectBuffer, and maskRects.
  *
  *----------------------------------------------------------------------
  */
-
-/*
- * Static helper function.
- * Subdivides a rectangle into two clockwise oriented triangles
- * and adds the 6 vertices of those triangles to a buffer of
- * vertices at the specified index. Returns the index of the
- * vertex following the last one, which was just added.
- *   0       1
- *    o-----o
- *    |    /|
- *    | 1 / |
- *    |  /  |
- *    | / 2 |
- *    |/    |
- *    o-----o
- *   2       3
- *
- */
-
-typedef struct {float x; float y} vertex;
-static inline int
-appendVerticesForRect(
-    clipRect rect,
-    vertex *vertices,
-    int n)
-{
-    /* Calculate the four bounds of the rectangles. */
-    float xmin = rect.x;
-    float xmax = rect.x + rect.w;
-    float ymin = rect.y;
-    float ymax = rect.y + rect.h;
-
-    vertices[n++] = (vertex) {xmin, ymin};  /* 0 */
-    vertices[n++] = (vertex) {xmax, ymin};  /* 1 */
-    vertices[n++] = (vertex) {xmin, ymax};  /* 2 */
-
-    vertices[n++] = (vertex) {xmin, ymax};  /* 2 */
-    vertices[n++] = (vertex) {xmax, ymin};  /* 1 */
-    vertices[n++] = (vertex) {xmax, ymax};  /* 3 */
-
-    /* Return the updated vertex count */
-    return n;
-}
 
 /*
  *----------------------------------------------------------------------
@@ -609,14 +443,14 @@ appendVerticesForRect(
  *
  *	Rebuilds the list of clipping rectangles for a window based on the
  *	current geometry of its mapped children and higher siblings.  The
- *	rectangles are stored in the window's private data and uploaded to
- *	the VBO.
+ *	rectangles are stored in the window's private data, with the four
+ *	rectangles outside its bounds, as the clip mask.
  *
  * Results:
  *	None.
  *
  * Side effects:
- *	Updates clipRectCount, clipRectBuffer, and the VBO contents.
+ *	Updates clipRectCount, clipRectBuffer, and maskRects.
  *
  *----------------------------------------------------------------------
  */
@@ -789,26 +623,27 @@ void updateClipRects(
     }
 
     /*
-     * Create an array of vertices to be uploaded to the window's VBO.  We are
-     * not using an EBO, which allows specifying just the vertex indices to
-     * draw the triangles.  If we used an int EBO we would store 6 ints and 4
-     * vertices (56 bytes) per rect, instead of 6 vertices (48 bytes).  So the
-     * EBO is actually less efficient.  We could use short indices, but why
-     * bother?
-     *
-     * We include 4 clipRects for clipping all drawing to the window bounds.
+     * The clip mask is the clipRects and 4 rectangles for clipping all
+     * drawing to the window bounds.
      */
 
-    vertex vertices[6 * (winPtr->privatePtr->clipRectCount + 4)];
+    TkWlWindowData *data = winPtr->privatePtr;
     int n = 0;
 
+    if (data->maskRects) {
+	ckfree(data->maskRects);
+    }
+    data->maskRects = (TkWlRect *) ckalloc(
+	    (data->clipRectCount + 4) * sizeof(TkWlRect));
+
     /*
-     * Add the vertices of all of the clipRects in the clipRect buffer
-     * to the vertex array.
+     * Add all of the clipRects in the clipRect buffer to the mask.
      */
-    clipRect *clipRects = winPtr->privatePtr->clipRectBuffer;
-    for (int i = 0; i < winPtr->privatePtr->clipRectCount; i++) {
-	n = appendVerticesForRect(clipRects[i], vertices, n);
+
+    clipRect *clipRects = data->clipRectBuffer;
+    for (int i = 0; i < data->clipRectCount; i++) {
+	data->maskRects[n++] = (TkWlRect) {
+	    clipRects[i].x, clipRects[i].y, clipRects[i].w, clipRects[i].h};
     }
 
     /* Generate 4 additional clipRects to clip all drawing to the bounds
@@ -834,18 +669,12 @@ void updateClipRects(
     clipRect bottom = (clipRect) {
 	.x = 0, .y = bounds.y + bounds.h,
 	.w = fbWidth, .h = fbHeight - bounds.y - bounds.h};
-    /* Add the vertices of these 4 clipRects to the vertex array. */
-    n = appendVerticesForRect(top, vertices, n);
-    n = appendVerticesForRect(left, vertices, n);
-    n = appendVerticesForRect(right, vertices, n);
-    n = appendVerticesForRect(bottom, vertices, n);
-
-    /* Upload the vertex array to the VBO. */
-    TkWlMakeContextCurrent(wlWindow);
-    glBindBuffer(GL_ARRAY_BUFFER, winPtr->privatePtr->clipVBO);
-    glBufferData(GL_ARRAY_BUFFER, n * sizeof(vertex), (float*)vertices,
-	GL_DYNAMIC_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    /* Add these 4 clipRects to the mask. */
+    data->maskRects[n++] = (TkWlRect) {top.x, top.y, top.w, top.h};
+    data->maskRects[n++] = (TkWlRect) {left.x, left.y, left.w, left.h};
+    data->maskRects[n++] = (TkWlRect) {right.x, right.y, right.w, right.h};
+    data->maskRects[n++] = (TkWlRect) {bottom.x, bottom.y, bottom.w, bottom.h};
+    data->maskRectCount = n;
 }
 
 /*
@@ -853,16 +682,16 @@ void updateClipRects(
  *
  * tkWaylandDrawClipMask --
  *
- *	Draws the clipping mask for the given window into the depth buffer
- *	of the toplevel's framebuffer.  The mask consists of filled rectangles
- *	at depth 0.25, which occlude the nanoVG drawing plane at depth 0.5
- *	when GL_LEQUAL depth testing is used.
+ *	Gives the clipping mask of the given window to the device of the
+ *	renderer of its toplevel, for the next frame in the backing store.
+ *	The device keeps the drawing out of the rectangles of the mask.
  *
  * Results:
  *	None.
  *
  * Side effects:
- *	Modifies the depth buffer; the color buffer is untouched.
+ *	The GL device draws the mask into the depth buffer of the backing
+ *	store and turns on the depth test.
  *
  *----------------------------------------------------------------------
  */
@@ -877,45 +706,11 @@ void tkWaylandDrawClipMask(
         winPtr->privatePtr->clipDirty = 0;
     }
     DEBUG_LOG("Drawing ClipMask for %s with %d clipRects",
-	   Tk_PathName(winPtr), winPtr->privatePtr->clipRectCount + 4);
+	   Tk_PathName(winPtr), winPtr->privatePtr->maskRectCount);
     TkWlInfo *infoPtr = TkWlGetWindowUserPointer(wlWindow);
-    /* Bind the backing store framebuffer for this wlWindow. */
-    nvgluBindFramebuffer(infoPtr->winPtr->privatePtr->fb);
-    /* Enable drawing to the depth buffer. */
-    glDepthMask(GL_TRUE);
-    /*
-     * Clear all depths to 0.5, which is where nanoVG draws.  We need to do
-     * this even if there are no clipRects because there may be detritis left
-     * in the buffer from a previous draw.  Note that clearing the entire
-     * buffer is faster than just clearing the bounding rectangle of this
-     * widget.  Note also that clearing the entire buffer cannot affect
-     * drawing any other widget, because every draw reconstructs the entire
-     * depth buffer.
-     */
-    glClearDepthf(0.5f);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    /* Get the framebuffer size to save in the fbSize uniform. */
-    int fbWidth;
-    int fbHeight;
-    TkWlGetFramebufferSize(wlWindow, &fbWidth, &fbHeight);
-    /* Don't change any colors. */
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    /* Clipping rectangles are drawn at z = -0.5, i.e. depth 0.25 */
-    glUseProgram(winPtr->privatePtr->clipShader);
-    glUniform2f(winPtr->privatePtr->fbSizeUniform,
-		(float)fbWidth, (float)fbHeight);
-    glBindVertexArray(winPtr->privatePtr->clipVAO);
-    /*
-     * 6 vertices per rect (two triangles, no EBO) -- matches exactly what
-     * updateClipRects allocates and uploads (vertices[6 * (clipRectCount +
-     * 4)]).
-     */
-    glDrawArrays(GL_TRIANGLES, 0, 6 * (winPtr->privatePtr->clipRectCount + 4));
-    /* Restore defaults. */
-    glBindVertexArray(0);
-    glUseProgram(0);
-    glDepthMask(GL_FALSE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    TkWlTarget *target = infoPtr->winPtr->privatePtr->target;
+    TkWlRClipMask(infoPtr->r, target, winPtr->privatePtr->maskRects,
+	    winPtr->privatePtr->maskRectCount);
 }
 
 /*

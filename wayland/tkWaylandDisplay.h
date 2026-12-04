@@ -3,7 +3,7 @@
  *
  *	Declarations of the Wayland client of Tk: the connection to the
  *	compositor (tkWaylandDisplay.c) and the toplevel surfaces with their
- *	EGL contexts (tkWaylandSurface.c).  Tk talks to the compositor with
+ *	outputs (tkWaylandSurface.c).  Tk talks to the compositor with
  *	libwayland-client directly.
  *
  *	The functions have the shape of the calls that the port made to
@@ -23,7 +23,6 @@
 #define _TKWAYLANDDISPLAY_H
 
 #include <wayland-client.h>
-#include <EGL/egl.h>
 
 typedef struct TkWlWindow TkWlWindow;
 typedef struct TkWlOutput TkWlOutput;
@@ -44,9 +43,8 @@ struct TkWlWindow {
     struct libdecor_frame *frame;	/* Used in place of the xdg objects
 				 * when libdecor decorates the window. */
     struct xdg_activation_token_v1 *activationToken;
-    struct wl_egl_window *eglWindow;
-    EGLSurface eglSurface;
-    EGLContext eglContext;
+    void *output;		/* The output of the device: see
+				 * tkWaylandRender.h. */
     int width, height;		/* Size in surface coordinates. */
     int fbWidth, fbHeight;	/* Size of the framebuffer in pixels. */
     int bufferScale;		/* Integer scale of the buffer. */
@@ -333,7 +331,7 @@ MODULE_SCOPE struct xdg_surface *TkWlGetXdgSurface(TkWlWindow *window);
 MODULE_SCOPE void	TkWlOutputScaleChanged(void);
 
 /*
- * EGL (tkWaylandSurface.c).
+ * The output of a window (tkWaylandSurface.c, tkWaylandRenderGL.c).
  */
 
 MODULE_SCOPE void	TkWlMakeContextCurrent(TkWlWindow *window);
@@ -341,11 +339,7 @@ MODULE_SCOPE void	TkWlRequestFrame(TkWlWindow *window);
 MODULE_SCOPE int	TkWlFramePending(TkWlWindow *window);
 MODULE_SCOPE TkWlWindow *TkWlGetCurrentContext(void);
 MODULE_SCOPE void	TkWlSwapBuffers(TkWlWindow *window);
-MODULE_SCOPE void	TkWlSwapInterval(int interval);
-MODULE_SCOPE EGLDisplay	TkWlGetEGLDisplay(void);
-MODULE_SCOPE EGLSurface	TkWlGetEGLSurface(TkWlWindow *window);
 MODULE_SCOPE void	TkWlNoteCommit(TkWlWindow *window);
-MODULE_SCOPE void	TkWlTerminateEGL(void);
 MODULE_SCOPE void	TkWlDestroyAllWindows(void);
 
 /*
