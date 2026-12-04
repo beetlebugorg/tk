@@ -167,7 +167,7 @@ X11_INCLUDES		= @XINCLUDES@
 
 AQUA_INCLUDES		= -I$(MAC_OSX_DIR) -I$(XLIB_DIR)
 
-WAYLAND_INCLUDES    = -I$(WAYLAND_DIR) @WAYLAND_EGL_CFLAGS@
+WAYLAND_INCLUDES    = -I. -I$(WAYLAND_DIR) @WAYLAND_EGL_CFLAGS@
 
 # Linker switch(es) to use to link with the X11 library archive.
 # configure zeroes @XLIBSW@, @XFT_LIBS@, and @HB_LIBS@ for Wayland builds;
@@ -361,6 +361,8 @@ GLFW_LIBS		= @GLFW_LIBS@
 GLES_CFLAGS		= @GLES_CFLAGS@
 GLES_LIBS		= @GLES_LIBS@
 LIBDECOR_CFLAGS		= @LIBDECOR_CFLAGS@
+WAYLAND_SCANNER		= @WAYLAND_SCANNER@
+WAYLAND_PROTOCOLS_DIR	= @WAYLAND_PROTOCOLS_DIR@
 LIBDECOR_LIBS		= @LIBDECOR_LIBS@
 SDBUSD_CFLAGS		= @SDBUSD_CFLAGS@
 SDBUSD_LIBS		= @SDBUSD_LIBS@
@@ -517,7 +519,8 @@ AQUA_TKTEST_OBJS = tkMacOSXTest.o
 
 WAYLAND_OBJS            = \
     nanovg.o  SheenBidi.o xdg-shell-protocol.o xdg-output-protocol.o \
-    text-input-unstable-v3-protocol.o tkWaylandInit.o tkWayland.o  \
+    text-input-unstable-v3-protocol.o $(WAYLAND_PROTOCOL_OBJS) \
+    tkWaylandDisplay.o tkWaylandInit.o tkWayland.o  \
     tkWayland3D.o tkWaylandAccessibility.o tkWaylandButton.o tkWaylandColor.o \
     tkWaylandConfig.o tkWaylandClipboard.o tkWaylandCursor.o tkWaylandDraw.o \
     tkWaylandEmbed.o tkWaylandFocus.o tkWaylandFont.o tkWaylandGC.o \
@@ -528,6 +531,22 @@ WAYLAND_OBJS            = \
     tkPointer.o $(WAYLAND_UNIX_OBJS)
 
 # Re-use some unix files (the ones that are backend-agnostic)
+# The code of these Wayland protocols is generated from the XML files of
+# wayland-protocols.  cursor-shape-v1 refers to the tablet tool of
+# tablet-unstable-v2, so that one is generated as well.
+WAYLAND_PROTOCOL_HEADERS = xdg-decoration-unstable-v1-client-protocol.h \
+	xdg-activation-v1-client-protocol.h \
+	viewporter-client-protocol.h \
+	fractional-scale-v1-client-protocol.h \
+	cursor-shape-v1-client-protocol.h \
+	tablet-unstable-v2-client-protocol.h
+WAYLAND_PROTOCOL_OBJS = xdg-decoration-unstable-v1-protocol.o \
+	xdg-activation-v1-protocol.o \
+	viewporter-protocol.o \
+	fractional-scale-v1-protocol.o \
+	cursor-shape-v1-protocol.o \
+	tablet-unstable-v2-protocol.o
+
 WAYLAND_UNIX_OBJS       = \
     tkUnixPrint.o  tkUnixSysNotify.o
 
@@ -673,7 +692,7 @@ AQUA_SRCS = \
 	$(TTK_DIR)/ttkMacOSXTheme.c
 
 WAYLAND_SRCS = \
-	$(WAYLAND_DIR)/nanovg.c $(WAYLAND_DIR)/tkWaylandInit.c $(WAYLAND_DIR)/tkWayland.c \
+	$(WAYLAND_DIR)/nanovg.c $(WAYLAND_DIR)/tkWaylandDisplay.c $(WAYLAND_DIR)/tkWaylandInit.c $(WAYLAND_DIR)/tkWayland.c \
     $(WAYLAND_DIR)/tkWayland3D.c  $(WAYLAND_DIR)/tkWaylandAccessibility.c $(WAYLAND_DIR)/tkWaylandButton.c \
     $(WAYLAND_DIR)/tkWaylandClipboard.c $(WAYLAND_DIR)/tkWaylandColor.c $(WAYLAND_DIR)/tkWaylandConfig.c \
     $(WAYLAND_DIR)/tkWaylandCursor.c $(WAYLAND_DIR)/tkWaylandDraw.c \
@@ -1202,7 +1221,7 @@ clean:
 	rm -rf *.vfs
 	rm -f *.a *.o libtk* libtcl9tk* cygtcl9tk* core errs *~ \#* TAGS *.E a.out \
 		errors ${WISH_EXE} $(TKTEST_EXE) lib.exp Tk *.rsrc \
-		 *.zip
+		 *.zip *-client-protocol.h *-protocol.c
 
 distclean: clean
 	rm -rf Makefile config.status config.cache config.log tkConfig.sh \
@@ -1615,6 +1634,63 @@ xdg-output-protocol.o: $(WAYLAND_DIR)/xdg-output-protocol.c
 
 text-input-unstable-v3-protocol.o: $(WAYLAND_DIR)/text-input-unstable-v3-protocol.c
 	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/text-input-unstable-v3-protocol.c
+
+xdg-decoration-unstable-v1-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
+	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml $@
+
+xdg-decoration-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
+	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml $@
+
+xdg-decoration-unstable-v1-protocol.o: xdg-decoration-unstable-v1-protocol.c
+	$(CC) -c $(CC_SWITCHES) xdg-decoration-unstable-v1-protocol.c
+
+xdg-activation-v1-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/staging/xdg-activation/xdg-activation-v1.xml
+	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/staging/xdg-activation/xdg-activation-v1.xml $@
+
+xdg-activation-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/xdg-activation/xdg-activation-v1.xml
+	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS_DIR)/staging/xdg-activation/xdg-activation-v1.xml $@
+
+xdg-activation-v1-protocol.o: xdg-activation-v1-protocol.c
+	$(CC) -c $(CC_SWITCHES) xdg-activation-v1-protocol.c
+
+viewporter-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/stable/viewporter/viewporter.xml
+	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/stable/viewporter/viewporter.xml $@
+
+viewporter-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/viewporter/viewporter.xml
+	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS_DIR)/stable/viewporter/viewporter.xml $@
+
+viewporter-protocol.o: viewporter-protocol.c
+	$(CC) -c $(CC_SWITCHES) viewporter-protocol.c
+
+fractional-scale-v1-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/staging/fractional-scale/fractional-scale-v1.xml
+	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/staging/fractional-scale/fractional-scale-v1.xml $@
+
+fractional-scale-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/fractional-scale/fractional-scale-v1.xml
+	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS_DIR)/staging/fractional-scale/fractional-scale-v1.xml $@
+
+fractional-scale-v1-protocol.o: fractional-scale-v1-protocol.c
+	$(CC) -c $(CC_SWITCHES) fractional-scale-v1-protocol.c
+
+cursor-shape-v1-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/staging/cursor-shape/cursor-shape-v1.xml
+	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/staging/cursor-shape/cursor-shape-v1.xml $@
+
+cursor-shape-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/cursor-shape/cursor-shape-v1.xml
+	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS_DIR)/staging/cursor-shape/cursor-shape-v1.xml $@
+
+cursor-shape-v1-protocol.o: cursor-shape-v1-protocol.c
+	$(CC) -c $(CC_SWITCHES) cursor-shape-v1-protocol.c
+
+tablet-unstable-v2-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/unstable/tablet/tablet-unstable-v2.xml
+	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/unstable/tablet/tablet-unstable-v2.xml $@
+
+tablet-unstable-v2-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/tablet/tablet-unstable-v2.xml
+	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS_DIR)/unstable/tablet/tablet-unstable-v2.xml $@
+
+tablet-unstable-v2-protocol.o: tablet-unstable-v2-protocol.c
+	$(CC) -c $(CC_SWITCHES) tablet-unstable-v2-protocol.c
+
+tkWaylandDisplay.o: $(WAYLAND_DIR)/tkWaylandDisplay.c $(WAYLAND_PROTOCOL_HEADERS)
+	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandDisplay.c
 
 tkWaylandInit.o: $(WAYLAND_DIR)/tkWaylandInit.c
 	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandInit.c
