@@ -356,8 +356,8 @@ WAYLAND_EGL_CFLAGS	= @WAYLAND_EGL_CFLAGS@
 WAYLAND_EGL_LIBS	= @WAYLAND_EGL_LIBS@
 XKBCOMMON_CFLAGS	= @XKBCOMMON_CFLAGS@
 XKBCOMMON_LIBS		= @XKBCOMMON_LIBS@
-GLFW_CFLAGS		= @GLFW_CFLAGS@
-GLFW_LIBS		= @GLFW_LIBS@
+EGL_CFLAGS		= @EGL_CFLAGS@
+EGL_LIBS		= @EGL_LIBS@
 GLES_CFLAGS		= @GLES_CFLAGS@
 GLES_LIBS		= @GLES_LIBS@
 LIBDECOR_CFLAGS		= @LIBDECOR_CFLAGS@
@@ -372,10 +372,10 @@ FONTCONFIG_LIBS		= @FONTCONFIG_LIBS@
 # Combined Wayland flags (individual vars above must all be declared first).
 # BIDI_CFLAGS and HB_CFLAGS/HB_LIBS are included here so every Wayland
 # translation unit picks up the SheenBidi and HarfBuzz include paths.
-WAYLAND_CFLAGS		= $(WAYLAND_CLIENT_CFLAGS) $(WAYLAND_EGL_CFLAGS) $(XKBCOMMON_CFLAGS) $(GLFW_CFLAGS) \
+WAYLAND_CFLAGS		= $(WAYLAND_CLIENT_CFLAGS) $(WAYLAND_EGL_CFLAGS) $(XKBCOMMON_CFLAGS) $(EGL_CFLAGS) \
 			  $(GLES_CFLAGS) $(LIBDECOR_CFLAGS) $(SDBUSD_CFLAGS) \
 			  $(FONTCONFIG_CFLAGS) $(BIDI_CFLAGS) $(HB_CFLAGS)
-WAYLAND_LIBS		= $(WAYLAND_CLIENT_LIBS) $(WAYLAND_EGL_LIBS) $(XKBCOMMON_LIBS) $(GLFW_LIBS) \
+WAYLAND_LIBS		= $(WAYLAND_CLIENT_LIBS) $(WAYLAND_EGL_LIBS) $(XKBCOMMON_LIBS) $(EGL_LIBS) \
 			  $(GLES_LIBS) $(LIBDECOR_LIBS) $(SDBUSD_LIBS) \
 			  $(FONTCONFIG_LIBS) $(HB_LIBS)
 # NOTE: libspeechd is NOT listed here. It is added by configure to LIBS
@@ -430,7 +430,7 @@ CC_SWITCHES_NO_STUBS = -I${UNIX_DIR} -I${GENERIC_DIR} -I${BMAP_DIR} \
 	${TCL_INCLUDES} ${@TK_WINDOWINGSYSTEM@_INCLUDES} ${AC_FLAGS} \
 	${PROTO_FLAGS} ${SECURITY_FLAGS} ${MEM_DEBUG_FLAGS} ${KEYSYM_FLAGS} \
 	${NO_DEPRECATED_FLAGS} ${CUPS_CFLAGS} ${ATK_CFLAGS} \
-	${WAYLAND_CLIENT_CFLAGS} ${WAYLAND_EGL_CFLAGS} ${XKBCOMMON_CFLAGS} ${GLFW_CFLAGS} ${GLES_CFLAGS} \
+	${WAYLAND_CLIENT_CFLAGS} ${WAYLAND_EGL_CFLAGS} ${XKBCOMMON_CFLAGS} ${EGL_CFLAGS} ${GLES_CFLAGS} \
 	${LIBDECOR_CFLAGS} ${SDBUSD_CFLAGS} ${FONTCONFIG_CFLAGS} \
 	@EXTRA_CC_SWITCHES@ $(XRENDER_CFLAGS) $(BIDI_CFLAGS) \
 	$(SPEECHD_CFLAGS) $(HB_CFLAGS)
@@ -441,7 +441,7 @@ APP_CC_SWITCHES = $(CC_SWITCHES_NO_STUBS) @EXTRA_APP_CC_SWITCHES@
 DEPEND_SWITCHES = -I${UNIX_DIR} -I${GENERIC_DIR} -I${BMAP_DIR} \
 	${CFLAGS} ${TCL_INCLUDES} ${@TK_WINDOWINGSYSTEM@_INCLUDES} ${AC_FLAGS} ${PROTO_FLAGS} ${SECURITY_FLAGS} \
 	${MEM_DEBUG_FLAGS} ${KEYSYM_FLAGS} ${CUPS_CFLAGS} ${ATK_CFLAGS} \
-	${WAYLAND_CLIENT_CFLAGS} ${WAYLAND_EGL_CFLAGS} ${XKBCOMMON_CFLAGS} ${GLFW_CFLAGS} ${GLES_CFLAGS} \
+	${WAYLAND_CLIENT_CFLAGS} ${WAYLAND_EGL_CFLAGS} ${XKBCOMMON_CFLAGS} ${EGL_CFLAGS} ${GLES_CFLAGS} \
 	${LIBDECOR_CFLAGS} ${SDBUSD_CFLAGS} ${FONTCONFIG_CFLAGS} \
 	@EXTRA_CC_SWITCHES@ $(XRENDER_CFLAGS) $(BIDI_CFLAGS) \
 	$(SPEECHD_CFLAGS) $(HB_CFLAGS)
@@ -518,8 +518,7 @@ AQUA_OBJS = tkMacOSXAccessibility.o tkMacOSXBitmap.o tkMacOSXButton.o tkMacOSXCl
 AQUA_TKTEST_OBJS = tkMacOSXTest.o
 
 WAYLAND_OBJS            = \
-    nanovg.o  SheenBidi.o xdg-shell-protocol.o xdg-output-protocol.o \
-    text-input-unstable-v3-protocol.o $(WAYLAND_PROTOCOL_OBJS) \
+    nanovg.o  SheenBidi.o $(WAYLAND_PROTOCOL_OBJS) \
     tkWaylandDisplay.o tkWaylandSurface.o tkWaylandInit.o tkWayland.o  \
     tkWayland3D.o tkWaylandAccessibility.o tkWaylandButton.o tkWaylandColor.o \
     tkWaylandConfig.o tkWaylandClipboard.o tkWaylandCursor.o tkWaylandDraw.o \
@@ -531,16 +530,22 @@ WAYLAND_OBJS            = \
     tkPointer.o $(WAYLAND_UNIX_OBJS)
 
 # Re-use some unix files (the ones that are backend-agnostic)
-# The code of these Wayland protocols is generated from the XML files of
-# wayland-protocols.  cursor-shape-v1 refers to the tablet tool of
+# The code of the Wayland protocols that Tk uses is generated from the XML
+# files of wayland-protocols.  cursor-shape-v1 refers to the tablet tool of
 # tablet-unstable-v2, so that one is generated as well.
-WAYLAND_PROTOCOL_HEADERS = xdg-decoration-unstable-v1-client-protocol.h \
+WAYLAND_PROTOCOL_HEADERS = xdg-shell-client-protocol.h \
+	xdg-output-unstable-v1-client-protocol.h \
+	text-input-unstable-v3-client-protocol.h \
+	xdg-decoration-unstable-v1-client-protocol.h \
 	xdg-activation-v1-client-protocol.h \
 	viewporter-client-protocol.h \
 	fractional-scale-v1-client-protocol.h \
 	cursor-shape-v1-client-protocol.h \
 	tablet-unstable-v2-client-protocol.h
-WAYLAND_PROTOCOL_OBJS = xdg-decoration-unstable-v1-protocol.o \
+WAYLAND_PROTOCOL_OBJS = xdg-shell-protocol.o \
+	xdg-output-unstable-v1-protocol.o \
+	text-input-unstable-v3-protocol.o \
+	xdg-decoration-unstable-v1-protocol.o \
 	xdg-activation-v1-protocol.o \
 	viewporter-protocol.o \
 	fractional-scale-v1-protocol.o \
@@ -703,8 +708,7 @@ WAYLAND_SRCS = \
     $(WAYLAND_DIR)/tkWaylandMouseEvent.c $(WAYLAND_DIR)/tkWaylandNotify.c $(WAYLAND_DIR)/tkWaylandPopup.c \
     $(WAYLAND_DIR)/tkWaylandScale.c  $(WAYLAND_DIR)/tkWaylandScrlbr.c $(WAYLAND_DIR)/tkWaylandSend.c $(WAYLAND_DIR)/tkWaylandSubwindows.c \
     $(WAYLAND_DIR)/tkWaylandSysTray.c $(WAYLAND_DIR)/tkWaylandXId.c $(WAYLAND_DIR)/tkWaylandXlib.c \
-    $(WAYLAND_DIR)/tkWaylandWm.c $(WAYLAND_DIR)/xdg-shell-protocol.c $(WAYLAND_DIR)/xdg-output-protocol.c \
-    $(WAYLAND_DIR)/text-input-unstable-v3-protocol.c $(UNIX_DIR)/bidi/SheenBidi.c \
+    $(WAYLAND_DIR)/tkWaylandWm.c $(UNIX_DIR)/bidi/SheenBidi.c \
     $(GENERIC_DIR)/tkPointer.c \
 	$(WAYLAND_UNIX_SRCS)
 
@@ -1627,14 +1631,35 @@ tkUnixXId.o: $(UNIX_DIR)/tkUnixXId.c
 nanovg.o: $(WAYLAND_DIR)/nanovg.c
 	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/nanovg.c
 
-xdg-shell-protocol.o: $(WAYLAND_DIR)/xdg-shell-protocol.c
-	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/xdg-shell-protocol.c
+xdg-shell-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
+	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml $@
 
-xdg-output-protocol.o: $(WAYLAND_DIR)/xdg-output-protocol.c
-	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/xdg-output-protocol.c
+xdg-shell-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
+	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml $@
 
-text-input-unstable-v3-protocol.o: $(WAYLAND_DIR)/text-input-unstable-v3-protocol.c
-	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/text-input-unstable-v3-protocol.c
+xdg-shell-protocol.o: xdg-shell-protocol.c
+	$(CC) -c $(CC_SWITCHES) xdg-shell-protocol.c
+
+xdg-output-unstable-v1-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-output/xdg-output-unstable-v1.xml
+	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-output/xdg-output-unstable-v1.xml $@
+
+xdg-output-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-output/xdg-output-unstable-v1.xml
+	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-output/xdg-output-unstable-v1.xml $@
+
+xdg-output-unstable-v1-protocol.o: xdg-output-unstable-v1-protocol.c
+	$(CC) -c $(CC_SWITCHES) xdg-output-unstable-v1-protocol.c
+
+text-input-unstable-v3-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml
+	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml $@
+
+text-input-unstable-v3-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml
+	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml $@
+
+text-input-unstable-v3-protocol.o: text-input-unstable-v3-protocol.c
+	$(CC) -c $(CC_SWITCHES) text-input-unstable-v3-protocol.c
+
+# Each object of the Wayland port can include a generated header.
+$(WAYLAND_OBJS): $(WAYLAND_PROTOCOL_HEADERS)
 
 xdg-decoration-unstable-v1-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
 	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml $@
