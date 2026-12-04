@@ -12,7 +12,6 @@
 
 #include "tkInt.h"
 #include "tkWaylandInt.h"
-#include <GLES3/gl3.h>
 
 /*
  *----------------------------------------------------------------------

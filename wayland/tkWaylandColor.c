@@ -27,11 +27,11 @@
  */
 
 /* Forward declarations. */
-static bool  ParseColorString(const char *name, NVGcolor *color);
-static bool  LookupNamedColor(const char *name, NVGcolor *color);
-static bool  ParseGrayScale(const char *name, NVGcolor *color);
-static bool  ParseX11ColorVariant(const char *name, NVGcolor *color);
-static bool  ParseHexColor(const char *name, NVGcolor *color);
+static bool  ParseColorString(const char *name, TkWlColor *color);
+static bool  LookupNamedColor(const char *name, TkWlColor *color);
+static bool  ParseGrayScale(const char *name, TkWlColor *color);
+static bool  ParseX11ColorVariant(const char *name, TkWlColor *color);
+static bool  ParseHexColor(const char *name, TkWlColor *color);
 
 /*
  *----------------------------------------------------------------------
@@ -82,14 +82,14 @@ TkpGetColor(
     TCL_UNUSED(Tk_Window), /* tkwin */
     const char *name)
 {
-    NVGcolor nvgcolor;
+    TkWlColor color;
     TkColor *tkColPtr;
 
     if (strlen(name) > 99) {
         return NULL;
     }
 
-    if (!ParseColorString(name, &nvgcolor)) {
+    if (!ParseColorString(name, &color)) {
         return NULL;
     }
 
@@ -106,10 +106,10 @@ TkpGetColor(
 
     memset(tkColPtr, 0, sizeof(TkColor));
 
-    /* Convert NVGcolor RGB values from float to short */
-    tkColPtr->color.red   = (unsigned short)(nvgcolor.r * 65535.0f + 0.5f);
-    tkColPtr->color.green = (unsigned short)(nvgcolor.g * 65535.0f + 0.5f);
-    tkColPtr->color.blue  = (unsigned short)(nvgcolor.b * 65535.0f + 0.5f);
+    /* Convert TkWlColor RGB values from float to short */
+    tkColPtr->color.red   = (unsigned short)(color.r * 65535.0f + 0.5f);
+    tkColPtr->color.green = (unsigned short)(color.g * 65535.0f + 0.5f);
+    tkColPtr->color.blue  = (unsigned short)(color.b * 65535.0f + 0.5f);
     tkColPtr->color.flags = DoRed | DoGreen | DoBlue;
 
     /*
@@ -118,9 +118,9 @@ TkpGetColor(
      */
 
     tkColPtr->color.pixel = (
-	((unsigned long)(nvgcolor.r * 255.0f + 0.5f)) << 16  |
-	((unsigned long)(nvgcolor.g * 255.0f + 0.5f)) << 8   |
-	((unsigned long)(nvgcolor.b * 255.0f + 0.5f)));
+	((unsigned long)(color.r * 255.0f + 0.5f)) << 16  |
+	((unsigned long)(color.g * 255.0f + 0.5f)) << 8   |
+	((unsigned long)(color.b * 255.0f + 0.5f)));
     tkColPtr->resourceRefCount = 1;
     return tkColPtr;
 }
@@ -206,7 +206,7 @@ TkpCmapStressed(
  *
  * ParseHexColor --
  *
- *      Parse a hexadecimal color string into an NVGcolor structure.
+ *      Parse a hexadecimal color string into an TkWlColor structure.
  *
  *      Supported formats:
  *        - #RGB (3-digit hexadecimal)
@@ -219,14 +219,14 @@ TkpCmapStressed(
  *      1 if the color string was successfully parsed, 0 otherwise.
  *
  * Side effects:
- *      The NVGcolor structure pointed to by 'color' is filled with the
+ *      The TkWlColor structure pointed to by 'color' is filled with the
  *      parsed color components.
  *
  *----------------------------------------------------------------------
  */
 
 static bool
-ParseHexColor(const char *name, NVGcolor *color)
+ParseHexColor(const char *name, TkWlColor *color)
 {
     if (name[0] != '#') {
         return false;
@@ -298,14 +298,14 @@ ParseHexColor(const char *name, NVGcolor *color)
  *      1 if the color string was successfully parsed, 0 otherwise.
  *
  * Side effects:
- *      The NVGcolor structure pointed to by 'color' is filled with the
+ *      The TkWlColor structure pointed to by 'color' is filled with the
  *      parsed color components.
  *
  *----------------------------------------------------------------------
  */
 
 static bool
-ParseGrayScale(const char *name, NVGcolor *color)
+ParseGrayScale(const char *name, TkWlColor *color)
 {
     int n = -1;
 
@@ -338,14 +338,14 @@ ParseGrayScale(const char *name, NVGcolor *color)
  *      true if the color string was successfully parsed, false otherwise.
  *
  * Side effects:
- *      The NVGcolor structure pointed to by 'color' is filled with the
+ *      The TkWlColor structure pointed to by 'color' is filled with the
  *      parsed color components.
  *
  *----------------------------------------------------------------------
  */
 
 static bool
-ParseX11ColorVariant(const char *name, NVGcolor *color)
+ParseX11ColorVariant(const char *name, TkWlColor *color)
 {
     static const float scale[4] = { 1.000f, 0.933f, 0.804f, 0.545f };
     char basename[64];
@@ -372,7 +372,7 @@ ParseX11ColorVariant(const char *name, NVGcolor *color)
     basename[dstart] = '\0';
 
     /* Recurse to parse the base name. */
-    NVGcolor base;
+    TkWlColor base;
     if (!ParseColorString(basename, &base)) {
         return false;
     }
@@ -436,14 +436,14 @@ ColorNameMatches(const char *name, const char *tableName)
  *      true if the color name was found, false otherwise.
  *
  * Side effects:
- *      The NVGcolor structure pointed to by 'color' is filled with the
+ *      The TkWlColor structure pointed to by 'color' is filled with the
  *      parsed color components.
  *
  *----------------------------------------------------------------------
  */
 
 static bool
-LookupNamedColor(const char *name, NVGcolor *color)
+LookupNamedColor(const char *name, TkWlColor *color)
 {
     /* Complete X11 color database. */
     static const struct { const char *name; float r, g, b; } named[] = {
@@ -941,7 +941,7 @@ LookupNamedColor(const char *name, NVGcolor *color)
  *
  * ParseColorString --
  *
- *      Parse a color name or hexadecimal string into an NVGcolor structure.
+ *      Parse a color name or hexadecimal string into an TkWlColor structure.
  *
  *      Supported formats (in order of checking):
  *        - Hexadecimal: #RGB, #RRGGBB, #RRGGBBAA, #RRRRGGGGBBBB
@@ -953,14 +953,14 @@ LookupNamedColor(const char *name, NVGcolor *color)
  *      1 if the color string was successfully parsed, 0 otherwise.
  *
  * Side effects:
- *      The NVGcolor structure pointed to by 'color' is filled with the
+ *      The TkWlColor structure pointed to by 'color' is filled with the
  *      parsed color components.
  *
  *----------------------------------------------------------------------
  */
 
 static bool
-ParseColorString(const char *name, NVGcolor *color)
+ParseColorString(const char *name, TkWlColor *color)
 {
     /* Hexadecimal strings. */
     if (name[0] == '#') {
@@ -988,15 +988,15 @@ ParseColorString(const char *name, NVGcolor *color)
 /*
  *----------------------------------------------------------------------
  *
- * TkColorToNVG --
+ * TkColorToRColor --
  *
- *      Extract an NVGcolor from a TkColor structure.
+ *      Extract a TkWlColor from a TkColor structure.
  *
  *      This is a convenience helper used by the drawing code to obtain
- *      NanoVG color values from Tk's internal color representation.
+ *      renderer color values from Tk's internal color representation.
  *
  * Results:
- *      Returns an NVGcolor structure corresponding to the TkColor.
+ *      Returns a TkWlColor structure corresponding to the TkColor.
  *
  * Side effects:
  *      None.
@@ -1004,10 +1004,10 @@ ParseColorString(const char *name, NVGcolor *color)
  *----------------------------------------------------------------------
  */
 
-NVGcolor
-TkColorToNVG(TkColor *tkColPtr)
+TkWlColor
+TkColorToRColor(TkColor *tkColPtr)
 {
-    return TkWaylandXColorToNVG(&tkColPtr->color);
+    return TkWaylandXColorToColor(&tkColPtr->color);
 }
 
 /*
@@ -1043,7 +1043,7 @@ XParseColor(
     const char *spec,           /* color name / hex string */
     XColor *exact_def_return)   /* OUT: filled XColor */
 {
-    NVGcolor nvg;
+    TkWlColor nvg;
 
     if (spec == NULL || exact_def_return == NULL) {
         return 0;

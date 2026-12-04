@@ -24,7 +24,6 @@
 #include "tkWaylandWm.h"
 #include "tkWaylandInt.h"
 #include "tkMenu.h"
-#include <GLES2/gl2.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -590,6 +589,11 @@ static void DestroyWlWindow(TkWindow *winPtr) {
         DEBUG_LOG("Freeing clipRects for %s", Tk_PathName(winPtr));
         ckfree(winPtr->privatePtr->clipRectBuffer);
         winPtr->privatePtr->clipRectBuffer = NULL;
+    }
+    if (winPtr->privatePtr->maskRects) {
+        ckfree(winPtr->privatePtr->maskRects);
+        winPtr->privatePtr->maskRects = NULL;
+        winPtr->privatePtr->maskRectCount = 0;
     }
 
     if (wlWindow) {
@@ -1915,6 +1919,11 @@ TkWmDeadWindow(
             ckfree(winPtr->privatePtr->clipRectBuffer);
             winPtr->privatePtr->clipRectBuffer = NULL;
         }
+        if (winPtr->privatePtr->maskRects) {
+            ckfree(winPtr->privatePtr->maskRects);
+            winPtr->privatePtr->maskRects = NULL;
+            winPtr->privatePtr->maskRectCount = 0;
+        }
 
         /*
          * Only try to destroy the Wayland window if it exists and is valid.
@@ -1941,13 +1950,6 @@ TkWmDeadWindow(
         /* Free the pendingText DString. */
         Tcl_DStringFree(&winPtr->privatePtr->pendingText);
 
-        /* Free scroll scratch if any. */
-        if (winPtr->privatePtr->scrollScratchFBO) {
-            glDeleteFramebuffers(1, &winPtr->privatePtr->scrollScratchFBO);
-        }
-        if (winPtr->privatePtr->scrollScratchTex) {
-            glDeleteTextures(1, &winPtr->privatePtr->scrollScratchTex);
-        }
         /* Free the privatePtr itself. */
         ckfree(winPtr->privatePtr);
         winPtr->privatePtr = NULL;
@@ -2337,9 +2339,8 @@ Tk_MakeWindow(
             /* Ensure private data exists. */
             if (winPtr->privatePtr == NULL) {
                 winPtr->privatePtr = (TkWlWindowData*) ckalloc(sizeof(TkWlWindowData));
+                memset(winPtr->privatePtr, 0, sizeof(TkWlWindowData));
                 Tcl_DStringInit(&winPtr->privatePtr->pendingText);
-                winPtr->privatePtr->wlWindow = NULL;
-                winPtr->privatePtr->fb = NULL;
             }
 
             /* No Wayland window for menu - will use subsurface via menu system. */
@@ -2407,7 +2408,7 @@ Tk_MakeWindow(
         }
     }
     if (!(winPtr->flags & TK_ALREADY_DEAD) && winPtr->privatePtr) {
-        createClipShaders(winPtr);
+        tkWaylandInitClipMask(winPtr);
     }
     return result;
 }
@@ -4781,7 +4782,7 @@ WmManageCmd(
 		Tcl_SetErrorCode(interp, "TK", "WM", "MANAGE", (char *)NULL);
 		return TCL_ERROR;
 	    }
-	    createClipShaders(winPtr);
+	    tkWaylandInitClipMask(winPtr);
 	    ((WmInfo *)winPtr->wmInfoPtr)->flags |= WM_NEVER_MAPPED;
 	}
 	winPtr->flags &= ~TK_MAPPED;

@@ -17,50 +17,6 @@
 #include <string.h>
 
 /*
- *----------------------------------------------------------------------
- *
- * NVGcolor helper forwarders
- *
- *	Previously defined here; now just forward to the centralized
- *	helpers in tkWaylandInit.c / tkWaylandGC.c.
- *
- *----------------------------------------------------------------------
- */
-
-NVGcolor
-Tk_PixelToNVGColor(
-    unsigned long pixel)
-{
-    return TkWaylandPixelToNVG(pixel);
-}
-
-NVGcolor
-Tk_GCToNVGColor(
-    GC gc)
-{
-    if (gc) {
-        XGCValues v;
-        if (TkWaylandGetGCValues(gc, GCForeground, &v)) {
-            return TkWaylandPixelToNVG(v.foreground);
-        }
-    }
-    return nvgRGBA(0, 0, 0, 255);
-}
-
-NVGcolor
-Tk_GCToNVGBackground(
-    GC gc)
-{
-    if (gc) {
-        XGCValues v;
-        if (TkWaylandGetGCValues(gc, GCBackground, &v)) {
-            return TkWaylandPixelToNVG(v.background);
-        }
-    }
-    return nvgRGBA(255, 255, 255, 255);
-}
-
-/*
  * Local Variables:
  * mode: c
  * c-basic-offset: 4

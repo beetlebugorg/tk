@@ -14,12 +14,10 @@
 #include "tkInt.h"
 #include "tk3d.h"
 #include "tkWaylandInt.h"
-#include <GLES3/gl3.h>
-#include "nanovg.h"
 
 /*
  * This structure is used to keep track of the extra colors used by Wayland 3D
- * borders. Now includes NanoVG context and color storage.
+ * borders. Now includes color storage.
  */
 
 typedef struct {
@@ -124,7 +122,7 @@ Tk_3DVerticalBevel(
         TkpGetShadows(borderPtr, tkwin);
     }
 
-    /* Sync cached NVG colors from XColor pointers. */
+    /* Sync cached colors from XColor pointers. */
     if (borderPtr->bgColorPtr) {
         waylandBorderPtr->bgColor = TkWaylandXColorToColor(borderPtr->bgColorPtr);
     }
@@ -243,7 +241,7 @@ Tk_3DHorizontalBevel(
         TkpGetShadows(borderPtr, tkwin);
     }
 
-    /* Sync cached NVG colors from XColor pointers. */
+    /* Sync cached colors from XColor pointers. */
     if (borderPtr->bgColorPtr) {
         waylandBorderPtr->bgColor = TkWaylandXColorToColor(borderPtr->bgColorPtr);
     }
@@ -428,7 +426,7 @@ TkpGetShadows(
         borderPtr->darkGC  = Tk_GetGC(tkwin, GCForeground, &gcValues);
     }
 
-    /* Cache NVG colors. */
+    /* Cache colors. */
     if (borderPtr->bgColorPtr) {
         waylandBorderPtr->bgColor = TkWaylandXColorToColor(borderPtr->bgColorPtr);
     }

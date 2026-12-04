@@ -16,8 +16,6 @@
 #include "tkInt.h"
 #include "tkPort.h"
 #include "tkWaylandInt.h"
-#include <GLES3/gl3.h>
-#include "nanovg.h"
 #include <math.h>
 #include <string.h>
 #include <X11/Xutil.h>
@@ -59,7 +57,7 @@ struct _XRegion {
  *
  * GetFont --
  *
- *	Resolve a GC's font to an NVGcontext font id and pixel size.
+ *	Resolve a GC's font to a renderer font id and pixel size.
  *	Falls back to the "sans" font registered during TkWaylandInitialize.
  *
  * Results:
@@ -397,7 +395,7 @@ SetupStipple(
 	return 0;
     }
     pm = TkWaylandPixmapFromPixmap(gcPtr->stipple);
-    image = TkWaylandGetStippleImage(TkWlNVGContext(rd), pm);
+    image = TkWaylandGetStippleImage(rd, pm);
     if (image <= 0) {
 	return 0;
     }
@@ -423,7 +421,7 @@ SetupStipple(
  *
  * Results:
  *	1 if the path was painted, 0 if the GC is not stippled (the caller
- *	then does its ordinary nvgFill/nvgStroke).
+ *	then does its ordinary fill or stroke).
  *
  * Side effects:
  *	Paints to the current NanoVG context, saving and restoring the
@@ -487,7 +485,7 @@ StippleStroke(
  *	NanoVG strokes only solid paths, so LineOnOffDash and
  *	LineDoubleDash are done on the CPU: the polyline (arcs and
  *	ellipses are sampled first) is walked with the GC's dash pattern
- *	and each "on" run becomes one sub-path of a single nvgStroke, so
+ *	and each "on" run becomes one sub-path of a single stroke, so
  *	caps and joins apply per dash.  LineDoubleDash first strokes the
  *	"off" runs in the GC background.  Stipples still apply, since
  *	StippleStroke only changes the paint.
@@ -2017,7 +2015,7 @@ TkpDrawFrameEx(
  *
  *	Helper for ScrollAddObscuredDamage.  obsPtr is a mapped window that
  *	lies above the scrolled window in the stacking order.  The blit in
- *	TkScrollWindow moves whatever is in the backing FBO, including
+ *	TkScrollWindow moves whatever is in the backing store, including
  *	obsPtr's pixels, so (1) the source area hidden under obsPtr has no
  *	valid content to move and its destination must be redrawn (what
  *	GraphicsExpose reports on X11), and (2) the destination area under
@@ -2140,7 +2138,7 @@ ScrollAddObscuredDamage(
  * TkScrollWindow --
  *
  *	Scroll a rectangular area of a window by copying the pixel
- *	content within the drawable's toplevel backing FBO, then
+ *	content within the drawable's toplevel backing store, then
  *	reporting the newly-revealed strip as the damage region so Tk's
  *	generic display code redraws only that area.
  *
@@ -2173,11 +2171,9 @@ TkScrollWindow(
     XRectangle srcRect, dstRect;
     Region   coveredRgn;
     TkWlWindow *wlWindow;
-    NVGLUframebuffer *fb;
-    GLuint scratchFbo = 0, scratchTex = 0;
+    TkWlInfo *infoPtr;
+    TkWlTarget *target;
     int fbX0, fbY0, fbX1, fbY1, fbW, fbH, fbDx, fbDy;
-    int winFbWidth, winFbHeight;
-    int srcGLY0, srcGLY1, dstGLY0, dstGLY1;
     float scale;
 
     if (width <= 0 || height <= 0 || (dx == 0 && dy == 0)) {
@@ -2194,21 +2190,22 @@ TkScrollWindow(
         winPtr = winPtr->parentPtr;
     }
 
-    if (!winPtr->privatePtr || !winPtr->privatePtr->fb) {
+    if (!winPtr->privatePtr || !winPtr->privatePtr->target) {
         return 0;               /* no backing store yet -- let caller redraw */
     }
 
     wlWindow = winPtr->privatePtr->wlWindow;
-    fb         = winPtr->privatePtr->fb;
-
-    TkWlMakeContextCurrent(wlWindow);
+    target   = winPtr->privatePtr->target;
+    infoPtr  = TkWlGetWindowUserPointer(wlWindow);
+    if (!infoPtr || !infoPtr->r) {
+        return 0;
+    }
     TkWlGetWindowContentScale(wlWindow, &scale, NULL);
-    TkWlGetFramebufferSize(wlWindow, &winFbWidth, &winFbHeight);
 
     /*
      * Convert widget-local logical coords to backing-store pixels,
      * computing each edge independently so rounding can't open a
-     * seam between the blit rect and its own width/height.
+     * seam between the copy rect and its own width/height.
      */
     fbX0 = (int)lroundf((offX + x) * scale);
     fbY0 = (int)lroundf((offY + y) * scale);
@@ -2220,73 +2217,11 @@ TkScrollWindow(
     fbDy = (int)lroundf((offY + y + dy) * scale) - fbY0;
 
     /*
-     * Move the pixels within the toplevel's backing FBO. A direct
-     * FBO->FBO blit with overlapping src/dst rects is undefined by the
-     * GL spec (and for a scroll they normally do overlap), so
-     * round-trip through a same-size scratch texture -- same
-     * read-FBO/draw-FBO blit renderFBO() already uses, just targeting
-     * an offscreen FBO instead of the default framebuffer.
+     * Move the pixels within the toplevel's backing store.  The source
+     * and the destination normally overlap; the device handles that.
      */
-    {
-        TkWindow *topPtr = winPtr;
-        while (!Tk_IsTopLevel(topPtr)) topPtr = topPtr->parentPtr;
-        if (topPtr->privatePtr->scrollScratchFBO == 0 ||
-            topPtr->privatePtr->scrollScratchW < fbW ||
-            topPtr->privatePtr->scrollScratchH < fbH) {
-            if (topPtr->privatePtr->scrollScratchFBO) {
-                glDeleteFramebuffers(1, &topPtr->privatePtr->scrollScratchFBO);
-                glDeleteTextures(1, &topPtr->privatePtr->scrollScratchTex);
-            }
-            glGenTextures(1, &topPtr->privatePtr->scrollScratchTex);
-            glBindTexture(GL_TEXTURE_2D, topPtr->privatePtr->scrollScratchTex);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, fbW, fbH, 0,
-                         GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glGenFramebuffers(1, &topPtr->privatePtr->scrollScratchFBO);
-            topPtr->privatePtr->scrollScratchW = fbW;
-            topPtr->privatePtr->scrollScratchH = fbH;
-        } else {
-            glBindTexture(GL_TEXTURE_2D, topPtr->privatePtr->scrollScratchTex);
-        }
-        scratchTex = topPtr->privatePtr->scrollScratchTex;
-        scratchFbo = topPtr->privatePtr->scrollScratchFBO;
-    }
-    glBindFramebuffer(GL_FRAMEBUFFER, scratchFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                           GL_TEXTURE_2D, scratchTex, 0);
-
-    /*
-     * NanoVG's own draw calls flip Tk's top-down (y=0 at top)
-     * coordinates into GL's native bottom-up framebuffer space
-     * internally, via the projection matrix set up in nvgBeginFrame --
-     * see the same flip called out for the clip-rect vertex shader in
-     * tkWaylandSubwindows.c's addClipRect(). glBlitFramebuffer is raw
-     * GL and gets none of that, so do it by hand for the two touches
-     * to the real backing store (the scratch texture has no such
-     * convention to preserve, so it's left alone).
-     */
-    srcGLY0 = winFbHeight - fbY1;
-    srcGLY1 = winFbHeight - fbY0;
-    dstGLY0 = winFbHeight - (fbY1 + fbDy);
-    dstGLY1 = winFbHeight - (fbY0 + fbDy);
-
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->fbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, scratchFbo);
-    glBlitFramebuffer(fbX0, srcGLY0, fbX1, srcGLY1,
-                       0, 0, fbW, fbH,
-                       GL_COLOR_BUFFER_BIT, GL_NEAREST);
-
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, scratchFbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb->fbo);
-    glBlitFramebuffer(0, 0, fbW, fbH,
-                       fbX0 + fbDx, dstGLY0, fbX1 + fbDx, dstGLY1,
-                       GL_COLOR_BUFFER_BIT, GL_NEAREST);
-
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    /* Keep scratch FBO cached on toplevel - do not delete. */
+    TkWlRCopyTarget(infoPtr->r, target, fbX0, fbY0, fbW, fbH,
+            target, fbX0 + fbDx, fbY0 + fbDy);
 
     /*
      * This changes the backing store outside the normal
@@ -2297,7 +2232,6 @@ TkScrollWindow(
      * of the copy.
      */
     {
-        TkWlInfo *infoPtr = TkWlGetWindowUserPointer(wlWindow);
         if (infoPtr) {
             infoPtr->flags |= TKWL_NEEDS_DISPLAY;
             TkWaylandAddDamage(infoPtr, (int)offX + x + (dx < 0 ? dx : 0),

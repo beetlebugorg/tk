@@ -19,8 +19,6 @@
 #include "tkButton.h"
 #include "tk3d.h"
 #include "tkWaylandInt.h"
-#include <GLES2/gl2.h>
-#include "nanovg.h"
 #include <X11/Xlib.h>
 
 /*
@@ -203,7 +201,7 @@ DrawButtonBitmap(
     }
 
 fallback_rect:
-    TkWlRenderer *rd = TkWlNVGRenderer(TkWaylandGetNVGContext(d));
+    TkWlRenderer *rd = TkWaylandGetRenderer(d);
     TkWlRBeginPath(rd);
     TkWlRRect(rd, x, y, width, height);
     TkWlRFillColor(rd, TkWlRGBA(192, 192, 192, 255));

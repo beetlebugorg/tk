@@ -109,17 +109,17 @@ MenuIndicatorSize(int isCheck, int entryHeight)
 
 MODULE_SCOPE int TkWaylandPopupBeginDraw(TkWaylandPopup *popup);
 MODULE_SCOPE void TkWaylandPopupEndDraw(TkWaylandPopup *popup);
-MODULE_SCOPE NVGcontext* TkWaylandPopupGetNVGContext(TkWaylandPopup *popup);
+MODULE_SCOPE TkWlRenderer* TkWaylandPopupGetRenderer(TkWaylandPopup *popup);
 MODULE_SCOPE void TkWaylandPopupGetSize(TkWaylandPopup *popup, int *width, int *height);
 MODULE_SCOPE int TkWaylandPopupResize(TkWaylandPopup *popup, int width, int height);
 MODULE_SCOPE TkWaylandPopup* TkWaylandSubsurfaceCreate(TkWlWindow *window, int x, int y, int width, int height);
 MODULE_SCOPE void TkWaylandSubsurfacePlaceAbove(TkWaylandPopup *popup, TkWaylandPopup *above);
 MODULE_SCOPE void TkWaylandPopupDestroy(TkWaylandPopup *popup);
-MODULE_SCOPE int EnsureNvgFont(WaylandFont *fontPtr, NVGcontext *vg);
+MODULE_SCOPE int EnsureNvgFont(WaylandFont *fontPtr, TkWlRenderer *vg);
 MODULE_SCOPE TkWlWindow* TkWaylandGetWlWindow(TkWindow *winPtr);
 MODULE_SCOPE TkWaylandPopup *TkWaylandFindMenubarPopup(Tk_Window menubarWin);
 MODULE_SCOPE void TkpDisplayMenuButton(void *clientData);
-MODULE_SCOPE NVGcontext* TkWaylandGetNVGContext(Drawable d);
+MODULE_SCOPE TkWlRenderer* TkWaylandGetRenderer(Drawable d);
 MODULE_SCOPE TkWlColor TkWaylandXColorToColor(XColor *xcolor);
 MODULE_SCOPE TkWlColor TkWaylandPixelToColor(unsigned long pixel);
 MODULE_SCOPE void TkWaylandMenubarDestroy(TkWindow *winPtr);
@@ -327,7 +327,7 @@ MODULE_SCOPE void TkWaylandPostVirtualEvent(TkWindow *winPtr, const char *eventN
 
 /*
  * NanoVG image IDs created while drawing a menu frame.  TkWlRFill() only
- * queues the textured path; the real GL draw happens inside nvgEndFrame()
+ * queues the textured path; the real draw happens at the end of the frame
  * (called from TkWaylandPopupEndDraw).  Deleting the image before that
  * destroys the texture mid-frame, so we hold the IDs and flush them after
  * EndDraw.
@@ -1840,7 +1840,7 @@ TkpDrawMenuEntry(
     }
 
     if (popup) {
-        rd = TkWlNVGRenderer(TkWaylandPopupGetNVGContext(popup));
+        rd = TkWaylandPopupGetRenderer(popup);
     } else if (mePtr->menuPtr->menuType == TEAROFF_MENU) {
         /*
          * A tear-off menu is an ordinary toplevel; draw into it.
@@ -1854,7 +1854,7 @@ TkpDrawMenuEntry(
         return;
     }
     if (!rd) {
-        DEBUG_LOG("TkpDrawMenuEntry: no NVG context available");
+        DEBUG_LOG("TkpDrawMenuEntry: no renderer available");
         return;
     }
 
@@ -2142,7 +2142,7 @@ DrawMenuEntryAccelerator(
         /* Always use NVG directly. */
         WaylandFont *fontPtr = (WaylandFont *)tkfont;
 
-        int fontId = EnsureNvgFont(fontPtr, TkWlNVGContext(rd));
+        int fontId = EnsureNvgFont(fontPtr, rd);
         if (fontId >= 0) {
             TkWaylandDrawMenuText(rd, tkfont, (float)left, (float)ty,
                     accel, (int)strlen(accel), textColor);
@@ -2545,7 +2545,7 @@ DrawMenuEntryLabel(
                                     (float)imageWidth, (float)imageHeight);
                             TkWlRFillPattern(rd, &paint);
                             TkWlRFill(rd);
-                            /* Defer delete until after nvgEndFrame. */
+                            /* Defer delete until after the end of the frame. */
                             MenuPendingImageAdd(rd, nvgImg);
                             drewRealImage = 1;
                         }
@@ -2669,7 +2669,7 @@ DrawMenuEntryLabel(
 
             if (labelLen > 0 && label != NULL && strlen(label) > 0) {
                 WaylandFont *fontPtr = (WaylandFont *)tkfont;
-                int fontId = EnsureNvgFont(fontPtr, TkWlNVGContext(rd));
+                int fontId = EnsureNvgFont(fontPtr, rd);
 
                 if (fontId >= 0) {
                     /*
@@ -4053,9 +4053,9 @@ MenuDrawIntoPopup(
         return;
     }
 
-    TkWlRenderer *rd = TkWlNVGRenderer(TkWaylandPopupGetNVGContext(popup));
+    TkWlRenderer *rd = TkWaylandPopupGetRenderer(popup);
     if (!rd) {
-        DEBUG_LOG("MenuDrawIntoPopup: no NVG context");
+        DEBUG_LOG("MenuDrawIntoPopup: no renderer");
         TkWaylandPopupEndDraw(popup);
         return;
     }
@@ -4068,7 +4068,7 @@ MenuDrawIntoPopup(
         Tk_GetFontMetrics(menuFont, &menuMetrics);
 
         WaylandFont *fontPtr = (WaylandFont *)menuFont;
-        int fontId = EnsureNvgFont(fontPtr, TkWlNVGContext(rd));
+        int fontId = EnsureNvgFont(fontPtr, rd);
 
         if (fontId >= 0) {
             TkWlRFontFace(rd, fontId);
@@ -4154,7 +4154,7 @@ MenuDrawIntoPopup(
                 Tk_GetFontMetrics(entryFont, &entryMetrics);
                 fmPtr = &entryMetrics;
                 WaylandFont *fontPtr = (WaylandFont *)entryFont;
-                int fontId = EnsureNvgFont(fontPtr, TkWlNVGContext(rd));
+                int fontId = EnsureNvgFont(fontPtr, rd);
                 if (fontId >= 0 && fontId != currentFontId) {
                     TkWlRFontFace(rd, fontId);
                     currentFontId = fontId;
@@ -4234,7 +4234,7 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
         return;
     }
 
-    TkWlRenderer *rd = TkWlNVGRenderer(TkWaylandPopupGetNVGContext(popup));
+    TkWlRenderer *rd = TkWaylandPopupGetRenderer(popup);
     if (!rd) {
         TkWaylandPopupEndDraw(popup);
         return;
