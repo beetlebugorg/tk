@@ -1055,6 +1055,7 @@ typedef struct Raster {
     const CPUBlend *blend;
     const CPUPass *pass;
     int bx0, by0, bx1, by1;	/* Box of the pixels written, if bx1 > bx0. */
+    int sy0, sy1;		/* Rows of the stencil written, if sy1 > sy0. */
 } Raster;
 
 static inline int
@@ -1336,6 +1337,16 @@ Triangle(
 		    || (ra->pass->test == TEST_NOTEQUAL0 && *st == 0)) {
 		continue;
 	    }
+	    if (ra->pass->op != OP_KEEP) {
+		if (ra->sy1 <= ra->sy0) {
+		    ra->sy0 = y;
+		    ra->sy1 = y + 1;
+		} else if (y >= ra->sy1) {
+		    ra->sy1 = y + 1;
+		} else if (y < ra->sy0) {
+		    ra->sy0 = y;
+		}
+	    }
 	    switch (ra->pass->op) {
 	    case OP_WRAP:
 		*st = (unsigned char) (*st + (front ? 1 : -1));
@@ -1423,6 +1434,7 @@ RunCall(
     ra.c = c;
     ra.s = s;
     ra.bx0 = ra.by0 = ra.bx1 = ra.by1 = 0;
+    ra.sy0 = ra.sy1 = 0;
     ra.blend = &call->blend;
     ra.img = call->image ? FindImage(c, call->image) : NULL;
     ra.frag = &c->frags[call->fragOffset];
@@ -1489,6 +1501,18 @@ RunCall(
     }
     if (ra.bx1 > ra.bx0) {
 	AddDirty(s, ra.bx0, ra.by0, ra.bx1, ra.by1);
+    }
+
+    /*
+     * The passes of a draw leave the stencil at 0, as NanoVG needs, but
+     * only where all of them reach the same pixels.  A pixel that one
+     * pass skips (a discard of the shader) can keep a count, and the
+     * next draw then loses it.  Set the rows that the draw wrote to 0.
+     */
+
+    if (ra.sy1 > ra.sy0) {
+	memset(c->stencil + (size_t) ra.sy0 * s->width, 0,
+		(size_t) (ra.sy1 - ra.sy0) * s->width);
     }
 }
 
