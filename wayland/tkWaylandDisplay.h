@@ -48,6 +48,7 @@ struct TkWlWindow {
     int width, height;		/* Size in surface coordinates. */
     int fbWidth, fbHeight;	/* Size of the framebuffer in pixels. */
     int bufferScale;		/* Integer scale of the buffer. */
+    int bufferScaleSent;	/* The buffer scale that the surface has. */
     struct wp_viewport *viewport;
     struct wp_fractional_scale_v1 *fractionalScale;
     int scale120;		/* Preferred fractional scale times 120,
@@ -291,6 +292,7 @@ MODULE_SCOPE void	TkWlSetWindowMonitor(TkWlWindow *window,
 			    TkWlOutput *output, int x, int y, int width,
 			    int height, int refreshRate);
 MODULE_SCOPE TkWlOutput *TkWlGetWindowMonitor(TkWlWindow *window);
+MODULE_SCOPE void	TkWlApplyBufferScale(TkWlWindow *window);
 MODULE_SCOPE void	TkWlSetWindowTitle(TkWlWindow *window,
 			    const char *title);
 MODULE_SCOPE void	TkWlSetWindowAppId(TkWlWindow *window,

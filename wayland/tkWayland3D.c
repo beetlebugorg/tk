@@ -16,6 +16,22 @@
 #include "tkWaylandInt.h"
 
 /*
+ * SnapRect --
+ *
+ *	A rectangle of a bevel, with its edges on whole framebuffer pixels
+ *	(TkWaylandSnapRect).
+ */
+
+static void
+SnapRect(
+    TkWaylandDrawingContext *dcPtr,
+    float x, float y, float w, float h)
+{
+    TkWaylandSnapRect(dcPtr, &x, &y, &w, &h);
+    TkWlRRect(dcPtr->r, x, y, w, h);
+}
+
+/*
  * This structure is used to keep track of the extra colors used by Wayland 3D
  * borders. Now includes color storage.
  */
@@ -142,7 +158,7 @@ Tk_3DVerticalBevel(
     switch (relief) {
     case TK_RELIEF_RAISED:
         TkWlRBeginPath(dc.r);
-        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
+        SnapRect(&dc, (float)x, (float)y, (float)width, (float)height);
         TkWlRFillColor(dc.r, leftBevel ? waylandBorderPtr->lightColor :
                      waylandBorderPtr->darkColor);
         TkWlRFill(dc.r);
@@ -150,7 +166,7 @@ Tk_3DVerticalBevel(
 
     case TK_RELIEF_SUNKEN:
         TkWlRBeginPath(dc.r);
-        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
+        SnapRect(&dc, (float)x, (float)y, (float)width, (float)height);
         TkWlRFillColor(dc.r, leftBevel ? waylandBorderPtr->darkColor :
                      waylandBorderPtr->lightColor);
         TkWlRFill(dc.r);
@@ -170,12 +186,12 @@ Tk_3DVerticalBevel(
                 half++;
             }
             TkWlRBeginPath(dc.r);
-            TkWlRRect(dc.r, (float)x, (float)y, (float)half, (float)height);
+            SnapRect(&dc, (float)x, (float)y, (float)half, (float)height);
             TkWlRFillColor(dc.r, leftColor);
             TkWlRFill(dc.r);
 
             TkWlRBeginPath(dc.r);
-            TkWlRRect(dc.r, (float)(x + half), (float)y,
+            SnapRect(&dc, (float)(x + half), (float)y,
                     (float)(width - half), (float)height);
             TkWlRFillColor(dc.r, rightColor);
             TkWlRFill(dc.r);
@@ -184,14 +200,14 @@ Tk_3DVerticalBevel(
 
     case TK_RELIEF_FLAT:
         TkWlRBeginPath(dc.r);
-        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
+        SnapRect(&dc, (float)x, (float)y, (float)width, (float)height);
         TkWlRFillColor(dc.r, waylandBorderPtr->bgColor);
         TkWlRFill(dc.r);
         break;
 
     case TK_RELIEF_SOLID:
         TkWlRBeginPath(dc.r);
-        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
+        SnapRect(&dc, (float)x, (float)y, (float)width, (float)height);
         TkWlRFillColor(dc.r, waylandBorderPtr->solidColor);
         TkWlRFill(dc.r);
         break;
@@ -277,7 +293,7 @@ Tk_3DHorizontalBevel(
         break;
     case TK_RELIEF_SOLID:
         TkWlRBeginPath(dc.r);
-        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
+        SnapRect(&dc, (float)x, (float)y, (float)width, (float)height);
         TkWlRFillColor(dc.r, waylandBorderPtr->solidColor);
         TkWlRFill(dc.r);
         TkWaylandEndDraw(&dc);
@@ -313,7 +329,7 @@ Tk_3DHorizontalBevel(
         TkWlColor currentColor = (y < halfway) ? topColor : bottomColor;
 
         TkWlRBeginPath(dc.r);
-        TkWlRRect(dc.r, (float)x1, (float)y, (float)(x2 - x1), 1.0f);
+        SnapRect(&dc, (float)x1, (float)y, (float)(x2 - x1), 1.0f);
         TkWlRFillColor(dc.r, currentColor);
         TkWlRFill(dc.r);
 

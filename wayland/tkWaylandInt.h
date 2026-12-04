@@ -319,6 +319,9 @@ typedef struct {
     int         isPixmap;   /* Set to 1 if drawing to an off-screen FBO, 0 for Window */
     TkWlTarget *target;     /* The target of the draw. */
     void		*winPtr;    /* TkWindow pointer. */
+    float	scale;      /* Scale of the frame; 0 for a pixmap. */
+    float	originX;    /* Origin of the widget in the toplevel, */
+    float	originY;    /* in logical pixels. */
 } TkWaylandDrawingContext;
 
 /*
@@ -703,6 +706,8 @@ MODULE_SCOPE int TkpGetFontPixelSize(Tk_Font tkfont);
 
 MODULE_SCOPE TkWlColor TkWaylandPixelToColor(unsigned long pixel);
 MODULE_SCOPE TkWlColor TkWaylandXColorToColor(XColor *xcolor);
+MODULE_SCOPE void	TkWaylandSnapRect(TkWaylandDrawingContext *dcPtr,
+			    float *x, float *y, float *w, float *h);
 
 /* tkWaylandModern.c: the modern look of the classic widgets. */
 MODULE_SCOPE int	TkWlModernLook(Tk_Window tkwin);
