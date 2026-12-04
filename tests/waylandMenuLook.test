@@ -1,6 +1,6 @@
 # This file is a Tcl script to test the look of the menus of the Wayland
-# port with pictures of the screen: the fill of the active entry and a
-# separator.  Each test runs a child in
+# port with pictures of the screen: the fill of the active entry, a
+# separator, and the chevron of an option menu.  Each test runs a child in
 # a headless weston at scale 1, with the CPU and with the GL renderer, and
 # the child takes a picture of the screen with weston-screenshooter.
 #
@@ -120,6 +120,29 @@ set menuBody {
     exit
 }
 
+# The child makes an option menu, and counts the pixels in the right part
+# of the button that differ from its background: the chevron.
+set optionBody {
+    set v One
+    set mb [tk_optionMenu .om v One Two]
+    pack .om -padx 20 -pady 20
+    settle
+    shoot
+    set x0 [expr {[winfo rootx .om] + [winfo width .om] - 24}]
+    set y0 [winfo rooty .om]
+    set bg [.om cget -background]
+    set ink 0
+    for {set y [expr {$y0 + 4}]} {$y < $y0 + [winfo height .om] - 4} {incr y} {
+	for {set x $x0} {$x < $x0 + 18} {incr x} {
+	    if {![near [shot get $x $y] $bg]} {
+		incr ink
+	    }
+	}
+    }
+    puts "RESULT [expr {$ink > 4}]"
+    exit
+}
+
 foreach renderer {cpu gl} {
     test waylandMenuLook-1.$renderer "the active entry has a fill and a separator shows ($renderer)" -constraints {
 	screenshooter
@@ -127,6 +150,11 @@ foreach renderer {cpu gl} {
 	lookResult $renderer $menuBody
     } -result {1 1 1}
 
+    test waylandMenuLook-2.$renderer "an option menu has a chevron ($renderer)" -constraints {
+	screenshooter
+    } -body {
+	lookResult $renderer $optionBody
+    } -result 1
 }
 
 rename lookResult {}

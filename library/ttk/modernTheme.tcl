@@ -745,6 +745,11 @@ proc ttk::theme::modern::Classic {} {
 	    *Menu.background $c(field) \
 	    *Menu.activeBackground $c(accent) \
 	    *Menu.activeForeground $c(accentfg) \
+	    *modernLook 1 \
+	    *surroundColor $c(bg) \
+	    *borderColor $c(border) \
+	    *controlBorderColor $c(borderstrong) \
+	    *chevronColor $c(muted) \
 	    *Menu.selectColor $c(fg) \
 	    *Scrollbar.background $c(thumb) \
 	    *Scrollbar.activeBackground $c(thumbhover) \
