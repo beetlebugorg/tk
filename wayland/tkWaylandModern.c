@@ -526,3 +526,72 @@ TkWaylandDrawModernFrame(
 	    NULL, &edge);
     return 1;
 }
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlModernCanvasItem --
+ *
+ *	Gives a new text or line item of a canvas the text color of the
+ *	theme, when the theme is dark.  The default fill of these items is
+ *	black, and a canvas with no -background gets the background of the
+ *	theme: in the dark scheme the item is then black on a dark canvas.
+ *	Only an item with no -fill in its create command changes, in a
+ *	canvas with the modern look and the default background.  In the
+ *	light scheme nothing changes: the item stays black.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlModernCanvasItem(
+    Tk_Window tkwin,
+    const char *bg,
+    Tcl_Interp *interp,
+    Tk_Canvas canvas,
+    Tk_Item *itemPtr,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    const char *type = itemPtr->typePtr->name;
+    const char *fg;
+    XColor *xc;
+    Tcl_Size i;
+    int dark;
+
+    if ((strcmp(type, "text") != 0 && strcmp(type, "line") != 0)
+	    || !TkWlModernLook(tkwin)
+	    || !TkWlModernIsDefault(tkwin, bg, "background", "Background",
+		    NULL)) {
+	return;
+    }
+    for (i = 0; i < objc; i++) {
+	Tcl_Size len;
+	const char *arg = Tcl_GetStringFromObj(objv[i], &len);
+
+	if (len >= 3 && strncmp(arg, "-fill", len) == 0) {
+	    return;
+	}
+    }
+    fg = Tk_GetOption(tkwin, "foreground", "Foreground");
+    if (fg == NULL || (xc = Tk_GetColor(NULL, tkwin, fg)) == NULL) {
+	return;
+    }
+    dark = (0.299 * xc->red + 0.587 * xc->green + 0.114 * xc->blue)
+	    > 0.5 * 65535;
+    Tk_FreeColor(xc);
+    if (dark) {
+	Tcl_Obj *args[2];
+
+	args[0] = Tcl_NewStringObj("-fill", -1);
+	args[1] = Tcl_NewStringObj(fg, -1);
+	Tcl_IncrRefCount(args[0]);
+	Tcl_IncrRefCount(args[1]);
+	if (itemPtr->typePtr->configProc(interp, canvas, itemPtr, 2, args,
+		TK_CONFIG_ARGV_ONLY) != TCL_OK) {
+	    Tcl_ResetResult(interp);
+	}
+	Tcl_DecrRefCount(args[0]);
+	Tcl_DecrRefCount(args[1]);
+    }
+}

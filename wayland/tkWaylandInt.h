@@ -723,6 +723,11 @@ MODULE_SCOPE void	TkWlModernBox(Tk_Window tkwin, Drawable d, int x, int y,
 MODULE_SCOPE void	TkWlModernFill(Drawable d, float x, float y, float w,
 			    float h, float radius, const TkWlColor *fill,
 			    const TkWlColor *edge);
+MODULE_SCOPE void	TkWaylandInitTestKeys(Tcl_Interp *interp);
+MODULE_SCOPE void	TkWlModernCanvasItem(Tk_Window tkwin, const char *bg,
+			    Tcl_Interp *interp, Tk_Canvas canvas,
+			    Tk_Item *itemPtr, Tcl_Size objc,
+			    Tcl_Obj *const objv[]);
 MODULE_SCOPE void	TkWlModernMark(Drawable d, float x, float y, float s,
 			    int kind, TkWlColor color);
 MODULE_SCOPE void TkWaylandRApplyGC(TkWlRenderer *r, GC gc);
