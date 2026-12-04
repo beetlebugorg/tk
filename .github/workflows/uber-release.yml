@@ -1,0 +1,327 @@
+name: Uber release
+# On a push of a tag uber-*, build Tcl (at the commit of uber/tcl.sha) and Tk
+# (at the tag) for Linux x86_64 and arm64 (X11 Tk, and a Wayland Tk in
+# wayland/), macOS arm64 (Aqua), and Windows x86_64 (MSVC). Each job installs
+# into a prefix, makes the paths of the libraries relative, moves the prefix,
+# runs a smoke test from the new place, and packs it. The last job makes a
+# GitHub pre-release with the archives, SHA256SUMS, and the list of PRs.
+on:
+  push:
+    tags:
+    - "uber-*"
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  TAG: ${{ github.ref_name }}
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Tk
+        uses: actions/checkout@v4
+        with:
+          path: tk
+      - name: Checkout Tcl
+        run: |
+          git init -q tcl
+          git -C tcl fetch -q --depth 1 https://github.com/beetlebugorg/tcl.git "$(cat tk/uber/tcl.sha)"
+          git -C tcl checkout -q FETCH_HEAD
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxss-dev libxft-dev libcups2-dev libatk1.0-dev libatk-bridge2.0-dev \
+            libharfbuzz-dev libspeechd-dev \
+            wayland-protocols libwayland-dev libwayland-egl1 \
+            libxkbcommon-dev libgles2-mesa-dev \
+            libdecor-0-dev libfontconfig-dev libsystemd-dev \
+            patchelf xvfb weston
+          touch tk/doc/man.macros tk/generic/tkStubInit.c
+          cp -a tk tk-wl
+          P="$RUNNER_TEMP/build/tcltk"
+          echo "P=$P" >> $GITHUB_ENV
+          echo "NAME=tcltk-uber-${TAG#uber-}-linux-${{ matrix.arch }}" >> $GITHUB_ENV
+      - name: Build Tcl
+        working-directory: tcl/unix
+        run: |
+          ./configure "--prefix=$P" || { cat config.log; exit 1; }
+          make -j4 all
+          make install
+      - name: Build Tk (X11)
+        working-directory: tk/unix
+        run: |
+          ./configure --with-tcl="$GITHUB_WORKSPACE/tcl/unix" "--prefix=$P" || { cat config.log; exit 1; }
+          make -j4 binaries libraries
+          make install
+      - name: Build Tk (Wayland)
+        working-directory: tk-wl/unix
+        run: |
+          ./configure --enable-wayland --with-tcl="$GITHUB_WORKSPACE/tcl/unix" "--prefix=$P/wayland" || { cat config.log; exit 1; }
+          make -j4 binaries libraries
+          make install-binaries install-libraries
+      - name: Make library paths relative
+        run: |
+          for d in "$P/bin" "$P/wayland/bin"; do
+            for f in "$d"/*; do
+              [ -L "$f" ] && continue
+              file -b "$f" | grep -q ELF || continue
+              patchelf --set-rpath '$ORIGIN/../lib:$ORIGIN/../../lib' "$f"
+            done
+          done
+          find "$P" -name '*.so*' -type f | while read -r f; do
+            patchelf --print-rpath "$f" | grep -q "$P" && patchelf --set-rpath '$ORIGIN' "$f"
+            true
+          done
+          ln -sf tclsh9.1 "$P/bin/tclsh"
+          ln -sf wish9.2 "$P/bin/wish"
+          ln -sf wish9.2 "$P/wayland/bin/wish"
+          sed -e "s/@TAG@/$TAG/" -e "s/@PLATFORM@/linux ${{ matrix.arch }}/" \
+            -e "s/@TCLSHA@/$(cat tk/uber/tcl.sha)/" tk/uber/README.txt > "$P/README.txt"
+          mkdir -p "$RUNNER_TEMP/moved"
+          mv "$P" "$RUNNER_TEMP/moved/tcltk"
+          echo "Q=$RUNNER_TEMP/moved/tcltk" >> $GITHUB_ENV
+      - name: Smoke test (X11)
+        run: |
+          echo 'puts [info patchlevel]; puts [package require Tk]; puts [tk windowingsystem]; exit' \
+            | xvfb-run -a "$Q/bin/wish9.2" | tee out.txt
+          grep -qx 9.2a0 out.txt && grep -qx x11 out.txt
+          echo 'puts [package require Tk]; exit' | xvfb-run -a "$Q/bin/tclsh9.1"
+      - name: Smoke test (Wayland)
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          mkdir -p "$XDG_RUNTIME_DIR"; chmod 0700 "$XDG_RUNTIME_DIR"
+          LIBGL_ALWAYS_SOFTWARE=1 weston --backend=headless --width=1280 --height=720 \
+            --socket=wayland-smoke --idle-time=0 > weston.log 2>&1 &
+          wpid=$!
+          for i in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/wayland-smoke" ] && break; sleep 0.1; done
+          rc=0
+          for r in cpu gl; do
+            echo "renderer $r"
+            echo 'puts [info patchlevel]; puts [package require Tk]; puts [tk windowingsystem]; exit' \
+              | WAYLAND_DISPLAY=wayland-smoke XKB_DEFAULT_LAYOUT=us LIBGL_ALWAYS_SOFTWARE=1 \
+                TK_WAYLAND_RENDERER=$r timeout 60 "$Q/wayland/bin/wish9.2" | tee out-$r.txt
+            if ! grep -qx 9.2a0 out-$r.txt; then
+              if [ $r = cpu ]; then rc=1; else echo "::warning::Wayland smoke test with the GL renderer failed"; fi
+            fi
+          done
+          kill $wpid || true
+          [ $rc -eq 0 ] || { tail -40 weston.log; exit 1; }
+      - name: Pack
+        run: |
+          mkdir dist
+          tar -C "$RUNNER_TEMP/moved" -czf "dist/$NAME.tar.gz" tcltk
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: dist/*
+
+  macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Tk
+        uses: actions/checkout@v4
+        with:
+          path: tk
+      - name: Checkout Tcl
+        run: |
+          git init -q tcl
+          git -C tcl fetch -q --depth 1 https://github.com/beetlebugorg/tcl.git "$(cat tk/uber/tcl.sha)"
+          git -C tcl checkout -q FETCH_HEAD
+          touch tk/generic/tkStubInit.c
+          P="$RUNNER_TEMP/build/tcltk"
+          echo "P=$P" >> $GITHUB_ENV
+          echo "NAME=tcltk-uber-${TAG#uber-}-macos-arm64" >> $GITHUB_ENV
+      - name: Build Tcl
+        working-directory: tcl/unix
+        run: |
+          ./configure "--prefix=$P" || { cat config.log; exit 1; }
+          make -j4 all
+          make install
+      - name: Build Tk (Aqua)
+        working-directory: tk/unix
+        run: |
+          ./configure --enable-aqua --with-tcl="$GITHUB_WORKSPACE/tcl/unix" "--prefix=$P" || { cat config.log; exit 1; }
+          make -j4 binaries libraries
+          make install
+      - name: Make library paths relative
+        run: |
+          find "$P" -type f | while read -r f; do
+            file -b "$f" | grep -q Mach-O || continue
+            rel=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], os.path.dirname(sys.argv[2])))' "$P/lib" "$f")
+            case "$f" in */bin/*) base="@executable_path/$rel" ;; *) base="@loader_path/$rel" ;; esac
+            case "$f" in *.dylib) install_name_tool -id "@rpath/$(basename "$f")" "$f" ;; esac
+            for d in $(otool -L "$f" | awk 'NR>1 {print $1}' | grep "^$P/lib/"); do
+              install_name_tool -change "$d" "$base/$(basename "$d")" "$f"
+            done
+            codesign -f -s - "$f"
+          done
+          ln -sf tclsh9.1 "$P/bin/tclsh"
+          ln -sf wish9.2 "$P/bin/wish"
+          sed -e "s/@TAG@/$TAG/" -e "s/@PLATFORM@/macos arm64/" \
+            -e "s/@TCLSHA@/$(cat tk/uber/tcl.sha)/" tk/uber/README.txt > "$P/README.txt"
+          mkdir -p "$RUNNER_TEMP/moved"
+          mv "$P" "$RUNNER_TEMP/moved/tcltk"
+          echo "Q=$RUNNER_TEMP/moved/tcltk" >> $GITHUB_ENV
+      - name: Smoke test
+        run: |
+          echo 'puts [info patchlevel]; puts [package require Tk]; puts [tk windowingsystem]; exit' \
+            | "$Q/bin/wish9.2" | tee out.txt
+          grep -qx 9.2a0 out.txt && grep -qx aqua out.txt
+      - name: Pack
+        run: |
+          mkdir dist
+          tar -C "$RUNNER_TEMP/moved" -czf "dist/$NAME.tar.gz" tcltk
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: dist/*
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Checkout Tk
+        uses: actions/checkout@v4
+        with:
+          path: tk
+      - name: Checkout Tcl
+        shell: bash
+        run: |
+          git init -q tcl
+          git -C tcl fetch -q --depth 1 https://github.com/beetlebugorg/tcl.git "$(cat tk/uber/tcl.sha)"
+          git -C tcl checkout -q FETCH_HEAD
+          echo "NAME=tcltk-uber-${TAG#uber-}-windows-x86_64" >> $GITHUB_ENV
+      - name: Init MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Set paths
+        shell: bash
+        run: |
+          echo "TCLDIR=$(cygpath -w "$PWD/tcl")" >> $GITHUB_ENV
+          mkdir -p "$(cygpath -u "$RUNNER_TEMP")/build/tcltk"
+          echo "INSTALLDIR=$(cygpath -w "$RUNNER_TEMP")\build\tcltk" >> $GITHUB_ENV
+      - name: Build Tcl
+        working-directory: tcl/win
+        run: |
+          &nmake -f makefile.vc release install
+          if ($lastexitcode -ne 0) { throw "nmake exit code: $lastexitcode" }
+      - name: Build Tk
+        working-directory: tk/win
+        run: |
+          &nmake -f makefile.vc release install
+          if ($lastexitcode -ne 0) { throw "nmake exit code: $lastexitcode" }
+      - name: Move the prefix
+        shell: bash
+        run: |
+          P=$(cygpath -u "$INSTALLDIR")
+          sed -e "s/@TAG@/$TAG/" -e "s/@PLATFORM@/windows x86_64/" \
+            -e "s/@TCLSHA@/$(cat tk/uber/tcl.sha)/" tk/uber/README.txt > "$P/README.txt"
+          mkdir -p "$RUNNER_TEMP/moved"
+          mv "$P" "$(cygpath -u "$RUNNER_TEMP")/moved/tcltk"
+          ls "$(cygpath -u "$RUNNER_TEMP")/moved/tcltk/bin"
+      - name: Smoke test
+        shell: bash
+        run: |
+          Q="$(cygpath -u "$RUNNER_TEMP")/moved/tcltk"
+          wish=$(ls "$Q"/bin/wish*.exe | head -1)
+          out="$(cygpath -w "$RUNNER_TEMP")\\smoke.txt"
+          timeout 120 "$wish" "$(cygpath -w tk/uber/smoke.tcl)" "$out" || true
+          cat "$(cygpath -u "$out")"
+          grep -q 9.2a0 "$(cygpath -u "$out")"
+          grep -q win32 "$(cygpath -u "$out")"
+      - name: Pack
+        shell: bash
+        run: |
+          mkdir dist
+          (cd "$(cygpath -u "$RUNNER_TEMP")/moved" && 7z a -tzip -bd "$GITHUB_WORKSPACE/dist/$NAME.zip" tcltk > /dev/null)
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: dist/*
+
+  release:
+    needs: [linux, macos, windows]
+    if: startsWith(github.ref, 'refs/tags/uber-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout Tk
+        uses: actions/checkout@v4
+        with:
+          path: tk
+          fetch-depth: 0
+      - name: Checkout Tcl
+        run: |
+          git clone -q --filter=blob:none https://github.com/beetlebugorg/tcl.git tcl
+          git -C tcl checkout -q "$(cat tk/uber/tcl.sha)"
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+          cd ..
+          # prs REPO DIR: each PR whose head commit is in the checked-out tree.
+          prs() {
+            gh pr list -R "$1" --state all --limit 200 --json number,title,headRefOid \
+              -q '.[] | "\(.number)\t\(.headRefOid)\t\(.title)"' | sort -n |
+            while IFS="$(printf '\t')" read -r n oid title; do
+              git -C "$2" merge-base --is-ancestor "$oid" HEAD 2>/dev/null &&
+                echo "- $1#$n $title"
+            done
+            true
+          }
+          tclsha=$(cat tk/uber/tcl.sha)
+          {
+            echo "A test build of Tcl 9.1 and Tk 9.2a0 with the changes of the beetlebugorg forks. Each archive has a README.txt."
+            echo
+            echo "Tk: tag $TAG, commit $(git -C tk rev-parse --short=10 HEAD)"
+            echo
+            echo "### Tk pull requests in this build"
+            prs beetlebugorg/tk tk
+            echo
+            echo "### Tcl: commit ${tclsha:0:10} of the uber branch"
+            prs beetlebugorg/tcl tcl
+            echo
+            echo "Merge commits of Tcl uber:"
+            echo '```'
+            git -C tcl log --first-parent --merges --format='%h %s' origin/base-5002dc1..HEAD
+            echo '```'
+            echo
+            echo "The Linux archives have the X11 Tk in bin/ and the Wayland Tk in wayland/bin/."
+          } > notes.md
+          cat notes.md
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease \
+            --title "Tcl/Tk uber $TAG" --notes-file notes.md --verify-tag dist/*
