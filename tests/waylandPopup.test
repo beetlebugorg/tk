@@ -110,6 +110,191 @@ test waylandPopup-1.1 {popups are placed next to their anchor} -constraints {
     unset -nocomplain places small tall over tx ty tw th
 } -result {1 {40 50 1 1} {40 51} window 0 {40 180 1 1} 1 0 {30 40 0 0} {30 40} {30 40}}
 
+#
+# CLEANUP
+#
+
+# Runs a script in a child tktest and returns the text after RESULT in its
+# output, or the output when there is no RESULT (for example after a crash).
+proc childResult {body} {
+    set script [makeFile $body child.tcl]
+    try {
+	set out [exec -ignorestderr [interpreter] $script 2>@1]
+    } on error msg {
+	set out $msg
+    } finally {
+	removeFile child.tcl
+    }
+    if {[regexp {RESULT ([^\n]*)} $out -> res]} {
+	return $res
+    }
+    return "no result: $out"
+}
+
+rename popupPlaces {}
+unset popupScript
+# The child has a menubar with File (a cascade with a submenu) and Edit.
+# It sends keys through the Wayland key path (testwaylandkey) and prints the active entry of the menubar after
+# each key: Alt+E, Escape, F10, Right, F10, then F10, Down, Right (into the
+# submenu), Escape, Escape.
+set menuKeyScript {
+    menu .mb -tearoff 0
+    menu .mb.f -tearoff 0
+    menu .mb.f.s -tearoff 0
+    .mb.f.s add command -label Inner
+    .mb.f add cascade -label Sub -menu .mb.f.s
+    .mb.f add command -label Other
+    menu .mb.e -tearoff 0
+    .mb.e add command -label Undo
+    .mb add cascade -label File -underline 0 -menu .mb.f
+    .mb add cascade -label Edit -underline 0 -menu .mb.e
+    . configure -menu .mb
+    wm geometry . 300x200
+    update
+    after 300
+    update
+    # Alt+E goes through the bindings of the focus window.
+    focus -force .
+    update
+    set bar [lsearch -inline [winfo children .] .#*]
+    set keys {{Alt+E 18 4} {Esc 1 0} {F10 68 0} {Right 106 0} {F10 68 0}
+	{F10 68 0} {Down 108 0} {Right 106 0} {Esc 1 0} {Esc 1 0}}
+    set res {}
+    foreach k $keys {
+	lassign $k name code mods
+	testwaylandkey . $code $mods
+	update
+	after 50
+	update
+	set a [$bar index active]
+	lappend res [expr {$a in {"" none} ? "-" : [$bar entrycget $a -label]}]
+    }
+    puts "RESULT $res"
+    exit
+}
+
+test waylandPopup-3.1 {menubar keys: Alt+letter, F10, arrows, and Escape by level} -constraints {
+    wayland
+} -body {
+    childResult $menuKeyScript
+} -result {Edit - File Edit - File File File File -}
+
+test waylandPopup-3.2 {a toplevel with a menubar that waits for its map is destroyed} -constraints {
+    wayland
+} -body {
+    childResult {
+	foreach t {.a .b} {
+	    toplevel $t
+	    wm withdraw $t
+	    menu $t.m -tearoff 0
+	    $t.m add command -label X -underline 0
+	    $t configure -menu $t.m
+	}
+	update
+	destroy .a
+	after 300
+	update
+	# The menubar of .b is made when .b is mapped.
+	wm deiconify .b
+	update
+	after 300
+	update
+	puts "RESULT [winfo exists .a] [::tk::wayland::menubarkey .b x]"
+	exit
+    }
+} -result {0 1}
+
+test waylandPopup-3.3 {the toplevel of a menubar that the keys drive is destroyed} -constraints {
+    wayland
+} -body {
+    childResult {
+	menu .mb -tearoff 0
+	menu .mb.f -tearoff 0
+	.mb.f add command -label One
+	.mb add cascade -label File -underline 0 -menu .mb.f
+	toplevel .t
+	.t configure -menu .mb
+	wm geometry .t 300x200
+	update
+	after 300
+	update
+	focus -force .t
+	update
+	# Alt+F posts the menu of File; then .t goes away, and Escape
+	# comes to ".".
+	testwaylandkey .t 33 4
+	update
+	destroy .t
+	update
+	testwaylandkey . 1 0
+	update
+	puts "RESULT [winfo exists .t]"
+	exit
+    }
+} -result {0}
+
+test waylandPopup-3.4 {the menubar is replaced and removed} -constraints {
+    wayland
+} -body {
+    childResult {
+	menu .m1 -tearoff 0
+	.m1 add command -label A -underline 0
+	menu .m2 -tearoff 0
+	.m2 add command -label B -underline 0
+	. configure -menu .m1
+	update
+	after 200
+	update
+	. configure -menu .m2
+	update
+	set r [::tk::wayland::menubarkey . b]
+	. configure -menu {}
+	update
+	lappend r [::tk::wayland::menubarkey . b]
+	. configure -menu .m1
+	update
+	after 200
+	update
+	lappend r [::tk::wayland::menubarkey . a]
+	puts "RESULT $r"
+	exit
+    }
+} -result {1 0 1}
+
+test waylandPopup-5.1 {a menu with a posted cascade is posted again and destroyed} -constraints {
+    wayland
+} -body {
+    childResult {
+	menu .m -tearoff 0
+	menu .m.c -tearoff 0
+	.m.c add command -label Inner
+	.m add cascade -label Sub -menu .m.c
+	.m add command -label Other
+	wm geometry . 300x200
+	update
+	after 200
+	update
+	.m post 20 20
+	update
+	.m postcascade 0
+	update
+	.m unpost
+	update
+	.m post 40 40
+	.m postcascade 0
+	update
+	destroy .m
+	update
+	# A menu that is still posted at the exit.
+	menu .n -tearoff 0
+	.n add command -label Stay
+	.n post 30 30
+	update
+	puts "RESULT [winfo exists .m]"
+	exit
+    }
+} -result 0
+
 test waylandPopup-4.1 {a posted menu does not keep memory after it closes} -constraints {
     wayland
 } -setup {
@@ -144,13 +329,6 @@ test waylandPopup-4.1 {a posted menu does not keep memory after it closes} -cons
     destroy .wp41
     rename Rss {}
 } -result 1
-
-#
-# CLEANUP
-#
-
-rename popupPlaces {}
-unset popupScript
 
 cleanupTests
 return

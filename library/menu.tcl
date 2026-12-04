@@ -1196,6 +1196,11 @@ proc ::tk::TraverseToMenu {w char} {
 	}
 	set w [winfo parent $w]
     }
+    if {[tk windowingsystem] eq "wayland"
+	    && [::tk::wayland::menubarkey [winfo toplevel $w] $char]} {
+	# The menubar of Wayland is drawn by Tk, not by a menu window.
+	return 1
+    }
     set w [MenuFind [winfo toplevel $w] $char]
     if {$w eq ""} {
 	return 0
