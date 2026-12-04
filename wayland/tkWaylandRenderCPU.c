@@ -946,13 +946,14 @@ Triangle(
 {
     CPUSurface *s = ra->s;
     const NVGvertex *p0 = a, *p1 = b, *p2 = v2;
-    float cross = (b->x - a->x) * (v2->y - a->y) - (b->y - a->y) * (v2->x - a->x);
+    double cross = ((double) b->x - a->x) * ((double) v2->y - a->y)
+	    - ((double) b->y - a->y) * ((double) v2->x - a->x);
     int front, x0, x1, y0, y1, x, y;
     int edgeAA = (ra->c->flags & TKWL_ANTIALIAS) != 0;
     int tl0, tl1, tl2;
-    float area;
+    double area;
 
-    if (cross == 0.0f || !isfinite(cross)) {
+    if (cross == 0.0 || !isfinite(cross)) {
 	return;
     }
 
@@ -962,11 +963,11 @@ Triangle(
      * cross product here.
      */
 
-    front = cross < 0.0f;
+    front = cross < 0.0;
     if (ra->pass->cull && !front) {
 	return;
     }
-    if (cross < 0.0f) {
+    if (cross < 0.0) {
 	const NVGvertex *t = p1;
 
 	p1 = p2;
@@ -994,31 +995,35 @@ Triangle(
     tl1 = TopLeft(p0->x - p2->x, p0->y - p2->y);
     tl2 = TopLeft(p1->x - p0->x, p1->y - p0->y);
     for (y = y0; y < y1; y++) {
-	float py = y + 0.5f;
+	double py = y + 0.5;
 
 	for (x = x0; x < x1; x++) {
-	    float px = x + 0.5f;
-	    float e0 = (p2->x - p1->x) * (py - p1->y) - (p2->y - p1->y) * (px - p1->x);
-	    float e1 = (p0->x - p2->x) * (py - p2->y) - (p0->y - p2->y) * (px - p2->x);
-	    float e2 = (p1->x - p0->x) * (py - p0->y) - (p1->y - p0->y) * (px - p0->x);
+	    double px = x + 0.5;
+	    double e0 = ((double) p2->x - p1->x) * (py - p1->y)
+		    - ((double) p2->y - p1->y) * (px - p1->x);
+	    double e1 = ((double) p0->x - p2->x) * (py - p2->y)
+		    - ((double) p0->y - p2->y) * (px - p2->x);
+	    double e2 = ((double) p1->x - p0->x) * (py - p0->y)
+		    - ((double) p1->y - p0->y) * (px - p0->x);
 	    size_t i = (size_t) y * s->width + x;
 	    unsigned char *st;
 	    float col[4];
 
-	    if (e0 < 0.0f || (e0 == 0.0f && !tl0)
-		    || e1 < 0.0f || (e1 == 0.0f && !tl1)
-		    || e2 < 0.0f || (e2 == 0.0f && !tl2)) {
+	    if (e0 < 0.0 || (e0 == 0.0 && !tl0)
+		    || e1 < 0.0 || (e1 == 0.0 && !tl1)
+		    || e2 < 0.0 || (e2 == 0.0 && !tl2)) {
 		continue;
 	    }
 	    if (s->mask && s->mask[i]) {
 		continue;
 	    }
 	    if (ra->pass->color || ra->frag->strokeThr > -1.0f) {
-		float l0 = e0 / area, l1 = e1 / area, l2 = e2 / area;
-		float u = l0 * p0->u + l1 * p1->u + l2 * p2->u;
-		float v = l0 * p0->v + l1 * p1->v + l2 * p2->v;
+		double l0 = e0 / area, l1 = e1 / area, l2 = e2 / area;
+		double u = l0 * p0->u + l1 * p1->u + l2 * p2->u;
+		double v = l0 * p0->v + l1 * p1->v + l2 * p2->v;
 
-		if (!Shade(edgeAA, ra->frag, ra->img, px, py, u, v, col)) {
+		if (!Shade(edgeAA, ra->frag, ra->img, (float) px, (float) py,
+			(float) u, (float) v, col)) {
 		    continue;
 		}
 	    }
