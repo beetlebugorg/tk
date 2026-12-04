@@ -6,6 +6,8 @@ on:
   push:
     branches:
     - "wl-render-*"
+    - "wl-notify-*"
+    - "wl-xmode-*"
 permissions:
   contents: read
 defaults:
