@@ -704,10 +704,12 @@ SDBUSD_LIBS
 SDBUSD_CFLAGS
 GLES_LIBS
 GLES_CFLAGS
+WAYLAND_PROTOCOLS_DIR
+WAYLAND_SCANNER
 LIBDECOR_LIBS
 LIBDECOR_CFLAGS
-GLFW_LIBS
-GLFW_CFLAGS
+EGL_LIBS
+EGL_CFLAGS
 XKBCOMMON_LIBS
 XKBCOMMON_CFLAGS
 WAYLAND_EGL_LIBS
@@ -1504,8 +1506,7 @@ Optional Features:
                           on)
   --enable-symbols        build with debugging symbols (default: off)
   --enable-aqua=yes|no    use Aqua windowingsystem on Mac OS X (default: no)
-  --enable-wayland        use Wayland (with GLFW) instead of X11 (default:
-                          off)
+  --enable-wayland        use Wayland instead of X11 (default: off)
   --enable-bidi           enable bidirectional/RTL text support using
                           SheenBidi (default: yes)
   --enable-xft            use freetype/fontconfig/xft for antialiased fonts
@@ -8250,10 +8251,12 @@ WAYLAND_EGL_CFLAGS=""
 WAYLAND_EGL_LIBS=""
 XKBCOMMON_CFLAGS=""
 XKBCOMMON_LIBS=""
-GLFW_CFLAGS=""
-GLFW_LIBS=""
+EGL_CFLAGS=""
+EGL_LIBS=""
 LIBDECOR_CFLAGS=""
 LIBDECOR_LIBS=""
+WAYLAND_SCANNER=""
+WAYLAND_PROTOCOLS_DIR=""
 GLES_CFLAGS=""
 GLES_LIBS=""
 SDBUSD_CFLAGS=""
@@ -8404,36 +8407,126 @@ Please install libxkbcommon development package:
   - Arch:            sudo pacman -S libxkbcommon" "$LINENO" 5
         fi
 
-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for glfw3 >= 3.4 with Wayland support" >&5
-printf %s "checking for glfw3 >= 3.4 with Wayland support... " >&6; }
-        if pkg-config --exists "glfw3 >= 3.4"; then
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: glfw3 found" >&5
-printf '%s\n' "glfw3 found" >&6; }
-            GLFW_CFLAGS="$(pkg-config --cflags glfw3)"
-            GLFW_LIBS="$(pkg-config --libs glfw3)"
-            GLFW_LIBS="$GLFW_LIBS -lEGL"
-            GLFW_CFLAGS="$GLFW_CFLAGS -DGLFW_EXPOSE_NATIVE_WAYLAND -DGLFW_EXPOSE_NATIVE_EGL"
-            if pkg-config --exists wayland-client; then
-                found_glfw=yes
-
-printf '%s\n' "#define HAVE_GLFW 1" >>confdefs.h
-
-            else
-                found_glfw=no
-                as_fn_error $? "GLFW found but Wayland support not detected (missing wayland-client)
-Please rebuild GLFW with Wayland support enabled." "$LINENO" 5
-                GLFW_CFLAGS=""
-                GLFW_LIBS=""
-            fi
+        #--------------------------------------------------------------------
+        # wayland-scanner and wayland-protocols: the Makefile generates the
+        # code of the protocols that Tk uses from their XML files.
+        #--------------------------------------------------------------------
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for wayland-scanner" >&5
+printf %s "checking for wayland-scanner... " >&6; }
+        WAYLAND_SCANNER="`pkg-config --variable=wayland_scanner wayland-scanner 2>/dev/null`"
+        if test -z "$WAYLAND_SCANNER"; then
+            WAYLAND_SCANNER="`command -v wayland-scanner 2>/dev/null`"
+        fi
+        if test -n "$WAYLAND_SCANNER"; then
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $WAYLAND_SCANNER" >&5
+printf '%s\n' "$WAYLAND_SCANNER" >&6; }
         else
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: glfw3 not found" >&5
-printf '%s\n' "glfw3 not found" >&6; }
-            found_glfw=no
-            as_fn_error $? "glfw3 >= 3.4 with Wayland support is required when building the Wayland backend.
-Please install GLFW development package with Wayland support:
-  - Debian/Ubuntu:   sudo apt install libglfw3-dev
-  - Fedora/RHEL:     sudo dnf install glfw-devel
-  - Arch:            sudo pacman -S glfw-wayland" "$LINENO" 5
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+            as_fn_error $? "wayland-scanner is required when building the Wayland backend.
+Please install the Wayland development tools:
+  - Debian/Ubuntu:   sudo apt install libwayland-bin
+  - Fedora/RHEL:     sudo dnf install wayland-devel
+  - Arch:            sudo pacman -S wayland" "$LINENO" 5
+        fi
+
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for wayland-protocols >= 1.32" >&5
+printf %s "checking for wayland-protocols >= 1.32... " >&6; }
+        if pkg-config --exists "wayland-protocols >= 1.32"; then
+            WAYLAND_PROTOCOLS_DIR="`pkg-config --variable=pkgdatadir wayland-protocols`"
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $WAYLAND_PROTOCOLS_DIR" >&5
+printf '%s\n' "$WAYLAND_PROTOCOLS_DIR" >&6; }
+        else
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf '%s\n' "no" >&6; }
+            as_fn_error $? "wayland-protocols >= 1.32 is required when building the Wayland backend.
+Please install the wayland-protocols package:
+  - Debian/Ubuntu:   sudo apt install wayland-protocols
+  - Fedora/RHEL:     sudo dnf install wayland-protocols-devel
+  - Arch:            sudo pacman -S wayland-protocols" "$LINENO" 5
+        fi
+
+        # EGL (the GL contexts of the windows, on wl_egl_window surfaces)
+        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for EGL" >&5
+printf %s "checking for EGL... " >&6; }
+        if pkg-config --exists egl; then
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf '%s\n' "yes" >&6; }
+            EGL_CFLAGS="`pkg-config --cflags egl`"
+            EGL_LIBS="`pkg-config --libs egl`"
+            found_egl=yes
+        else
+            ac_fn_c_check_header_compile "$LINENO" "EGL/egl.h" "ac_cv_header_EGL_egl_h" "$ac_includes_default"
+if test "x$ac_cv_header_EGL_egl_h" = xyes
+then :
+  have_egl_header=yes
+else case e in #(
+  e) have_egl_header=no ;;
+esac
+fi
+
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for eglGetDisplay in -lEGL" >&5
+printf %s "checking for eglGetDisplay in -lEGL... " >&6; }
+if test ${ac_cv_lib_EGL_eglGetDisplay+y}
+then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e) ac_check_lib_save_LIBS=$LIBS
+LIBS="-lEGL  $LIBS"
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+/* Override any GCC internal prototype to avoid an error.
+   Use char because int might match the return type of a GCC
+   builtin and then its argument prototype would still apply.
+   The 'extern "C"' is for builds by C++ compilers;
+   although this is not generally supported in C code supporting it here
+   has little cost and some practical benefit (sr 110532).  */
+#ifdef __cplusplus
+extern "C"
+#endif
+char eglGetDisplay (void);
+int
+main (void)
+{
+return eglGetDisplay ();
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_lib_EGL_eglGetDisplay=yes
+else case e in #(
+  e) ac_cv_lib_EGL_eglGetDisplay=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+LIBS=$ac_check_lib_save_LIBS ;;
+esac
+fi
+{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_EGL_eglGetDisplay" >&5
+printf '%s\n' "$ac_cv_lib_EGL_eglGetDisplay" >&6; }
+if test "x$ac_cv_lib_EGL_eglGetDisplay" = xyes
+then :
+  have_egl_lib=yes
+else case e in #(
+  e) have_egl_lib=no ;;
+esac
+fi
+
+            if test "$have_egl_header" = yes && test "$have_egl_lib" = yes; then
+                EGL_LIBS="-lEGL"
+                found_egl=yes
+            else
+                found_egl=no
+                as_fn_error $? "EGL is required when building the Wayland backend.
+Please install the EGL development package:
+  - Debian/Ubuntu:   sudo apt install libegl-dev
+  - Fedora/RHEL:     sudo dnf install mesa-libEGL-devel
+  - Arch:            sudo pacman -S libglvnd" "$LINENO" 5
+            fi
         fi
 
         #--------------------------------------------------------------------
@@ -8668,7 +8761,7 @@ printf '%s\n' "$as_me: NanoVG will be built from bundled sources in wayland/nano
         if test "$found_wayland" = yes \
            && test "$found_wayland_egl" = yes \
            && test "$found_xkbcommon" = yes \
-           && test "$found_glfw" = yes \
+           && test "$found_egl" = yes \
            && test "$found_libdecor" = yes \
            && test "$found_gles" = yes \
            && test "$found_fontconfig" = yes \
@@ -8678,8 +8771,8 @@ printf '%s\n' "$as_me: NanoVG will be built from bundled sources in wayland/nano
 
             TK_USE_WAYLAND=1
 
-            WAYLAND_CFLAGS="$WAYLAND_CLIENT_CFLAGS $WAYLAND_EGL_CFLAGS $XKBCOMMON_CFLAGS $GLFW_CFLAGS $LIBDECOR_CFLAGS $GLES_CFLAGS $FONTCONFIG_CFLAGS $SDBUSD_CFLAGS $HB_CFLAGS $ATK_CFLAGS"
-            WAYLAND_LIBS="$WAYLAND_CLIENT_LIBS $WAYLAND_EGL_LIBS $LIBDECOR_LIBS $HB_LIBS $ATK_LIBS"
+            WAYLAND_CFLAGS="$WAYLAND_CLIENT_CFLAGS $WAYLAND_EGL_CFLAGS $XKBCOMMON_CFLAGS $EGL_CFLAGS $LIBDECOR_CFLAGS $GLES_CFLAGS $FONTCONFIG_CFLAGS $SDBUSD_CFLAGS $HB_CFLAGS $ATK_CFLAGS"
+            WAYLAND_LIBS="$WAYLAND_CLIENT_LIBS $WAYLAND_EGL_LIBS $EGL_LIBS $LIBDECOR_LIBS $HB_LIBS $ATK_LIBS"
             # NOTE: libspeechd is NOT added here.  It is added to LIBS
             # after the accessibility check below, only if enabled.
 
@@ -8687,8 +8780,8 @@ printf '%s\n' "#define TK_USE_WAYLAND 1" >>confdefs.h
 
             TK_WINDOWINGSYSTEM=WAYLAND
 
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: Wayland backend enabled with GLFW + libdecor + OpenGL ES + fontconfig + sd-bus + wayland-egl + HarfBuzz + ATK + native clipboard" >&5
-printf '%s\n' "$as_me: Wayland backend enabled with GLFW + libdecor + OpenGL ES + fontconfig + sd-bus + wayland-egl + HarfBuzz + ATK + native clipboard" >&6;}
+            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: Wayland backend enabled with libwayland-client + libdecor + EGL + OpenGL ES + fontconfig + sd-bus + wayland-egl + HarfBuzz + ATK + native clipboard" >&5
+printf '%s\n' "$as_me: Wayland backend enabled with libwayland-client + libdecor + EGL + OpenGL ES + fontconfig + sd-bus + wayland-egl + HarfBuzz + ATK + native clipboard" >&6;}
         else
             as_fn_error $? "Wayland backend requested but one or more required components missing.
 
@@ -8697,18 +8790,18 @@ Required (all mandatory when --enable-wayland is used):
   - wayland-cursor >= 1.18
   - wayland-egl >= 1.18
   - xkbcommon >= 0.5.0
-  - glfw3 >= 3.4 with Wayland support
+  - EGL
   - libdecor-0 >= 0.1.0
   - glesv2 (OpenGL ES 3.0)
   - fontconfig >= 2.12
   - libsystemd (sd-bus)
   - HarfBuzz >= 2.8.2
   - ATK + Atk-bridge (accessibility)
-  - wayland-protocols
+  - wayland-protocols >= 1.32 and wayland-scanner
 
 On Debian/Ubuntu:
   sudo apt install wayland-protocols libwayland-dev \
-    libxkbcommon-dev libglfw3-dev libgles2-mesa-dev \
+    libxkbcommon-dev libegl-dev libgles2-mesa-dev \
     libdecor-0-dev libfontconfig-dev libsystemd-dev \
     libharfbuzz-dev libatk1.0-dev libatk-bridge2.0-dev \
     libwayland-egl1
@@ -8740,6 +8833,8 @@ fi
 # there, leaving literal @VAR@ in the generated Makefile which clang then
 # tries to open as filenames. Initialised to "" above; filled in only when
 # --enable-wayland actually runs.
+
+
 
 
 

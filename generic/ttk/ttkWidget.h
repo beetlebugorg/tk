@@ -261,6 +261,9 @@ MODULE_SCOPE int Ttk_PlatformInit(Tcl_Interp *);
 #elif defined(MAC_OSX_TK)
 #define Ttk_PlatformInit Ttk_MacOSXPlatformInit
 MODULE_SCOPE int Ttk_PlatformInit(Tcl_Interp *);
+#elif defined(TK_USE_WAYLAND)
+#define Ttk_PlatformInit Ttk_WaylandPlatformInit
+MODULE_SCOPE int Ttk_PlatformInit(Tcl_Interp *);
 #else
 #define Ttk_PlatformInit(interp) /* TTK_X11PlatformInit() */
 #endif

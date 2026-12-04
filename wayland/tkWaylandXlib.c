@@ -1,7 +1,7 @@
 /*
  * tkWaylandXlib.c --
  *
- *	Xlib emulation layer for the Wayland/GLFW/NanoVG Tk port.
+ *	Xlib emulation layer for the Wayland/NanoVG Tk port.
  *  Many of these functions are no-op for compatibility. Some Xlib
  *  emulation functions are contained in other files where they are
  *  more relevant or contain acutal functionality (tkWaylandWm.c,
@@ -604,7 +604,7 @@ XWindowEvent(
     TCL_UNUSED(long),
     TCL_UNUSED(XEvent *))
 {
-    /* No-op - event handling via GLFW. */
+    /* No-op on Wayland. */
     return 0;
 }
 
@@ -770,7 +770,7 @@ XkbKeycodeToKeysym(
     TCL_UNUSED(int),
     TCL_UNUSED(int))
 {
-    /* No-op - keyboard mapping handled by GLFW. */
+    /* No-op on Wayland. */
     (void)kc;  /* Suppress unused parameter warning */
     return NoSymbol;
 }
@@ -847,7 +847,7 @@ XFilterEvent(
     TCL_UNUSED(XEvent *),
     TCL_UNUSED(Window))
 {
-    /* No-op - event filtering handled by GLFW. */
+    /* No-op on Wayland. */
     return False;
 }
 
@@ -923,7 +923,7 @@ XKeycodeToKeysym(
     unsigned int kc,  /* Note: unsigned int, not KeyCode */
     TCL_UNUSED(int))
 {
-    /* No-op - keyboard mapping handled by GLFW. */
+    /* No-op on Wayland. */
     (void)kc;  /* Suppress unused parameter warning */
     return NoSymbol;
 }
@@ -1066,7 +1066,7 @@ XSelectInput(
     TCL_UNUSED(Window),
     TCL_UNUSED(long))
 {
-    /* No-op - event selection handled by GLFW/Tk. */
+    /* No-op on Wayland. */
     return 0;
 }
 
@@ -1209,7 +1209,7 @@ XCreatePixmapCursor(
     TCL_UNUSED(unsigned int),
     TCL_UNUSED(unsigned int))
 {
-    /* No-op - cursor creation handled by GLFW. */
+    /* No-op on Wayland. */
     return 0;
 }
 
@@ -1267,7 +1267,7 @@ XWithdrawWindow(
     TCL_UNUSED(Window),
     TCL_UNUSED(int))
 {
-    /* No-op - window withdrawal handled by GLFW/Tk. */
+    /* No-op on Wayland. */
     return 0;
 }
 
@@ -1356,7 +1356,7 @@ XCreateGlyphCursor(
     TCL_UNUSED(const XColor *), /* fc */
     TCL_UNUSED(const XColor *)) /* bc */
 {
-    /* No-op - cursor creation handled by GLFW. */
+    /* No-op on Wayland. */
     return 0;
 }
 
@@ -1437,7 +1437,7 @@ XLookupString(
     TCL_UNUSED(KeySym *),
     TCL_UNUSED(XComposeStatus *))
 {
-    /* No-op - keyboard input handled by GLFW. */
+    /* No-op on Wayland. */
     return 0;
 }
 
@@ -1666,7 +1666,7 @@ XPutBackEvent(
     TCL_UNUSED(Display *),
     TCL_UNUSED(XEvent *))
 {
-    /* No-op - event queue managed by GLFW. */
+    /* No-op on Wayland. */
     return 0;
 }
 
@@ -1717,7 +1717,7 @@ XFreeCursor(
     TCL_UNUSED(Display *),
     TCL_UNUSED(Cursor))
 {
-    /* No-op - cursor destruction handled by GLFW. */
+    /* No-op on Wayland. */
     return 0;
 }
 
@@ -1877,7 +1877,7 @@ int
 XRefreshKeyboardMapping(
     TCL_UNUSED(XMappingEvent *))
 {
-    /* No-op - keyboard mapping handled by GLFW. */
+    /* No-op on Wayland. */
     return 0;
 }
 
@@ -2087,7 +2087,7 @@ XNextEvent(
     TCL_UNUSED(Display *),
     TCL_UNUSED(XEvent *))
 {
-    /* No-op - event handling via GLFW. */
+    /* No-op on Wayland. */
     return 0;
 }
 
@@ -2111,7 +2111,7 @@ int
 XFlush(
     TCL_UNUSED(Display *))
 {
-    /* No-op - GLFW handles flushing. */
+    /* No-op: the notifier flushes the connection. */
     return 0;
 }
 
@@ -2135,7 +2135,7 @@ XModifierKeymap*
 XGetModifierMapping(
     TCL_UNUSED(Display *))
 {
-    /* No-op - modifier mapping handled by GLFW. */
+    /* No-op on Wayland. */
     return NULL;
 }
 
@@ -2481,7 +2481,7 @@ XGetInputFocus(
     TCL_UNUSED(Window *),
     TCL_UNUSED(int *))
 {
-    /* No-op - input focus tracked by GLFW. */
+    /* No-op on Wayland. */
     return 0;
 }
 

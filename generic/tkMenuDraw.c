@@ -471,6 +471,10 @@ TkRecomputeMenu(
     }
 }
 
+#ifdef TK_USE_WAYLAND
+MODULE_SCOPE void	TkWaylandMenuEventuallyRedraw(TkMenu *menuPtr);
+#endif
+
 /*
  *----------------------------------------------------------------------
  *
@@ -507,6 +511,16 @@ TkEventuallyRedrawMenu(
 	    menuPtr->entries[i]->entryFlags |= ENTRY_NEEDS_REDISPLAY;
 	}
     }
+#ifdef TK_USE_WAYLAND
+    /*
+     * On Wayland, a posted menu is a popup surface, and its window is not
+     * mapped.  The port redraws the popup.
+     */
+    if (!Tk_IsMapped(menuPtr->tkwin)) {
+	TkWaylandMenuEventuallyRedraw(menuPtr);
+	return;
+    }
+#endif
     if (!Tk_IsMapped(menuPtr->tkwin)
 	    || (menuPtr->menuFlags & REDRAW_PENDING)) {
 	return;
