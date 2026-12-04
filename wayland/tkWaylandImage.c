@@ -35,10 +35,15 @@
 #undef XDestroyImage
 #endif
 
-/* Forward declarations for XImage function pointers. */
+/* Forward declarations. */
 static int              DestroyImage(XImage *imagePtr);
 static unsigned long    ImageGetPixel(XImage *image, int x, int y);
 static int              PutPixel(XImage *image, int x, int y, unsigned long pixel);
+static int              GetFramebuffer(Drawable drawable,
+                            GLFWwindow **glfwWindowPtr,
+                            NVGLUframebuffer **fbPtr, int *fbWidthPtr,
+                            int *fbHeightPtr, float *scalePtr, int *xPtr,
+                            int *yPtr);
 
 
 /*
@@ -464,6 +469,83 @@ TkpPutRGBAImage(
 /*
  *----------------------------------------------------------------------
  *
+ * GetFramebuffer --
+ *
+ *      Finds the framebuffer that holds the pixels of a drawable: the
+ *      framebuffer of a pixmap, or the backing store of the toplevel
+ *      that contains a window.
+ *
+ * Results:
+ *      Returns 1 if the drawable has a framebuffer, else 0.  On success
+ *      it stores the GLFW window that owns the GL context, the
+ *      framebuffer, its size in pixels, the number of framebuffer pixels
+ *      in one window pixel, and the origin of the drawable in the
+ *      framebuffer, in window coordinates.
+ *
+ * Side effects:
+ *      None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+GetFramebuffer(
+    Drawable drawable,
+    GLFWwindow **glfwWindowPtr,
+    NVGLUframebuffer **fbPtr,
+    int *fbWidthPtr,
+    int *fbHeightPtr,
+    float *scalePtr,
+    int *xPtr,
+    int *yPtr)
+{
+    GLFWwindow *glfwWindow = NULL;
+    NVGLUframebuffer *fb = NULL;
+    int fbW = 0, fbH = 0;
+    float scale = 1.0f;
+    int x = 0, y = 0;
+
+    if (TkWaylandDrawableIsPixmap(drawable)) {
+        TkWaylandPixmap *pixmapPtr = TkWaylandPixmapFromDrawable(drawable);
+        if (pixmapPtr) {
+            glfwWindow = pixmapPtr->glfwWindow;
+            fb = pixmapPtr->fb;
+            fbW = pixmapPtr->width;
+            fbH = pixmapPtr->height;
+        }
+    } else {
+        TkWindow *winPtr = TkWaylandTkWindowFromDrawable(drawable);
+        while (winPtr && !Tk_IsTopLevel(winPtr)) {
+            x += winPtr->changes.x;
+            y += winPtr->changes.y;
+            winPtr = winPtr->parentPtr;
+        }
+        if (winPtr && winPtr->privatePtr && Tk_Width(winPtr) > 0) {
+            glfwWindow = winPtr->privatePtr->glfwWindow;
+            fb = winPtr->privatePtr->fb;
+            if (glfwWindow) {
+                glfwGetFramebufferSize(glfwWindow, &fbW, &fbH);
+                scale = (float)fbW / Tk_Width(winPtr);
+            }
+        }
+    }
+
+    if (!glfwWindow || !fb || fbW <= 0 || fbH <= 0) {
+        return 0;
+    }
+    *glfwWindowPtr = glfwWindow;
+    *fbPtr = fb;
+    *fbWidthPtr = fbW;
+    *fbHeightPtr = fbH;
+    *scalePtr = scale;
+    *xPtr = x;
+    *yPtr = y;
+    return 1;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * XGetImage --
  *
  *      Copies layout surface pixels back from the GPU to CPU memory storage
@@ -568,38 +650,17 @@ XGetImage(
     memset(imagePtr->data, 0, size);
     _XInitImageFuncPtrs(imagePtr);
 
-    GLFWwindow *glfwWindow = NULL;
-    NVGLUframebuffer *fb = NULL;
-    int fbW = 0, fbH = 0;
-    float scale = 1.0f;
-    int left = x, top = y;	/* In window coordinates. */
+    GLFWwindow *glfwWindow;
+    NVGLUframebuffer *fb;
+    int fbW, fbH;
+    float scale;
+    int left, top;	/* In window coordinates. */
 
-    if (TkWaylandDrawableIsPixmap(drawable)) {
-        TkWaylandPixmap *pixmapPtr = TkWaylandPixmapFromDrawable(drawable);
-        if (pixmapPtr) {
-            glfwWindow = pixmapPtr->glfwWindow;
-            fb = pixmapPtr->fb;
-            fbW = pixmapPtr->width;
-            fbH = pixmapPtr->height;
-        }
-    } else {
-        TkWindow *winPtr = TkWaylandTkWindowFromDrawable(drawable);
-        while (winPtr && !Tk_IsTopLevel(winPtr)) {
-            left += winPtr->changes.x;
-            top += winPtr->changes.y;
-            winPtr = winPtr->parentPtr;
-        }
-        if (winPtr && winPtr->privatePtr && Tk_Width(winPtr) > 0) {
-            glfwWindow = winPtr->privatePtr->glfwWindow;
-            fb = winPtr->privatePtr->fb;
-            if (glfwWindow) {
-                glfwGetFramebufferSize(glfwWindow, &fbW, &fbH);
-                scale = (float)fbW / Tk_Width(winPtr);
-            }
-        }
-    }
+    if (GetFramebuffer(drawable, &glfwWindow, &fb, &fbW, &fbH, &scale,
+            &left, &top)) {
+        left += x;
+        top += y;
 
-    if (glfwWindow && fb && fbW > 0 && fbH > 0) {
         /* The rectangle in framebuffer pixels, clipped to it. */
         int x0 = (int)(left * scale), y0 = (int)(top * scale);
         int x1 = (int)ceilf((left + (int)width) * scale);
