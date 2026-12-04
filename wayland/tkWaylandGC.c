@@ -37,7 +37,7 @@
 #include <X11/Xlibint.h>
 #include <tcl.h>
 #include <wayland-client.h>
-#include "xdg-output-client-protocol.h"
+#include "xdg-output-unstable-v1-client-protocol.h"
 
 #define NANOVG_GLES3 1
 #include "nanovg_gl.h"
