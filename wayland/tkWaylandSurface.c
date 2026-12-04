@@ -829,6 +829,10 @@ TkWlDestroyWindow(
 	}
     }
     win->callbacks = NULL;
+    if (win->frameCallback) {
+	wl_callback_destroy(win->frameCallback);
+	win->frameCallback = NULL;
+    }
     TkWlSeatForgetWindow(win);
     if (currentWindow == win) {
 	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
@@ -892,6 +896,16 @@ TkWlHideWindow(
     win->visible = 0;
     win->hasBuffer = 0;
     win->presented = 0;
+
+    /*
+     * The compositor need not call back for a frame of a surface that it
+     * no longer shows.  The next present must not wait for it.
+     */
+
+    if (win->frameCallback) {
+	wl_callback_destroy(win->frameCallback);
+	win->frameCallback = NULL;
+    }
 }
 
 /*
@@ -1434,8 +1448,81 @@ void
 TkWlSwapBuffers(
     TkWlWindow *win)
 {
+    TkWlRequestFrame(win);
     eglSwapBuffers(eglDpy, win->eglSurface);
     TkWlNoteCommit(win);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlRequestFrame, TkWlFramePending --
+ *
+ *	Frame pacing.  Before a present, Tk asks for a frame callback on
+ *	the commit of the present.  The compositor calls it back when it is
+ *	a good time to draw the next frame: after it showed the frame, or
+ *	never while the window is hidden.  Until then Tk draws into the
+ *	backing store, and the redraws and their damage add up for the
+ *	next present.  TkWlFramePending tells whether that callback is
+ *	still to come, for at most one second.  The callback arrives on the socket of the
+ *	connection, which wakes the notifier, so Tk does not poll for it.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+FrameDone(
+    void *data,
+    struct wl_callback *callback,
+    TCL_UNUSED(uint32_t))	/* time */
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+
+    wl_callback_destroy(callback);
+    if (win->frameCallback == callback) {
+	win->frameCallback = NULL;
+    }
+}
+
+static const struct wl_callback_listener frameListener = {
+    FrameDone
+};
+
+void
+TkWlRequestFrame(
+    TkWlWindow *win)
+{
+    if (win == NULL || win->surface == NULL) {
+	return;
+    }
+    if (win->frameCallback) {
+	if (TkWlFramePending(win)) {
+	    return;
+	}
+
+	/* An old callback: ask again on this commit. */
+	wl_callback_destroy(win->frameCallback);
+    }
+    win->frameCallback = wl_surface_frame(win->surface);
+    wl_callback_add_listener(win->frameCallback, &frameListener, win);
+    win->frameTime = TkWlGetTime();
+}
+
+int
+TkWlFramePending(
+    TkWlWindow *win)
+{
+    if (win == NULL || win->frameCallback == NULL) {
+	return 0;
+    }
+
+    /*
+     * A compositor can keep the callback of a window that it does not
+     * show, for example on another workspace.  After one second, Tk
+     * presents again, so that the window is right when it shows again.
+     */
+
+    return TkWlGetTime() - win->frameTime < 1.0;
 }
 
 /*

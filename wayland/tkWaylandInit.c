@@ -620,6 +620,13 @@ static int renderFBO(
     NVGLUframebuffer *fb = infoPtr->winPtr->privatePtr->fb;
     if (!fb || fb->fbo==0) return 1;
     if (IsUnmappedEmptyRoot(infoPtr->winPtr)) return 1;
+
+    /*
+     * Present at most one frame for each frame callback of the
+     * compositor.  The caller keeps NEEDS_DISPLAY, and the redraws until
+     * the callback add up in the backing store and in the damage.
+     */
+    if (!force && TkWlFramePending(wlWindow)) return 0;
     int fbW,fbH; TkWlMakeContextCurrent(wlWindow); TkWlGetFramebufferSize(wlWindow,&fbW,&fbH);
     if (fbW<=0||fbH<=0) return 1;
     glFlush();
@@ -630,17 +637,15 @@ static int renderFBO(
     glFlush();
     if (!isWlWindowValid(wlWindow)) return 1;
     if (!TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_VISIBLE)) return 1;
-    static double lastSwap=0; double now=TkWlGetTime();
-    if (!force && now-lastSwap<0.008) return 0;  /* throttled: caller keeps NEEDS_DISPLAY */
     if (force || fbW != infoPtr->presentWidth
 	    || fbH != infoPtr->presentHeight) {
 	infoPtr->damageCount = 0;
     }
+    TkWlRequestFrame(wlWindow);
     SwapBuffersWithDamage(wlWindow, infoPtr, fbW, fbH);
     infoPtr->damageCount = 0;
     infoPtr->presentWidth = fbW;
     infoPtr->presentHeight = fbH;
-    lastSwap=TkWlGetTime();
     return 1;
 }
 
@@ -852,40 +857,23 @@ PresentOverridePopup(
  *	Called by TkWaylandSetupProc to display any "dirty" windows whose
  *      backing store framebuffer has been changed by a display proc run by
  *      Tcl_DoOneEvent since the last call to the SetupProc.  The framebuffer
- *      is blitted to the GL back buffer and then gflwSwapBuffers is called.
+ *      is blitted to the GL back buffer and then the buffers are swapped.
+ *      A window whose last frame callback is still to come waits for it
+ *      (see renderFBO).
  *
  * Results:
- *	1 if a visible window was left undisplayed because the last display
- *	or swap was too recent, so that the caller must call again soon;
- *	0 otherwise.
+ *	0: the caller need not call again on a timer.  The frame callbacks
+ *	arrive on the socket of the connection.
  *
  * Side effects:
  *	Updates windows on the screen.
  *----------------------------------------------------------------------
  */
 
-static int
-NeedsDisplaySoon(void)
-{
-    for (TkWlInfo *p=tkWlInfoList; p; p=p->nextPtr) {
-        if ((p->flags & TKWL_NEEDS_DISPLAY) && p->wlWindow
-                && TkWlGetWindowAttrib(p->wlWindow, TKWL_ATTR_VISIBLE)
-                && !TkWlGetWindowAttrib(p->wlWindow, TKWL_ATTR_ICONIFIED)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 MODULE_SCOPE int
 TkWaylandDisplayAllWindows()
 {
-    static double lastDisplay=0;
-    int retry=0;
-    double nowDisp=TkWlGetTime();
     if (shutdownInProgress) return 0;
-    /* Only real displays count: a call with nothing to show must not delay the next one. */
-    if (nowDisp-lastDisplay<0.005) return NeedsDisplaySoon();
     if (tkWlInfoList==NULL) return 0;
 
     /*
@@ -898,7 +886,6 @@ TkWaylandDisplayAllWindows()
         if (TkWaylandWmGetOverridePopup(p->winPtr) != NULL) {
             p->flags &= ~TKWL_NEEDS_DISPLAY;
             PresentOverridePopup(p);
-            lastDisplay=nowDisp;
         }
     }
 
@@ -937,15 +924,16 @@ TkWaylandDisplayAllWindows()
             infoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
             continue;
         }
-        /* If the swap was throttled, leave NEEDS_DISPLAY set and retry. */
+        /*
+         * While the frame callback of the last present is still to come,
+         * keep NEEDS_DISPLAY.  The callback wakes the notifier, so there
+         * is no need to retry on a timer.
+         */
         if (renderFBO(wlWindow, 0)) {
             infoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
-            lastDisplay=nowDisp;
-        } else {
-            retry=1;
         }
     }
-    return retry;
+    return 0;
 }
 
 /*
