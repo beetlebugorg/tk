@@ -2369,8 +2369,9 @@ DrawMenuEntryIndicator(
         /*
          * A posted menu: the box has round corners and sits on whole
          * pixels, with no fill, so that it shows on the menu and on the
-         * fill of the active entry.  The mark is a stroke with round ends, and the dot of
-         * a radio entry is half the size of its circle.
+         * fill of the active entry.  The mark is a stroke with round
+         * ends, and the dot of a radio entry is half the size of its
+         * circle.
          */
         float bx = floorf(left - size / 2.0f);
         float by = floorf(top - size / 2.0f);
