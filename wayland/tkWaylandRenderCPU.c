@@ -44,11 +44,69 @@
  * keeps the back end out of the pixel.
  */
 
+#define CPU_DIRTY 8
+
 typedef struct CPUSurface {
     int width, height;
     unsigned char *pixels;
     unsigned char *mask;
+    int ndirty;			/* Rectangles that changed since the last */
+    int dirty[CPU_DIRTY][4];	/* present: x0, y0, x1, y1. */
 } CPUSurface;
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * AddDirty --
+ *
+ *	Note a rectangle of a target that changed.  The present gives the
+ *	compositor these rectangles with the damage of Tk: a compositor can
+ *	copy only the damaged parts of a wl_shm buffer into its own copy of
+ *	the window, so the damage must hold every pixel that changed.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+AddDirty(
+    CPUSurface *s,
+    int x0, int y0,
+    int x1, int y1)
+{
+    int i;
+
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > s->width) x1 = s->width;
+    if (y1 > s->height) y1 = s->height;
+    if (x1 <= x0 || y1 <= y0) {
+	return;
+    }
+    for (i = 0; i < s->ndirty; i++) {
+	int *d = s->dirty[i];
+
+	if (x0 >= d[0] && y0 >= d[1] && x1 <= d[2] && y1 <= d[3]) {
+	    return;
+	}
+    }
+    if (s->ndirty == CPU_DIRTY) {
+	/* Merge all into one rectangle. */
+	for (i = 1; i < CPU_DIRTY; i++) {
+	    int *d = s->dirty[i];
+
+	    if (d[0] < s->dirty[0][0]) s->dirty[0][0] = d[0];
+	    if (d[1] < s->dirty[0][1]) s->dirty[0][1] = d[1];
+	    if (d[2] > s->dirty[0][2]) s->dirty[0][2] = d[2];
+	    if (d[3] > s->dirty[0][3]) s->dirty[0][3] = d[3];
+	}
+	s->ndirty = 1;
+    }
+    s->dirty[s->ndirty][0] = x0;
+    s->dirty[s->ndirty][1] = y0;
+    s->dirty[s->ndirty][2] = x1;
+    s->dirty[s->ndirty][3] = y1;
+    s->ndirty++;
+}
 
 /*
  * An image of NanoVG: one byte for each pixel (alpha) or four (RGBA).
@@ -125,10 +183,12 @@ typedef struct CPURenderer {
 /*
  * The output of a window: a ring of wl_shm buffers.  The compositor
  * reads a buffer until it releases it, so a present takes a buffer that
- * is not busy.
+ * is not busy.  A buffer is made when a present finds no free one, up to
+ * CPU_BUFFERS: a present never waits, and never dispatches events (an
+ * event can resize or free the target).
  */
 
-#define CPU_BUFFERS 3
+#define CPU_BUFFERS 8
 
 typedef struct CPUBuffer {
     struct wl_buffer *buffer;
@@ -141,6 +201,9 @@ typedef struct CPUBuffer {
 typedef struct CPUOutput {
     CPUBuffer buffers[CPU_BUFFERS];
     int last;			/* The index of the last buffer, or -1. */
+    unsigned char *shadow;	/* TK_WAYLAND_DEBUG_SHADOW: what a */
+    int shadowW, shadowH;	/* compositor that copies only the damage */
+    int frames;			/* has, in RGBA. */
 } CPUOutput;
 
 #define OUTPUT(win)	((CPUOutput *) (win)->output)
@@ -927,6 +990,7 @@ typedef struct Raster {
     const CPUImage *img;
     const CPUBlend *blend;
     const CPUPass *pass;
+    int bx0, by0, bx1, by1;	/* Box of the pixels written, if bx1 > bx0. */
 } Raster;
 
 static inline int
@@ -1063,6 +1127,17 @@ Triangle(
 	    }
 	    if (ra->pass->color) {
 		Blend(ra->blend, col, s->pixels + i * 4);
+		if (ra->bx1 <= ra->bx0) {
+		    ra->bx0 = x;
+		    ra->by0 = y;
+		    ra->bx1 = x + 1;
+		    ra->by1 = y + 1;
+		} else {
+		    if (x < ra->bx0) ra->bx0 = x;
+		    if (y < ra->by0) ra->by0 = y;
+		    if (x >= ra->bx1) ra->bx1 = x + 1;
+		    if (y >= ra->by1) ra->by1 = y + 1;
+		}
 	    }
 	}
     }
@@ -1121,6 +1196,7 @@ RunCall(
 
     ra.c = c;
     ra.s = s;
+    ra.bx0 = ra.by0 = ra.bx1 = ra.by1 = 0;
     ra.blend = &call->blend;
     ra.img = call->image ? FindImage(c, call->image) : NULL;
     ra.frag = &c->frags[call->fragOffset];
@@ -1184,6 +1260,9 @@ RunCall(
 	DrawArrays(&ra, PRIM_TRIANGLES, &c->verts[call->triangleOffset],
 		call->triangleCount);
 	break;
+    }
+    if (ra.bx1 > ra.bx0) {
+	AddDirty(s, ra.bx0, ra.by0, ra.bx1, ra.by1);
     }
 }
 
@@ -1367,6 +1446,9 @@ CPUDetachWindow(
     for (i = 0; i < CPU_BUFFERS; i++) {
 	FreeBuffer(&out->buffers[i]);
     }
+    if (out->shadow) {
+	ckfree(out->shadow);
+    }
     ckfree(out);
     win->output = NULL;
 }
@@ -1490,6 +1572,7 @@ CPUCreateTarget(
     s->width = width;
     s->height = height;
     s->mask = NULL;
+    s->ndirty = 0;
     s->pixels = (unsigned char *) attemptckalloc((size_t) width * height * 4);
     if (s->pixels == NULL) {
 	ckfree(s);
@@ -1571,6 +1654,7 @@ CPUClearTarget(
     for (i = 0; i < n; i++) {
 	memcpy(s->pixels + i * 4, px, 4);
     }
+    AddDirty(s, 0, 0, s->width, s->height);
 }
 
 /*
@@ -1621,6 +1705,7 @@ CPUCopyTarget(
     if (w <= 0 || h <= 0) {
 	return;
     }
+    AddDirty(d, dx, dy, dx + w, dy + h);
 
     /* Rows can overlap in a scroll: go against the move. */
     if (s == d && dy > sy) {
@@ -1742,12 +1827,74 @@ CPUClipMask(
 /*
  *----------------------------------------------------------------------
  *
+ * ShadowCheck --
+ *
+ *	With TK_WAYLAND_DEBUG_SHADOW: model a compositor that keeps its own
+ *	copy of the window and copies only the damaged rectangles of each
+ *	new buffer into it (as weston and Hyprland do with wl_shm).  After
+ *	each present, compare that copy with the target, and write one
+ *	line to stderr: "tkWaylandShadow: frame N WxH bad B", with B the
+ *	number of pixels that differ.  B must be 0: else the screen shows
+ *	stale parts of older frames.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+ShadowCheck(
+    CPUOutput *out,
+    CPUSurface *s,
+    int fbW, int fbH,
+    const int (*rects)[4],
+    int count)
+{
+    int i, x, y, bad = 0;
+    int w = fbW < s->width ? fbW : s->width;
+    int h = fbH < s->height ? fbH : s->height;
+
+    if (out->shadow == NULL || out->shadowW != fbW || out->shadowH != fbH) {
+	if (out->shadow) {
+	    ckfree(out->shadow);
+	}
+	out->shadow = (unsigned char *) ckalloc((size_t) fbW * fbH * 4);
+	memset(out->shadow, 0, (size_t) fbW * fbH * 4);
+	out->shadowW = fbW;
+	out->shadowH = fbH;
+    }
+    for (i = 0; i < count; i++) {
+	for (y = rects[i][1]; y < rects[i][3] && y < h; y++) {
+	    for (x = rects[i][0]; x < rects[i][2] && x < w; x++) {
+		memcpy(out->shadow + ((size_t) y * fbW + x) * 4,
+			s->pixels + ((size_t) y * s->width + x) * 4, 4);
+	    }
+	}
+    }
+    for (y = 0; y < h; y++) {
+	if (memcmp(out->shadow + (size_t) y * fbW * 4,
+		s->pixels + (size_t) y * s->width * 4, (size_t) w * 4) != 0) {
+	    for (x = 0; x < w; x++) {
+		if (memcmp(out->shadow + ((size_t) y * fbW + x) * 4,
+			s->pixels + ((size_t) y * s->width + x) * 4, 4)) {
+		    bad++;
+		}
+	    }
+	}
+    }
+    fprintf(stderr, "tkWaylandShadow: frame %d %dx%d bad %d\n", ++out->frames,
+	    fbW, fbH, bad);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * CPUPresent --
  *
  *	Put a target on the screen: copy it into a free wl_shm buffer of
  *	the window, ask for a frame callback, and commit the buffer with
- *	the damage.  The buffer gets the full target, so the damage only
- *	limits what the compositor draws again.
+ *	the damage.  The buffer gets the full target.  The damage is the
+ *	damage of Tk plus each rectangle of the target that changed since
+ *	the last present (AddDirty): a compositor may copy only the damage
+ *	of a wl_shm buffer.
  *
  *	With TK_WAYLAND_DEBUG_DAMAGE, each present writes the line of the
  *	GL device (origin of the rectangles at the bottom left), so that
@@ -1767,11 +1914,12 @@ CPUPresent(
     const TkWlRect *damage,
     int count)
 {
-    static int checked = 0, debug = 0;
+    static int checked = 0, debug = 0, shadow = 0;
     CPUOutput *out = OUTPUT(win);
     CPUSurface *s = SURF(t);
     CPUBuffer *b = NULL;
-    int fbW = 0, fbH = 0, i, j, w, h;
+    int rects[TKWL_MAX_DAMAGE + CPU_DIRTY][4];
+    int n = 0, full, fbW = 0, fbH = 0, i, j, w, h;
 
     (void) r;
     if (out == NULL || s == NULL || win->surface == NULL) {
@@ -1780,33 +1928,30 @@ CPUPresent(
     if (!checked) {
 	checked = 1;
 	debug = (getenv("TK_WAYLAND_DEBUG_DAMAGE") != NULL);
+	shadow = (getenv("TK_WAYLAND_DEBUG_SHADOW") != NULL);
     }
     TkWlGetFramebufferSize(win, &fbW, &fbH);
     if (fbW <= 0 || fbH <= 0) {
 	return 0;
     }
 
-    /* A free buffer, of the right size if possible. */
+    /* A free buffer that exists, the oldest first, else a new one. */
     for (i = 0; i < CPU_BUFFERS; i++) {
 	CPUBuffer *c = &out->buffers[(out->last + 1 + i + CPU_BUFFERS)
 		% CPU_BUFFERS];
 
-	if (!c->busy) {
+	if (c->buffer && !c->busy) {
 	    b = c;
 	    break;
 	}
     }
+    for (i = 0; b == NULL && i < CPU_BUFFERS; i++) {
+	if (out->buffers[i].buffer == NULL) {
+	    b = &out->buffers[i];
+	}
+    }
     if (b == NULL) {
-	/* The compositor keeps all buffers: wait for a release. */
-	wl_display_roundtrip(tkWl.display);
-	for (i = 0; i < CPU_BUFFERS && b == NULL; i++) {
-	    if (!out->buffers[i].busy) {
-		b = &out->buffers[i];
-	    }
-	}
-	if (b == NULL) {
-	    return 0;
-	}
+	return 0;
     }
     if (b->buffer == NULL || b->width != fbW || b->height != fbH) {
 	FreeBuffer(b);
@@ -1835,30 +1980,60 @@ CPUPresent(
 	}
     }
 
-    wl_surface_attach(win->surface, b->buffer, 0, 0);
-    if (count <= 0) {
-	if (debug) {
-	    fprintf(stderr, "tkWaylandDamage: %dx%d full nodamage\n", fbW, fbH);
-	}
-	wl_surface_damage_buffer(win->surface, 0, 0, fbW, fbH);
-    } else {
+    /*
+     * The damage: the rectangles of Tk and the changed rectangles of the
+     * target.  A buffer of a new size, or no damage, damages all.
+     */
+    full = (count <= 0) || out->last < 0
+	    || out->buffers[out->last].width != fbW
+	    || out->buffers[out->last].height != fbH;
+    if (!full) {
 	if (count > TKWL_MAX_DAMAGE) {
 	    count = TKWL_MAX_DAMAGE;
 	}
-	if (debug) {
-	    /* One line, before the requests that WAYLAND_DEBUG prints. */
+	for (i = 0; i < count; i++) {
+	    rects[n][0] = (int) damage[i].x;
+	    rects[n][1] = (int) damage[i].y;
+	    rects[n][2] = (int) (damage[i].x + damage[i].w);
+	    rects[n][3] = (int) (damage[i].y + damage[i].h);
+	    n++;
+	}
+	for (i = 0; i < s->ndirty; i++) {
+	    for (j = 0; j < 4; j++) {
+		rects[n][j] = s->dirty[i][j];
+	    }
+	    n++;
+	}
+    } else {
+	rects[0][0] = rects[0][1] = 0;
+	rects[0][2] = fbW;
+	rects[0][3] = fbH;
+	n = 1;
+    }
+    s->ndirty = 0;
+
+    if (debug) {
+	/* One line, before the requests that WAYLAND_DEBUG prints. */
+	if (full) {
+	    fprintf(stderr, "tkWaylandDamage: %dx%d full nodamage\n", fbW, fbH);
+	} else {
 	    fprintf(stderr, "tkWaylandDamage: %dx%d", fbW, fbH);
-	    for (i = 0; i < count; i++) {
-		fprintf(stderr, " %d,%d,%d,%d", (int) damage[i].x,
-			fbH - (int) (damage[i].y + damage[i].h),
-			(int) damage[i].w, (int) damage[i].h);
+	    for (i = 0; i < n; i++) {
+		fprintf(stderr, " %d,%d,%d,%d", rects[i][0], fbH - rects[i][3],
+			rects[i][2] - rects[i][0], rects[i][3] - rects[i][1]);
 	    }
 	    fprintf(stderr, "\n");
 	}
-	for (i = 0; i < count; i++) {
-	    wl_surface_damage_buffer(win->surface, (int) damage[i].x,
-		    (int) damage[i].y, (int) damage[i].w, (int) damage[i].h);
+    }
+    wl_surface_attach(win->surface, b->buffer, 0, 0);
+    for (i = 0; i < n; i++) {
+	if (rects[i][2] > rects[i][0] && rects[i][3] > rects[i][1]) {
+	    wl_surface_damage_buffer(win->surface, rects[i][0], rects[i][1],
+		    rects[i][2] - rects[i][0], rects[i][3] - rects[i][1]);
 	}
+    }
+    if (shadow) {
+	ShadowCheck(out, s, fbW, fbH, (const int (*)[4]) rects, n);
     }
     b->busy = 1;
     out->last = (int) (b - out->buffers);
