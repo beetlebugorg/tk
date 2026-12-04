@@ -47,6 +47,10 @@ struct TkWlWindow {
     int width, height;		/* Size in surface coordinates. */
     int fbWidth, fbHeight;	/* Size of the framebuffer in pixels. */
     int bufferScale;		/* Integer scale of the buffer. */
+    struct wp_viewport *viewport;
+    struct wp_fractional_scale_v1 *fractionalScale;
+    int scale120;		/* Preferred fractional scale times 120,
+				 * or 0 before the compositor sent one. */
     char *title;
     char *appId;
     int minWidth, minHeight;	/* Size limits, or TKWL_DONT_CARE. */
@@ -240,6 +244,8 @@ MODULE_SCOPE TkWlCursor *TkWlCreateCursor(const TkWlImage *image,
 			    int xhot, int yhot);
 MODULE_SCOPE void	TkWlDestroyCursor(TkWlCursor *cursor);
 MODULE_SCOPE void	TkWlSetCursor(TkWlWindow *window, TkWlCursor *cursor);
+MODULE_SCOPE void	TkWlApplyCursor(TkWlWindow *window);
+MODULE_SCOPE void	TkWlCursorsReleasePointer(void);
 MODULE_SCOPE void	TkWlSeatInit(void);
 MODULE_SCOPE void	TkWlSeatTerminate(void);
 MODULE_SCOPE void	TkWlSeatForgetWindow(TkWlWindow *window);

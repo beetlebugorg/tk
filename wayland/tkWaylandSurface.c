@@ -13,8 +13,11 @@
  *	event on.
  *
  *	The size of a window is in surface coordinates.  The size of the
- *	framebuffer is that size times the scale of the window: the integer
- *	scale of the outputs that the surface is on.
+ *	framebuffer is that size times the scale of the window.  With
+ *	wp_fractional_scale_v1 and wp_viewporter, the scale is the preferred
+ *	scale of the compositor, and a viewport maps the buffer to the size
+ *	of the window.  Without them, it is the largest integer scale of the
+ *	outputs that the surface is on, as the buffer scale of the surface.
  *
  * Copyright © 2026 Kevin Walzer
  * Copyright © 2026 Marc Culler
@@ -28,6 +31,8 @@
 #include "tkWaylandDisplay.h"
 #include "xdg-shell-client-protocol.h"
 #include "xdg-activation-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
+#include "fractional-scale-v1-client-protocol.h"
 #include <EGL/eglext.h>
 #include <wayland-egl.h>
 #include <math.h>
@@ -178,6 +183,9 @@ UpdateScale(
 {
     int i, scale = 1;
 
+    if (win->fractionalScale) {
+	return;
+    }
     for (i = 0; i < win->numOutputs; i++) {
 	int s = TkWlOutputScale(TkWlOutputFromProxy(win->outputs[i]));
 
@@ -198,6 +206,39 @@ UpdateScale(
 	win->callbacks->refresh(win);
     }
 }
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * PreferredScale --
+ *
+ *	The listener of wp_fractional_scale_v1: the compositor tells the
+ *	scale that it wants for the buffer of a window, in 1/120.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+PreferredScale(
+    void *data,
+    TCL_UNUSED(struct wp_fractional_scale_v1 *),
+    uint32_t scale120)
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+
+    if ((int) scale120 == win->scale120 || scale120 == 0) {
+	return;
+    }
+    win->scale120 = (int) scale120;
+    ResizeFramebuffer(win);
+    if (win->visible && CALLBACK(win, refresh)) {
+	win->callbacks->refresh(win);
+    }
+}
+
+static const struct wp_fractional_scale_v1_listener fractionalScaleListener = {
+    PreferredScale
+};
 
 /*
  *----------------------------------------------------------------------
@@ -242,8 +283,14 @@ static void
 ResizeFramebuffer(
     TkWlWindow *win)
 {
-    win->fbWidth = win->width * win->bufferScale;
-    win->fbHeight = win->height * win->bufferScale;
+    if (win->fractionalScale && win->scale120 > 0) {
+	win->fbWidth = (win->width * win->scale120 + 60) / 120;
+	win->fbHeight = (win->height * win->scale120 + 60) / 120;
+	wp_viewport_set_destination(win->viewport, win->width, win->height);
+    } else {
+	win->fbWidth = win->width * win->bufferScale;
+	win->fbHeight = win->height * win->bufferScale;
+    }
     if (win->eglWindow) {
 	wl_egl_window_resize(win->eglWindow, win->fbWidth, win->fbHeight,
 		0, 0);
@@ -504,6 +551,20 @@ HasRole(
     return win->xdgToplevel != NULL;
 }
 
+static void
+DestroyScaleObjects(
+    TkWlWindow *win)
+{
+    if (win->fractionalScale) {
+	wp_fractional_scale_v1_destroy(win->fractionalScale);
+	win->fractionalScale = NULL;
+    }
+    if (win->viewport) {
+	wp_viewport_destroy(win->viewport);
+	win->viewport = NULL;
+    }
+}
+
 /*
  *----------------------------------------------------------------------
  *
@@ -559,6 +620,14 @@ TkWlCreateWindow(
     win->surface = wl_compositor_create_surface(tkWl.compositor);
     wl_surface_add_listener(win->surface, &surfaceListener, win);
     SetOpaqueRegion(win);
+    if (tkWl.fractionalScaleManager && tkWl.viewporter) {
+	win->viewport = wp_viewporter_get_viewport(tkWl.viewporter,
+		win->surface);
+	win->fractionalScale = wp_fractional_scale_manager_v1_get_fractional_scale(
+		tkWl.fractionalScaleManager, win->surface);
+	wp_fractional_scale_v1_add_listener(win->fractionalScale,
+		&fractionalScaleListener, win);
+    }
 
     win->eglWindow = wl_egl_window_create(win->surface, win->fbWidth,
 	    win->fbHeight);
@@ -575,6 +644,7 @@ TkWlCreateWindow(
 	if (win->eglWindow) {
 	    wl_egl_window_destroy(win->eglWindow);
 	}
+	DestroyScaleObjects(win);
 	wl_surface_destroy(win->surface);
 	Tcl_Free(win->title);
 	Tcl_Free(win->appId);
@@ -625,6 +695,7 @@ TkWlDestroyWindow(
     eglDestroySurface(eglDpy, win->eglSurface);
     eglDestroyContext(eglDpy, win->eglContext);
     wl_egl_window_destroy(win->eglWindow);
+    DestroyScaleObjects(win);
     wl_surface_destroy(win->surface);
     Tcl_Free(win->title);
     Tcl_Free(win->appId);
@@ -917,7 +988,8 @@ TkWlGetWindowContentScale(
     float *xscale,
     float *yscale)
 {
-    float scale = win->width > 0 ? (float) win->fbWidth / win->width : 1.0f;
+    float scale = (win->fractionalScale && win->scale120 > 0)
+	    ? win->scale120 / 120.0f : (float) win->bufferScale;
 
     if (xscale) {
 	*xscale = scale;
