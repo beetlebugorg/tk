@@ -165,6 +165,8 @@ typedef struct CPUCall {
 
 typedef struct CPURenderer {
     int flags;			/* TKWL_ANTIALIAS, TKWL_STENCIL_STROKES. */
+    float viewW, viewH;		/* The size of the frame in the units of
+				 * NanoVG, from NViewport. */
     CPUImage *images;
     int nimages, cimages, nextId;
     CPUCall *calls;
@@ -399,9 +401,16 @@ NViewport(
     float height,
     float devicePixelRatio)
 {
-    (void) uptr;
-    (void) width;
-    (void) height;
+    CPURenderer *c = (CPURenderer *) uptr;
+
+    /*
+     * The vertices of NanoVG are in the units of the frame (logical
+     * pixels).  As the viewport of the GL back end does, the raster
+     * scales them to the pixels of the target.
+     */
+
+    c->viewW = width;
+    c->viewH = height;
     (void) devicePixelRatio;
 }
 
@@ -1017,6 +1026,21 @@ Triangle(
     int edgeAA = (ra->c->flags & TKWL_ANTIALIAS) != 0;
     int tl0, tl1, tl2;
     double area;
+    float sx = 1.0f, sy = 1.0f;
+
+    /*
+     * Scale the vertices from the units of the frame to the pixels of
+     * the target, as the GL viewport does.  The fragment program gets
+     * the position in the units of the frame, as the GL back end does.
+     */
+
+    if (ra->c->viewW > 0.0f && ra->c->viewH > 0.0f) {
+	sx = (float) s->width / ra->c->viewW;
+	sy = (float) s->height / ra->c->viewH;
+	sa.x *= sx; sa.y *= sy;
+	sb.x *= sx; sb.y *= sy;
+	sc.x *= sx; sc.y *= sy;
+    }
 
     /*
      * Snap the vertices to 1/256 of a pixel, as GL rasterizers do.  Then
@@ -1102,7 +1126,8 @@ Triangle(
 		double u = l0 * p0->u + l1 * p1->u + l2 * p2->u;
 		double v = l0 * p0->v + l1 * p1->v + l2 * p2->v;
 
-		if (!Shade(edgeAA, ra->frag, ra->img, (float) px, (float) py,
+		if (!Shade(edgeAA, ra->frag, ra->img, (float) px / sx,
+			(float) py / sy,
 			(float) u, (float) v, col)) {
 		    continue;
 		}
