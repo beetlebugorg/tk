@@ -116,6 +116,7 @@ struct TkWaylandPopup {
      * with no shadow, or a popup that is not an xdg_popup.
      */
     int                    margin;
+    int                    darkFrame;
 
     /* State. */
     int                    drawing;
@@ -179,11 +180,11 @@ static struct {
  * each side, the radius of the corners, and the number of layers of the
  * shadow, each one half a pixel larger than the one inside it.
  */
-#define TKWL_POPUP_SHADOW	20
+#define TKWL_POPUP_SHADOW	12
 #define TKWL_POPUP_RADIUS	8
-#define TKWL_SHADOW_LAYERS	32
-#define TKWL_SHADOW_ALPHA	0.0078f
-#define TKWL_SHADOW_DROP	4
+#define TKWL_SHADOW_LAYERS	16
+#define TKWL_SHADOW_ALPHA	0.0123f
+#define TKWL_SHADOW_DROP	2
 
 /*
  *----------------------------------------------------------------------
@@ -1645,15 +1646,16 @@ TkWaylandPopupDrawBorderWithShadow(
 
     if (popup->margin > 0) {
 	/*
-	 * A popup with a shadow: a hairline on the rounded edge, in black
-	 * at a low alpha, so that it shows on any background.  The shadow
-	 * is drawn first, by TkWaylandPopupDrawFrame.
+	 * A popup with a shadow: a crisp edge of one pixel on the rounded
+	 * edge.  On a dark background the edge is white at 15%, else black
+	 * at 12%.  The shadow is drawn first, by TkWaylandPopupDrawFrame.
 	 */
 	TkWlRBeginPath(vg);
 	TkWlRRoundedRect(vg, 0.5f, 0.5f, w - 1.0f, h - 1.0f,
 		TKWL_POPUP_RADIUS - 0.5f);
 	TkWlRStrokeWidth(vg, 1.0f);
-	TkWlRStrokeColor(vg, TkWlRGBA(0, 0, 0, 56));
+	TkWlRStrokeColor(vg, popup->darkFrame
+		? TkWlRGBA(255, 255, 255, 38) : TkWlRGBA(0, 0, 0, 31));
 	TkWlRStroke(vg);
 	return;
     }
@@ -1719,7 +1721,8 @@ TkWaylandPopupDrawBorderWithShadow(
  *     shadow and then a rounded fill; else a plain fill.  The shadow is
  *     a stack of rounded rectangles, each one half a pixel larger than
  *     the one inside it and at a low alpha, so that the dark adds up near the
- *     edge and fades out.  The stack is lower by TKWL_SHADOW_DROP, so
+ *     edge and fades out.  Sixteen layers give a blur of 8 pixels and
+ *     18% at the edge.  The stack is lower by TKWL_SHADOW_DROP (2), so
  *     the shadow is wider at the bottom.
  *
  * Results:
@@ -1752,6 +1755,7 @@ TkWaylandPopupDrawFrame(
 	return 0;
     }
     r = TKWL_POPUP_RADIUS;
+    popup->darkFrame = (0.299f * bg.r + 0.587f * bg.g + 0.114f * bg.b) < 0.5f;
     shadow.r = shadow.g = shadow.b = 0.0f;
     shadow.a = TKWL_SHADOW_ALPHA;
     for (i = TKWL_SHADOW_LAYERS; i >= 1; i--) {

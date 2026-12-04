@@ -190,6 +190,171 @@ TkpComputeMenuButtonGeometry(
 /*
  *----------------------------------------------------------------------
  *
+ * ModernColor --
+ *
+ *	Reads a color of the modern look from the option database of the
+ *	menubutton: NAME and CLASS.  The theme script sets them.
+ *
+ * Results:
+ *	1 and the color in *colorPtr, or 0 when the option has no value.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+ModernColor(
+    Tk_Window tkwin,
+    const char *name,
+    const char *className,
+    TkWlColor *colorPtr)
+{
+    Tk_Uid value = Tk_GetOption(tkwin, name, className);
+    XColor *xc;
+
+    if (value == NULL || *value == '\0') {
+	return 0;
+    }
+    xc = Tk_GetColor(NULL, tkwin, value);
+    if (xc == NULL) {
+	return 0;
+    }
+    *colorPtr = TkWaylandXColorToColor(xc);
+    Tk_FreeColor(xc);
+    return 1;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * ModernLook --
+ *
+ *	Tells if a menubutton with an indicator has the modern look: the
+ *	option modernLook of the option database is 1.  The modern theme
+ *	sets it, and the theme classic does not.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+ModernLook(
+    TkMenuButton *mbPtr)
+{
+    Tk_Uid value;
+
+    if (!mbPtr->indicatorOn) {
+	return 0;
+    }
+    value = Tk_GetOption(mbPtr->tkwin, "modernLook", "ModernLook");
+    return value != NULL && strcmp(value, "1") == 0;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * DrawModernFrame --
+ *
+ *	Draws the frame of a menubutton with the modern look: the color
+ *	around it, a round fill in the color of BORDER, an edge of one
+ *	pixel, and the focus ring of 2 pixels when the button has the
+ *	focus.  A menubutton gets the focus only from the keyboard.
+ *
+ *----------------------------------------------------------------------
+ */
+
+#define MODERN_RADIUS 6.0f
+
+static void
+DrawModernFrame(
+    TkMenuButton *mbPtr,
+    Tk_3DBorder border)
+{
+    Tk_Window tkwin = mbPtr->tkwin;
+    TkWaylandDrawingContext dc;
+    TkWlColor c;
+    float w = (float) Tk_Width(tkwin), h = (float) Tk_Height(tkwin);
+    float in = 2.0f;
+
+    if (TkWaylandBeginDraw(Tk_WindowId(tkwin), NULL, &dc) != TCL_OK) {
+	return;
+    }
+    if (ModernColor(tkwin, "surroundColor", "SurroundColor", &c)) {
+	TkWlRBeginPath(dc.r);
+	TkWlRRect(dc.r, 0, 0, w, h);
+	TkWlRFillColor(dc.r, c);
+	TkWlRFill(dc.r);
+    }
+    if (w > 2 * in && h > 2 * in) {
+	c = TkWaylandXColorToColor(Tk_3DBorderColor(border));
+	TkWlRBeginPath(dc.r);
+	TkWlRRoundedRect(dc.r, in, in, w - 2 * in, h - 2 * in, MODERN_RADIUS);
+	TkWlRFillColor(dc.r, c);
+	TkWlRFill(dc.r);
+	if (ModernColor(tkwin, "borderColor", "BorderColor", &c)) {
+	    TkWlRBeginPath(dc.r);
+	    TkWlRRoundedRect(dc.r, in + 0.5f, in + 0.5f, w - 2 * in - 1,
+		    h - 2 * in - 1, MODERN_RADIUS - 0.5f);
+	    TkWlRStrokeWidth(dc.r, 1.0f);
+	    TkWlRStrokeColor(dc.r, c);
+	    TkWlRStroke(dc.r);
+	}
+	if ((mbPtr->flags & GOT_FOCUS) && mbPtr->highlightColorPtr) {
+	    c = TkWaylandXColorToColor(mbPtr->highlightColorPtr);
+	    TkWlRBeginPath(dc.r);
+	    TkWlRRoundedRect(dc.r, 1.0f, 1.0f, w - 2, h - 2,
+		    MODERN_RADIUS + 1.0f);
+	    TkWlRStrokeWidth(dc.r, 2.0f);
+	    TkWlRStrokeColor(dc.r, c);
+	    TkWlRStroke(dc.r);
+	}
+    }
+    TkWaylandEndDraw(&dc);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * DrawModernChevron --
+ *
+ *	Draws the indicator of a menubutton with the modern look: a chevron
+ *	that points down, in the middle of the room of the indicator.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+DrawModernChevron(
+    TkMenuButton *mbPtr)
+{
+    Tk_Window tkwin = mbPtr->tkwin;
+    TkWaylandDrawingContext dc;
+    TkWlColor c;
+    float cx = Tk_Width(tkwin) - mbPtr->inset - mbPtr->indicatorWidth / 2.0f;
+    float cy = Tk_Height(tkwin) / 2.0f;
+
+    if (!ModernColor(tkwin, "chevronColor", "ChevronColor", &c)
+	    || TkWaylandBeginDraw(Tk_WindowId(tkwin), NULL, &dc) != TCL_OK) {
+	return;
+    }
+    if (mbPtr->state == STATE_DISABLED) {
+	c.a *= 0.5f;
+    }
+    TkWlRBeginPath(dc.r);
+    TkWlRMoveTo(dc.r, cx - 4.0f, cy - 2.0f);
+    TkWlRLineTo(dc.r, cx, cy + 2.0f);
+    TkWlRLineTo(dc.r, cx + 4.0f, cy - 2.0f);
+    TkWlRLineCap(dc.r, TKWL_ROUND);
+    TkWlRLineJoin(dc.r, TKWL_ROUND);
+    TkWlRStrokeWidth(dc.r, 1.5f);
+    TkWlRStrokeColor(dc.r, c);
+    TkWlRStroke(dc.r);
+    TkWlRLineCap(dc.r, TKWL_BUTT);
+    TkWlRLineJoin(dc.r, TKWL_MITER);
+    TkWaylandEndDraw(&dc);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * TkpDisplayMenuButton --
  *
  *	Render the menubutton widget. Rendering is identical to the
@@ -222,6 +387,7 @@ TkpDisplayMenuButton(
     int haveImage = 0, haveText = 0;
     int padX, padY;
     int mbPtrBorderWidth, highlightWidth;
+    int modern;
 
     mbPtr->flags &= ~REDRAW_PENDING;
     if ((mbPtr->tkwin == NULL) || !Tk_IsMapped(tkwin)) {
@@ -254,9 +420,14 @@ TkpDisplayMenuButton(
     Tk_GetPixelsFromObj(NULL, mbPtr->tkwin, mbPtr->padXObj, &padX);
     Tk_GetPixelsFromObj(NULL, mbPtr->tkwin, mbPtr->padYObj, &padY);
 
-    TkWaylandDrawingContext dc;
-    Tk_Fill3DRectangle(tkwin, Tk_WindowId(tkwin), border, 0, 0,
-                       Tk_Width(tkwin), Tk_Height(tkwin), 0, TK_RELIEF_FLAT);
+    modern = ModernLook(mbPtr);
+    if (modern) {
+        DrawModernFrame(mbPtr, border);
+    } else {
+        Tk_Fill3DRectangle(tkwin, Tk_WindowId(tkwin), border, 0, 0,
+                           Tk_Width(tkwin), Tk_Height(tkwin), 0,
+                           TK_RELIEF_FLAT);
+    }
 
     imageXOffset = 0;
     imageYOffset = 0;
@@ -369,6 +540,10 @@ TkpDisplayMenuButton(
         }
     }
 
+    if (modern) {
+        DrawModernChevron(mbPtr);
+        return;
+    }
     if (mbPtr->indicatorOn) {
         int borderWidth;
         int mm     = WidthMMOfScreen(Tk_Screen(mbPtr->tkwin));

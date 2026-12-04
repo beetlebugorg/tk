@@ -89,5 +89,56 @@ test waylandTheme-4.1 {the focus ring shows after a key moves the focus} -constr
     destroy .b
 } -result {1 0}
 
+test waylandTheme-5.1 {a posted menu: rows of the text height and 8 pixels} -constraints {
+    wayland
+} -body {
+    menu .m -tearoff 0
+    foreach l {One Two Three} {
+	.m add command -label $l
+    }
+    .m post 20 20
+    update
+    set row [expr {[.m yposition 2] - [.m yposition 1]}]
+    .m unpost
+    expr {$row - [font metrics [.m cget -font] -linespace]}
+} -cleanup {
+    destroy .m
+} -result 8
+
+test waylandTheme-5.2 {the menu of a menubutton is as wide as the button} -constraints {
+    wayland
+} -setup {
+    set v One
+} -body {
+    set m [tk_optionMenu .mb v One Two]
+    .mb configure -width 30
+    pack .mb
+    update
+    tk::MbPost .mb
+    update
+    set r [list [expr {[winfo reqwidth $m] + 8 >= [winfo width .mb]}] \
+	    [expr {[winfo rootx $m] == [winfo rootx .mb]}]]
+    tk::MenuUnpost {}
+    update
+    set r
+} -cleanup {
+    destroy .mb
+} -result {1 1}
+
+test waylandTheme-5.3 {menus and option menus take the modern look} -constraints {
+    wayland
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme dark
+} -body {
+    menu .m
+    menubutton .mb
+    list [.m cget -activeforeground] [option get .mb modernLook ModernLook] \
+	[expr {[option get .mb borderColor BorderColor] ne ""}]
+} -cleanup {
+    destroy .m .mb
+    tk::colorscheme $saved
+} -result {{#ffffff} 1 1}
+
 cleanupTests
 return
