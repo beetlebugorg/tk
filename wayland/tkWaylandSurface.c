@@ -1572,9 +1572,15 @@ TkWlNoteCommit(
     if (!HasRole(win)) {
 	win->hasBuffer = 1;
     } else {
+	static int frames = 0;
+
 	if (!win->presented) {
 	    TkWlTimeMark("first frame");
+	} else if (frames < 30) {
+	    TkWlTimeMark("frame");
 	}
+	frames++;
+	TkWlNoteInputCommit();
 	win->presented = 1;
     }
 }

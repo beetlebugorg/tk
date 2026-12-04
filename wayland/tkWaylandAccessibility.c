@@ -16,7 +16,7 @@
 
 
 #include <stdlib.h>
-#include <dirent.h>
+#include <systemd/sd-bus.h>
 #include "tkInt.h"
 #include "tkWaylandInt.h"
 
@@ -2069,34 +2069,51 @@ static int IsScreenReaderRunning(
  * because it can be called internally as well as a Tcl command.
  */
 /*
- * IsScreenReaderActive gives true if a process with the name "orca" runs,
- * as "pgrep -x orca" does.  It reads /proc/PID/comm of each process: a
- * popen of pgrep took about 28 ms at each start of Tk.
+ *----------------------------------------------------------------------
+ *
+ * IsScreenReaderActive --
+ *
+ *	Tells if a screen reader runs: the property ScreenReaderEnabled of
+ *	org.a11y.Status on the object /org/a11y/bus of the service
+ *	org.a11y.Bus, on the session bus.  An older AT-SPI has only the
+ *	property IsEnabled, which tells that the accessibility of the desktop
+ *	is on.  Orca and the settings of the desktop set these properties.
+ *	Each call waits at most 1 second.
+ *
+ * Results:
+ *	true if the property is true, else false.  false when there is no
+ *	session bus or no AT-SPI bus.
+ *
+ * Side effects:
+ *	Opens a connection to the session bus and closes it.  D-Bus can start
+ *	the launcher of the AT-SPI bus.
+ *
+ *----------------------------------------------------------------------
  */
 
 static bool IsScreenReaderActive(void)
 {
-    DIR *dir = opendir("/proc");
-    struct dirent *ent;
-    bool running = false;
+    sd_bus *bus = NULL;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    int enabled = 0;
 
-    if (!dir) return false;
-    while (!running && (ent = readdir(dir)) != NULL) {
-	char path[64], name[32];
-	FILE *f;
-
-	if (ent->d_name[0] < '1' || ent->d_name[0] > '9') continue;
-	snprintf(path, sizeof(path), "/proc/%s/comm", ent->d_name);
-	f = fopen(path, "r");
-	if (!f) continue;
-	if (fgets(name, sizeof(name), f)) {
-	    name[strcspn(name, "\n")] = '\0';
-	    running = (strcmp(name, "orca") == 0);
-	}
-	fclose(f);
+    if (sd_bus_open_user(&bus) < 0) {
+	return false;
     }
-    closedir(dir);
-    return running;
+    sd_bus_set_method_call_timeout(bus, 1000000);
+    if (sd_bus_get_property_trivial(bus, "org.a11y.Bus", "/org/a11y/bus",
+	    "org.a11y.Status", "ScreenReaderEnabled", &error, 'b',
+	    &enabled) < 0) {
+	sd_bus_error_free(&error);
+	if (sd_bus_get_property_trivial(bus, "org.a11y.Bus",
+		"/org/a11y/bus", "org.a11y.Status", "IsEnabled", &error, 'b',
+		&enabled) < 0) {
+	    enabled = 0;
+	}
+    }
+    sd_bus_error_free(&error);
+    sd_bus_flush_close_unref(bus);
+    return enabled != 0;
 }
 
 /*
