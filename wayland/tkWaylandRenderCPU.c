@@ -27,6 +27,9 @@
  * of this file, and for a DISCLAIMER OF ALL WARRANTIES.
  */
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE		/* memfd_create, mkostemp. */
+#endif
 #include "tkInt.h"
 #include "tkWaylandInt.h"
 #include <math.h>
@@ -63,6 +66,13 @@ typedef struct CPUSurface {
  *	compositor these rectangles with the damage of Tk: a compositor can
  *	copy only the damaged parts of a wl_shm buffer into its own copy of
  *	the window, so the damage must hold every pixel that changed.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Adds the rectangle to the changed rectangles of the target.  When the
+ *	list is full, its rectangles become one rectangle.
  *
  *----------------------------------------------------------------------
  */
@@ -236,7 +246,7 @@ Grow(
 	int c = *cap ? *cap : 64;
 
 	while (c < need) {
-	    c *= 2;
+	    c = (c > INT_MAX / 2) ? need : c * 2;
 	}
 	*ptr = *ptr ? ckrealloc(*ptr, (size_t) c * size)
 		: ckalloc((size_t) c * size);
@@ -306,7 +316,11 @@ NCreateTexture(
     img->width = w;
     img->height = h;
     img->flags = imageFlags;
-    img->data = (unsigned char *) ckalloc(size);
+    img->data = (unsigned char *) attemptckalloc(size);
+    if (img->data == NULL) {
+	c->nimages--;
+	return 0;
+    }
     if (data) {
 	memcpy(img->data, data, size);
     } else {
@@ -1345,6 +1359,12 @@ NDelete(
  *
  *	The device needs only the wl_shm global of the compositor.
  *
+ * Results:
+ *	CPUInit gives 1 when the compositor has wl_shm, else 0.
+ *
+ * Side effects:
+ *	None.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -1397,26 +1417,67 @@ FreeBuffer(
 }
 
 static int
+OpenShmFile(
+    size_t size)
+{
+    int fd = -1;
+
+#ifdef MFD_CLOEXEC
+    fd = memfd_create("tk-wayland-shm", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+#endif
+    if (fd < 0) {
+	char name[] = "/tk-wayland-shm-XXXXXX";
+	const char *dir = getenv("XDG_RUNTIME_DIR");
+	char path[512];
+
+	snprintf(path, sizeof(path), "%s%s", (dir && *dir) ? dir : "/tmp",
+		name);
+	fd = mkostemp(path, O_CLOEXEC);
+	if (fd < 0) {
+	    return -1;
+	}
+	unlink(path);
+    }
+
+    /*
+     * posix_fallocate reserves the pages, so that a full tmpfs gives an
+     * error here and not a SIGBUS at the first write.  A file system that
+     * cannot do it (EINVAL, EOPNOTSUPP) gets ftruncate.
+     */
+    {
+	int err = posix_fallocate(fd, 0, (off_t) size);
+
+	if (err == EINVAL || err == EOPNOTSUPP || err == ENOSYS) {
+	    err = (ftruncate(fd, (off_t) size) < 0);
+	}
+	if (err != 0) {
+	    close(fd);
+	    return -1;
+	}
+    }
+    return fd;
+}
+
+static int
 MakeBuffer(
     CPUBuffer *b,
     int width,
     int height)
 {
-    char name[] = "/tk-wayland-shm-XXXXXX";
-    const char *dir = getenv("XDG_RUNTIME_DIR");
-    char path[512];
-    size_t size = (size_t) width * height * 4;
+    size_t size;
     struct wl_shm_pool *pool;
     int fd;
 
-    snprintf(path, sizeof(path), "%s%s", (dir && *dir) ? dir : "/tmp", name);
-    fd = mkstemp(path);
-    if (fd < 0) {
+    /*
+     * The size of a pool and the stride are int32 in the protocol.
+     */
+    if (width <= 0 || height <= 0 || width > INT32_MAX / 4
+	    || (size_t) width * height * 4 > (size_t) INT32_MAX) {
 	return 0;
     }
-    unlink(path);
-    if (ftruncate(fd, (off_t) size) < 0) {
-	close(fd);
+    size = (size_t) width * height * 4;
+    fd = OpenShmFile(size);
+    if (fd < 0) {
 	return 0;
     }
     b->data = (unsigned char *) mmap(NULL, size, PROT_READ | PROT_WRITE,
@@ -1517,6 +1578,12 @@ CPUSwapWindow(
  *
  *	Make and free the NanoVG context of a renderer, with the software
  *	back end.
+ *
+ * Results:
+ *	CPUInitRenderer gives 1 on success, else 0.
+ *
+ * Side effects:
+ *	Allocates or frees the NanoVG context and the data of the device.
  *
  *----------------------------------------------------------------------
  */
@@ -1654,7 +1721,12 @@ CPUBindTarget(
 	if (c->stencil) {
 	    ckfree(c->stencil);
 	}
-	c->stencil = (unsigned char *) ckalloc(need);
+	c->stencil = (unsigned char *) attemptckalloc(need);
+	if (c->stencil == NULL) {
+	    c->stencilSize = 0;
+	    c->bound = NULL;
+	    return 0;
+	}
 	c->stencilSize = need;
 	memset(c->stencil, 0, need);
     }
@@ -1789,7 +1861,10 @@ CPUImageFromTarget(
     if (w <= 0 || h <= 0 || SURF(src) == NULL) {
 	return 0;
     }
-    rgba = (unsigned char *) ckalloc((size_t) w * h * 4);
+    rgba = (unsigned char *) attemptckalloc((size_t) w * h * 4);
+    if (rgba == NULL) {
+	return 0;
+    }
     CPUReadTarget(r, src, x, y, w, h, rgba);
     image = nvgCreateImageRGBA(VG(r), w, h,
 	    NVG_IMAGE_NEAREST | NVG_IMAGE_PREMULTIPLIED, rgba);
@@ -1804,6 +1879,12 @@ CPUImageFromTarget(
  *
  *	Set the clip mask of a target: 1 for each pixel whose center is
  *	inside a rectangle, else 0.  The mask stays until the next call.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Replaces the clip rectangles of the target.
  *
  *----------------------------------------------------------------------
  */
@@ -1862,6 +1943,12 @@ CPUClipMask(
  *	number of pixels that differ.  B must be 0: else the screen shows
  *	stale parts of older frames.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Updates the copy of the window, and writes one line to stderr.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -1881,7 +1968,11 @@ ShadowCheck(
 	if (out->shadow) {
 	    ckfree(out->shadow);
 	}
-	out->shadow = (unsigned char *) ckalloc((size_t) fbW * fbH * 4);
+	out->shadow = (unsigned char *) attemptckalloc((size_t) fbW * fbH * 4);
+	if (out->shadow == NULL) {
+	    out->shadowW = out->shadowH = 0;
+	    return;
+	}
 	memset(out->shadow, 0, (size_t) fbW * fbH * 4);
 	out->shadowW = fbW;
 	out->shadowH = fbH;
@@ -1927,6 +2018,10 @@ ShadowCheck(
  *
  * Results:
  *	1 if the target was presented, else 0.
+ *
+ * Side effects:
+ *	Commits a wl_shm buffer to the surface of the window, and clears the
+ *	changed rectangles of the target.
  *
  *----------------------------------------------------------------------
  */

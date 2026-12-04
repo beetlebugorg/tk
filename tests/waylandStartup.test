@@ -42,11 +42,15 @@ proc startupDelay {renderer} {
     }
     set ack {}
     foreach line [split $out \n] {
-	if {![regexp {^\[\s*(\d+):(\d+):(\d+)\.(\d+)\]} $line -> h m s us]} {
+	# A new libwayland writes [HH:MM:SS.uuuuuu], an old one [ms.uuu].
+	if {[regexp {^\[\s*(\d+):(\d+):(\d+)\.(\d+)\]} $line -> h m s us]} {
+	    set t [expr {(($h * 60 + $m) * 60 + $s) * 1000.0
+		    + [scan $us %d] / 1000.0}]
+	} elseif {[regexp {^\[\s*(\d+)\.(\d+)\]} $line -> ms frac]} {
+	    set t [expr {[scan $ms %d] + [scan $frac %d] / 1000.0}]
+	} else {
 	    continue
 	}
-	set t [expr {(($h * 60 + $m) * 60 + $s) * 1000.0
-		+ [scan $us %d] / 1000.0}]
 	if {$ack eq "" && [string match {*xdg_surface#*.ack_configure(*} $line]} {
 	    set ack $t
 	} elseif {$ack ne "" && [regexp {wl_surface#\d+\.attach\(wl_buffer} $line]} {
