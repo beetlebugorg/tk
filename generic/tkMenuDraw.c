@@ -471,10 +471,6 @@ TkRecomputeMenu(
     }
 }
 
-#ifdef TK_USE_WAYLAND
-MODULE_SCOPE void	TkWaylandMenuEventuallyRedraw(TkMenu *menuPtr);
-#endif
-
 /*
  *----------------------------------------------------------------------
  *
@@ -1188,8 +1184,12 @@ TkPostSubmenu(
 	}
     }
 
-    if ((mePtr != NULL) && (mePtr->namePtr != NULL)
-	    && Tk_IsMapped(menuPtr->tkwin)) {
+#ifdef TK_USE_WAYLAND
+#   define MenuShown(m) (Tk_IsMapped((m)->tkwin) || TkWaylandMenuIsPosted(m))
+#else
+#   define MenuShown(m) Tk_IsMapped((m)->tkwin)
+#endif
+    if ((mePtr != NULL) && (mePtr->namePtr != NULL) && MenuShown(menuPtr)) {
 	/*
 	 * Position the cascade with its upper left corner slightly below and
 	 * to the left of the upper right corner of the menu entry (this is an

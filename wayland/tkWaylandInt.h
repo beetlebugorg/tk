@@ -794,7 +794,7 @@ MODULE_SCOPE TkWaylandPopup *TkWaylandSubsurfaceCreate(
 MODULE_SCOPE TkWaylandPopup *TkWaylandXdgPopupCreate(
     TkWlWindow *parentWin, TkWaylandPopup *parentPopup, int place,
     int anchorX, int anchorY, int anchorW, int anchorH,
-    int width, int height, uint32_t grabSerial);
+    int width, int height, uint32_t grabSerial, int shadow);
 MODULE_SCOPE void TkWaylandPopupSetDoneProc(TkWaylandPopup *popup,
     void (*proc)(void *clientData), void *clientData);
 MODULE_SCOPE int TkWaylandPopupIsXdg(TkWaylandPopup *popup);
@@ -803,6 +803,7 @@ MODULE_SCOPE void TkWaylandPopupGetRequest(TkWaylandPopup *popup,
 
 /* Destroy a popup. */
 MODULE_SCOPE void TkWaylandPopupDestroy(TkWaylandPopup *popup);
+MODULE_SCOPE int TkWaylandPopupIsShown(TkWaylandPopup *popup);
 
 /* Reconfigure a subsurface (move/resize). */
 MODULE_SCOPE void TkWaylandSubsurfaceReconfigure(
