@@ -109,6 +109,14 @@ struct TkWaylandPopup {
     int                    bw, bh;
     struct wp_viewport    *viewport;
 
+    /*
+     * The room for the shadow on each side, in logical pixels.  The
+     * surface has the size plus this room on each side, and the window
+     * geometry of the xdg_surface is the part inside.  0 for a popup
+     * with no shadow, or a popup that is not an xdg_popup.
+     */
+    int                    margin;
+
     /* State. */
     int                    drawing;
     TkWlWindow            *parentWin;
@@ -144,10 +152,42 @@ struct TkWaylandPopup {
     uint32_t               grabSerial;   /* 0 for no grab. */
     int                    configured;   /* 1 after the first configure. */
     int                    dismissed;    /* 1 after popup_done. */
+    int                    shown;        /* 1 after the frame of the first
+					  * buffer of the xdg role. */
+    struct wl_callback    *shownCallback;
     void                 (*doneProc)(void *clientData);
     void                  *doneData;
     TkWaylandPopup        *nextPtr;      /* Next in popupList. */
 };
+
+
+/* Global state for this module. */
+static struct {
+    struct wl_compositor *compositor;
+    struct wl_subcompositor *subcompositor;
+    struct wl_shm        *shm;
+    struct wl_display    *wlDisplay;
+    TkWlWindow           *mainWindow;
+    int                   initialized;
+} popupGlobals = {
+    .compositor = NULL,
+    .subcompositor = NULL,
+    .shm = NULL,
+    .wlDisplay = NULL,
+    .mainWindow = NULL,
+    .initialized = 0
+};
+
+/*
+ * The look of a popup with a shadow (a menu): the room for the shadow on
+ * each side, the radius of the corners, and the number of layers of the
+ * shadow, each one half a pixel larger than the one inside it.
+ */
+#define TKWL_POPUP_SHADOW	20
+#define TKWL_POPUP_RADIUS	8
+#define TKWL_SHADOW_LAYERS	32
+#define TKWL_SHADOW_ALPHA	0.0078f
+#define TKWL_SHADOW_DROP	4
 
 /*
  * All the popups that exist, so that the xdg roles of the children of a
@@ -192,8 +232,8 @@ PopupSetSize(
 	scale = ceilf(scale);
     }
     popup->scale = scale;
-    popup->bw = (int) ceilf(width * scale);
-    popup->bh = (int) ceilf(height * scale);
+    popup->bw = (int) ceilf((width + 2 * popup->margin) * scale);
+    popup->bh = (int) ceilf((height + 2 * popup->margin) * scale);
     if (popup->bw < 1) {
 	popup->bw = 1;
     }
@@ -223,34 +263,47 @@ PopupMakeViewport(
     }
 }
 
+/*
+ * PopupSetShape --
+ *
+ *     For a popup with a shadow: the window geometry is the part inside
+ *     the room of the shadow, so that the compositor places that part,
+ *     and the input region is the same part, so that a press on the
+ *     shadow is outside the popup.
+ */
+
+static void
+PopupSetShape(
+    TkWaylandPopup *popup)
+{
+    struct wl_region *region;
+
+    if (popup->margin <= 0 || popup->xdgSurface == NULL) {
+	return;
+    }
+    xdg_surface_set_window_geometry(popup->xdgSurface, popup->margin,
+	    popup->margin, popup->width, popup->height);
+    region = wl_compositor_create_region(popupGlobals.compositor);
+    if (region) {
+	wl_region_add(region, popup->margin, popup->margin, popup->width,
+		popup->height);
+	wl_surface_set_input_region(popup->surface, region);
+	wl_region_destroy(region);
+    }
+}
+
 static void
 PopupApplyScale(
     TkWaylandPopup *popup)
 {
     if (popup->viewport) {
-	wp_viewport_set_destination(popup->viewport, popup->width,
-		popup->height);
+	wp_viewport_set_destination(popup->viewport,
+		popup->width + 2 * popup->margin,
+		popup->height + 2 * popup->margin);
     } else if (popup->surface) {
 	wl_surface_set_buffer_scale(popup->surface, (int) popup->scale);
     }
 }
-
-/* Global state for this module. */
-static struct {
-    struct wl_compositor *compositor;
-    struct wl_subcompositor *subcompositor;
-    struct wl_shm        *shm;
-    struct wl_display    *wlDisplay;
-    TkWlWindow           *mainWindow;
-    int                   initialized;
-} popupGlobals = {
-    .compositor = NULL,
-    .subcompositor = NULL,
-    .shm = NULL,
-    .wlDisplay = NULL,
-    .mainWindow = NULL,
-    .initialized = 0
-};
 
 /*
  * Forward declarations for static functions.
@@ -261,6 +314,7 @@ static int TkWaylandPopupBindGlobals(void);
 static int MakeXdgRole(TkWaylandPopup *popup);
 static void DestroyXdgRole(TkWaylandPopup *popup);
 static void RemapXdgRole(TkWaylandPopup *popup);
+static void PopupWatchShown(TkWaylandPopup *popup);
 static SoftRenderer* TkWaylandPopupCreateRenderer(int width, int height);
 static void TkWaylandPopupDestroyRenderer(SoftRenderer *renderer);
 static void TkWaylandPopupRendererClear(SoftRenderer *renderer,
@@ -735,8 +789,10 @@ TkWaylandPopupAttachBuffer(
 
     /* Attach the buffer to the surface. */
     PopupApplyScale(popup);
+    PopupWatchShown(popup);
     wl_surface_attach(popup->surface, buffer->buffer, 0, 0);
-    wl_surface_damage(popup->surface, 0, 0, popup->width, popup->height);
+    wl_surface_damage(popup->surface, 0, 0, popup->width + 2 * popup->margin,
+	    popup->height + 2 * popup->margin);
     wl_surface_commit(popup->surface);
 
     buffer->in_use = 1;
@@ -1072,7 +1128,8 @@ XdgPopupConfigure(
 
     popup->x = x + (popup->parentPopup ? popup->parentPopup->x : 0);
     popup->y = y + (popup->parentPopup ? popup->parentPopup->y : 0);
-    TkWlMovePopupSurface(popup->surface, popup->x, popup->y);
+    TkWlMovePopupSurface(popup->surface, popup->x - popup->margin,
+	    popup->y - popup->margin);
     DEBUG_LOG("XdgPopupConfigure: %p at (%d,%d)", (void *) popup,
 	    popup->x, popup->y);
 }
@@ -1211,6 +1268,7 @@ MakeXdgRole(
     popup->xdgPopup = xdg_surface_get_popup(popup->xdgSurface, parentXdg,
 	    positioner);
     xdg_positioner_destroy(positioner);
+    PopupSetShape(popup);	/* The window geometry needs the role. */
     xdg_popup_add_listener(popup->xdgPopup, &xdgPopupListener, popup);
     if (popup->grabSerial && tkWl.seat) {
 	xdg_popup_grab(popup->xdgPopup, tkWl.seat, popup->grabSerial);
@@ -1307,7 +1365,59 @@ DestroyXdgRole(
 	xdg_surface_destroy(popup->xdgSurface);
 	popup->xdgSurface = NULL;
     }
+    if (popup->shownCallback) {
+	wl_callback_destroy(popup->shownCallback);
+	popup->shownCallback = NULL;
+    }
     popup->configured = 0;
+    popup->shown = 0;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * PopupShownDone, PopupWatchShown --
+ *
+ *	PopupWatchShown asks for a frame callback with the first buffer of
+ *	the xdg role of a popup.  PopupShownDone marks the popup shown when
+ *	the compositor has drawn that frame.  Weston aborts when a child
+ *	popup comes on a parent popup that it did not draw yet.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sets the field shown of the popup.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+PopupShownDone(
+    void *data,
+    struct wl_callback *callback,
+    TCL_UNUSED(uint32_t))
+{
+    TkWaylandPopup *popup = (TkWaylandPopup *) data;
+
+    wl_callback_destroy(callback);
+    popup->shownCallback = NULL;
+    popup->shown = 1;
+}
+
+static const struct wl_callback_listener popupShownListener = {
+    PopupShownDone
+};
+
+static void
+PopupWatchShown(
+    TkWaylandPopup *popup)
+{
+    if (popup->xdgSurface && !popup->shown && !popup->shownCallback) {
+	popup->shownCallback = wl_surface_frame(popup->surface);
+	wl_callback_add_listener(popup->shownCallback, &popupShownListener,
+		popup);
+    }
 }
 
 static void
@@ -1319,7 +1429,8 @@ RemapXdgRole(
     wl_surface_commit(popup->surface);
     popup->grabSerial = 0;	/* A grab needs a new press. */
     MakeXdgRole(popup);
-    TkWlMovePopupSurface(popup->surface, popup->x, popup->y);
+    TkWlMovePopupSurface(popup->surface, popup->x - popup->margin,
+	    popup->y - popup->margin);
 }
 
 /*
@@ -1389,6 +1500,7 @@ TkWaylandXdgPopupCreate(
     popupList = popup;
     popup->parentWin = parentWin;
     popup->parentPopup = parentPopup;
+    popup->margin = TKWL_POPUP_SHADOW;
     PopupSetSize(popup, width, height);
     popup->place = place;
     popup->anchorX = anchorX;
@@ -1425,7 +1537,8 @@ TkWaylandXdgPopupCreate(
 	UnlinkAndFree(popup);
 	return TkWaylandSubsurfaceCreate(parentWin, x, y, width, height);
     }
-    TkWlAddPopupSurface(popup->surface, parentWin, popup->x, popup->y);
+    TkWlAddPopupSurface(popup->surface, parentWin, popup->x - popup->margin,
+	    popup->y - popup->margin);
 
     buffer = TkWaylandPopupCreateShmBuffer(popupGlobals.shm, popup->bw, popup->bh);
     if (buffer) {
@@ -1448,11 +1561,13 @@ TkWaylandXdgPopupCreate(
  *     Set the procedure that runs when the compositor closes a popup.
  *     Give the place that Tk asked for: the anchor point of an
  *     xdg_popup, which the compositor can move.  Tell whether a popup is
- *     an xdg_popup.
+ *     an xdg_popup, and whether a popup can be the parent of a popup now.
  *
  * Results:
  *     TkWaylandPopupGetRequest gives the place in *xPtr and *yPtr.
  *     TkWaylandPopupIsXdg gives 1 for an xdg_popup, else 0.
+ *     TkWaylandPopupIsShown gives 0 for an xdg_popup that the compositor
+ *     did not draw yet, else 1.
  *
  * Side effects:
  *     TkWaylandPopupSetDoneProc sets the procedure of the popup.
@@ -1491,6 +1606,13 @@ TkWaylandPopupIsXdg(
     TkWaylandPopup *popup)
 {
     return popup && popup->xdgPopup;
+}
+
+MODULE_SCOPE int
+TkWaylandPopupIsShown(
+    TkWaylandPopup *popup)
+{
+    return popup && (!popup->xdgPopup || popup->shown);
 }
 
 /*
@@ -1663,8 +1785,10 @@ TkWaylandPopupBeginDraw(TkWaylandPopup *popup)
             TkWlRGBA(0, 0, 0, 0));
     TkWlRBindTarget(popup->renderer->vg, popup->renderer->target);
     /* Begin the frame. */
-    TkWlRBeginFrame(popup->renderer->vg, popup->width, popup->height,
-	    popup->scale);
+    TkWlRBeginFrame(popup->renderer->vg, popup->width + 2 * popup->margin,
+	    popup->height + 2 * popup->margin, popup->scale);
+    TkWlRTranslate(popup->renderer->vg, (float) popup->margin,
+	    (float) popup->margin);
     popup->drawing = 1;
 
     return TCL_OK;
@@ -1703,6 +1827,21 @@ TkWaylandPopupDrawBorderWithShadow(
     TkWlRenderer *vg = popup->renderer->vg;
     float w = (float)popup->width;
     float h = (float)popup->height;
+
+    if (popup->margin > 0) {
+	/*
+	 * A popup with a shadow: a hairline on the rounded edge, in black
+	 * at a low alpha, so that it shows on any background.  The shadow
+	 * is drawn first, by TkWaylandPopupDrawFrame.
+	 */
+	TkWlRBeginPath(vg);
+	TkWlRRoundedRect(vg, 0.5f, 0.5f, w - 1.0f, h - 1.0f,
+		TKWL_POPUP_RADIUS - 0.5f);
+	TkWlRStrokeWidth(vg, 1.0f);
+	TkWlRStrokeColor(vg, TkWlRGBA(0, 0, 0, 56));
+	TkWlRStroke(vg);
+	return;
+    }
 
     TkWlRSave(vg);
 
@@ -1754,6 +1893,66 @@ TkWaylandPopupDrawBorderWithShadow(
 
     DEBUG_LOG("TkWaylandPopupDrawBorderWithShadow: drew consistent border at (0,0) %dx%d",
               popup->width, popup->height);
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
+ * TkWaylandPopupDrawFrame --
+ *
+ *     Draw the background of a popup: for a popup with a shadow, the
+ *     shadow and then a rounded fill; else a plain fill.  The shadow is
+ *     a stack of rounded rectangles, each one half a pixel larger than
+ *     the one inside it and at a low alpha, so that the dark adds up near the
+ *     edge and fades out.  The stack is lower by TKWL_SHADOW_DROP, so
+ *     the shadow is wider at the bottom.
+ *
+ * Results:
+ *     The radius of the corners: 0 for a plain popup.
+ *
+ *---------------------------------------------------------------------------
+ */
+
+MODULE_SCOPE int
+TkWaylandPopupDrawFrame(
+    TkWaylandPopup *popup,
+    TkWlColor bg)
+{
+    TkWlRenderer *vg;
+    TkWlColor shadow;
+    float w, h, r;
+    int i;
+
+    if (!popup || !popup->renderer || !popup->renderer->vg) {
+	return 0;
+    }
+    vg = popup->renderer->vg;
+    w = (float) popup->width;
+    h = (float) popup->height;
+    if (popup->margin <= 0) {
+	TkWlRBeginPath(vg);
+	TkWlRRect(vg, 0, 0, w, h);
+	TkWlRFillColor(vg, bg);
+	TkWlRFill(vg);
+	return 0;
+    }
+    r = TKWL_POPUP_RADIUS;
+    shadow.r = shadow.g = shadow.b = 0.0f;
+    shadow.a = TKWL_SHADOW_ALPHA;
+    for (i = TKWL_SHADOW_LAYERS; i >= 1; i--) {
+	TkWlRBeginPath(vg);
+	float d = i * 0.5f;
+
+	TkWlRRoundedRect(vg, -d, -d + TKWL_SHADOW_DROP, w + 2 * d,
+		h + 2 * d, r + d);
+	TkWlRFillColor(vg, shadow);
+	TkWlRFill(vg);
+    }
+    TkWlRBeginPath(vg);
+    TkWlRRoundedRect(vg, 0, 0, w, h, r);
+    TkWlRFillColor(vg, bg);
+    TkWlRFill(vg);
+    return TKWL_POPUP_RADIUS;
 }
 
 /*
@@ -1877,9 +2076,11 @@ TkWaylandPopupFlushPixels(
         if (popup->surface
 		&& (!popup->xdgSurface || popup->configured)) {
             PopupApplyScale(popup);
+            PopupWatchShown(popup);
             wl_surface_attach(popup->surface, buffer->buffer, 0, 0);
-            wl_surface_damage(popup->surface, 0, 0, popup->width,
-                    popup->height);
+            wl_surface_damage(popup->surface, 0, 0,
+		    popup->width + 2 * popup->margin,
+                    popup->height + 2 * popup->margin);
             wl_surface_commit(popup->surface);
             buffer->in_use = 1;
             popup->current_buffer = buffer;

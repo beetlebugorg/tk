@@ -803,6 +803,7 @@ MODULE_SCOPE void TkWaylandPopupGetRequest(TkWaylandPopup *popup,
 
 /* Destroy a popup. */
 MODULE_SCOPE void TkWaylandPopupDestroy(TkWaylandPopup *popup);
+MODULE_SCOPE int TkWaylandPopupIsShown(TkWaylandPopup *popup);
 
 /* Reconfigure a subsurface (move/resize). */
 MODULE_SCOPE void TkWaylandSubsurfaceReconfigure(
