@@ -796,7 +796,7 @@ TkWaylandDisplayAllWindows()
         }
     }
 
-    int anyMappable=0;
+    int anyMappable=0, throttled=0;
     for (TkWlInfo *p=tkWlInfoList; p; p=p->nextPtr) {
         if (!p->wlWindow) continue;
         if (TkWlWindowShouldClose(p->wlWindow)) continue;
@@ -833,14 +833,23 @@ TkWaylandDisplayAllWindows()
         }
         /*
          * While the frame callback of the last present is still to come,
-         * keep NEEDS_DISPLAY.  The callback wakes the notifier, so there
-         * is no need to retry on a timer.
+         * keep NEEDS_DISPLAY.
          */
         if (renderFBO(wlWindow, 0)) {
             infoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
+        } else {
+            throttled = 1;
         }
     }
-    return 0;
+
+    /*
+     * A window waits for its frame callback.  The callback wakes the
+     * notifier, but a compositor can also drop it: then the present
+     * happens after one second (TkWlFramePending).  Give 1 so that the
+     * notifier checks again soon, and does not block until the next
+     * event.
+     */
+    return throttled;
 }
 
 /*
