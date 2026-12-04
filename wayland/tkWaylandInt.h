@@ -592,6 +592,7 @@ MODULE_SCOPE int         TkWaylandBeginDraw(Drawable drawable, GC gc, TkWaylandD
 MODULE_SCOPE void        TkWaylandEndDraw(TkWaylandDrawingContext *dcPtr);
 MODULE_SCOPE TkWlRenderer *TkWaylandGetRenderer(Drawable drawable);
 MODULE_SCOPE TkWlRenderer *TkWaylandGetRendererForMeasure(void);
+MODULE_SCOPE void	TkWaylandWindowScaleChanged(TkWlWindow *wlWindow);
 MODULE_SCOPE void        TkWaylandFlushConfigures(void);
 MODULE_SCOPE int         tkWaylandServerDecorations;
 MODULE_SCOPE void        tkWaylandInitClipMask(TkWindow *winPtr);
@@ -778,6 +779,7 @@ MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
 
 extern DLLEXPORT int	TkWlTestFdReuse(void);
 extern DLLEXPORT int	TkWlTestKey(Tk_Window tkwin, int code, int mods);
+extern DLLEXPORT int	TkWlTestScale(Tk_Window tkwin, int scale120);
 MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
 MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
 MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int keyMods);

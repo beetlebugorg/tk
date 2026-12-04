@@ -54,6 +54,7 @@
 
 static int wlIsInitialized = 0;
 int shutdownInProgress = 0;
+static void CheckMeasureScale(float scale);
 
 /*
  * Wayland app_id to apply to newly created toplevels - see
@@ -1795,6 +1796,131 @@ TkWaylandWaitForWindowVisible(
 /*
  *----------------------------------------------------------------------
  *
+ * CheckMeasureScale, RecomputeWidgets, RecomputeAllWidgets --
+ *
+ *	The width of a text depends on the scale of the frame: the font
+ *	engine rounds the advance of each glyph to whole pixels of the
+ *	buffer.  A
+ *	widget that measured its text before the compositor sent the scale
+ *	of the window has widths of scale 1, and its text is cut off.  So Tk
+ *	measures at the scale of the main window.  When the compositor
+ *	changes that scale, each widget computes its geometry again, as
+ *	after a change of a named font, once in the next idle time.  A draw
+ *	never starts it: the windows of other scales (another output, or a
+ *	popup before its scale) would start it again and again.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static float measureScale = 0.0f;
+static float measuredScale = 0.0f;	/* The scale of the last measure
+					 * outside a frame, 0 for none. */
+static int recomputePending = 0;
+
+static void
+RecomputeWidgets(
+    TkWindow *winPtr)
+{
+    Tk_ClassWorldChangedProc *proc =
+	    Tk_GetClassProc(winPtr->classProcsPtr, worldChangedProc);
+    TkWindow *childPtr;
+
+    if (proc != NULL) {
+	proc(winPtr->instanceData);
+    }
+    for (childPtr = winPtr->childList; childPtr != NULL;
+	    childPtr = childPtr->nextPtr) {
+	RecomputeWidgets(childPtr);
+    }
+}
+
+static void
+RecomputeAllWidgets(
+    TCL_UNUSED(void *))
+{
+    TkMainInfo *mainPtr;
+
+    recomputePending = 0;
+    for (mainPtr = TkGetMainInfoList(); mainPtr != NULL;
+	    mainPtr = mainPtr->nextPtr) {
+	if (mainPtr->winPtr != NULL) {
+	    RecomputeWidgets(mainPtr->winPtr);
+	}
+    }
+}
+
+static void
+CheckMeasureScale(
+    float scale)		/* The scale of a window that Tk draws. */
+{
+    int stale;
+
+    if (scale <= 0.0f || shutdownInProgress) {
+	return;
+    }
+
+    /*
+     * The widgets measured before the first frame used the content scale
+     * of the main window at that time, which can be 1 while the
+     * compositor has not sent the scale yet.
+     */
+    if (scale == measureScale) {
+	return;
+    }
+    stale = measuredScale != 0.0f && scale != measuredScale;
+    measureScale = scale;
+    if (stale) {
+	measuredScale = scale;
+	if (!recomputePending) {
+	    recomputePending = 1;
+	    Tcl_DoWhenIdle(RecomputeAllWidgets, NULL);
+	}
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWaylandWindowScaleChanged --
+ *
+ *	Called when the size or the scale of the framebuffer of a window
+ *	changes.  A new scale of a main window (".") changes the scale of
+ *	the measures.  This runs only on a change of a size or a scale,
+ *	never on a draw.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	May schedule a new layout of all widgets.
+ *
+ *----------------------------------------------------------------------
+ */
+
+MODULE_SCOPE void
+TkWaylandWindowScaleChanged(
+    TkWlWindow *wlWindow)
+{
+    TkWindow *winPtr = wlWindow ? TkWaylandGetTkWindow(wlWindow) : NULL;
+    float scale;
+
+    /*
+     * An application that withdraws "." shows its widgets in other
+     * toplevels: then the scale of a shown toplevel counts.
+     */
+
+    if (winPtr == NULL || winPtr->mainPtr == NULL
+	    || (winPtr != winPtr->mainPtr->winPtr
+	    && Tk_IsMapped(winPtr->mainPtr->winPtr))) {
+	return;
+    }
+    TkWlGetWindowContentScale(wlWindow, &scale, NULL);
+    CheckMeasureScale(scale);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * TkWaylandGetRendererForMeasure --
  *
  *	Return the renderer of the root window with its context current,
@@ -1854,6 +1980,10 @@ TkWaylandGetRendererForMeasure(void)
         float scale;
         int   winW, winH;
         TkWlGetWindowContentScale(mainWlWindow, &scale, NULL);
+        if (measureScale > 0.0f) {
+            scale = measureScale;
+        }
+        measuredScale = scale;
         TkWlGetWindowSize(mainWlWindow, &winW, &winH);
         TkWlRResetTransform(vg);
         TkWlRBeginFrame(vg, winW, winH, scale);
