@@ -76,6 +76,22 @@ static void NArc(TkWlRenderer *r, float cx, float cy, float radius,
 static void NRect(TkWlRenderer *r, float x, float y, float w, float h) {
     nvgRect(VG(r), x, y, w, h);
 }
+static void NRoundedRect(TkWlRenderer *r, float x, float y, float w,
+	float h, float radius) {
+    nvgRoundedRect(VG(r), x, y, w, h, radius);
+}
+static void NFillGradient(TkWlRenderer *r, float sx, float sy, float ex,
+	float ey, TkWlColor inner, TkWlColor outer) {
+    nvgFillPaint(VG(r), nvgLinearGradient(VG(r), sx, sy, ex, ey,
+	    ToNVG(inner), ToNVG(outer)));
+}
+static int NCreateImage(TkWlRenderer *r, int width, int height,
+	const unsigned char *rgba) {
+    return nvgCreateImageRGBA(VG(r), width, height, 0, rgba);
+}
+static void NDeleteImage(TkWlRenderer *r, int image) {
+    nvgDeleteImage(VG(r), image);
+}
 static void NCircle(TkWlRenderer *r, float cx, float cy, float radius) {
     nvgCircle(VG(r), cx, cy, radius);
 }
@@ -130,11 +146,13 @@ static float NTextBounds(TkWlRenderer *r, float x, float y, const char *s,
 static const TkWlRendererProcs nvgProcs = {
     "nanovg",
     NSave, NRestore, NTranslate, NScale, NScissor,
-    NBeginPath, NMoveTo, NLineTo, NArc, NRect, NCircle, NClosePath,
+    NBeginPath, NMoveTo, NLineTo, NArc, NRect, NRoundedRect, NCircle,
+    NClosePath,
     NPathWinding,
     NFillColor, NStrokeColor, NStrokeWidth, NLineCap, NLineJoin,
-    NFillPattern, NStrokePattern,
+    NFillPattern, NStrokePattern, NFillGradient,
     NFill, NStroke,
+    NCreateImage, NDeleteImage,
     NFindFont, NFontFace, NFontSize, NTextAlign, NText, NTextBounds
 };
 
