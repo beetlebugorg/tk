@@ -1,0 +1,357 @@
+# This file is a Tcl script to test the modern look of the classic widgets
+# on Wayland: each class draws the modern look by default, and the classic
+# look when the option database sets modernLook to 0 or when the script sets
+# -relief, -borderwidth, or -background.  The tests compare snapshots of the
+# windows, so they run with the renderer in use (CPU or GL).
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint modern [expr {[tk windowingsystem] eq "wayland"
+	&& [llength [info commands testsnapshot]]
+	&& [ttk::style theme use] eq "modern"}]
+
+# A test file before this one can clear the option database
+# ("option clear"): add the options of the theme again.
+if {[tk windowingsystem] eq "wayland" && [ttk::style theme use] eq "modern"} {
+    ::ttk::theme::modern::Apply
+}
+
+# The widgets in the frame .wlClassic have the classic look.
+option add *wlClassic*modernLook 0 interactive
+
+# The arguments that give a widget of each class some content.
+set classArgs {
+    button {-text Button} checkbutton {-text Check} radiobutton {-text Radio}
+    menubutton {-text Menu -indicatoron 1} entry {} spinbox {-from 0 -to 9} listbox {-height 2}
+    text {-width 10 -height 2} labelframe {-text Frame -width 80 -height 40}
+    scale {-orient horizontal} scrollbar {-orient horizontal}
+}
+
+# Makes a widget of CLASS with ARGS in the frame PARENT, and returns its
+# snapshot as a list of rows of colors.
+proc look {parent class args} {
+    if {![winfo exists $parent]} {
+	frame $parent
+	pack $parent
+    }
+    set w $parent.w
+    $class $w {*}[dict get $::classArgs $class] {*}$args
+    pack $w
+    update
+    after 100 {set ::lookDone 1}
+    vwait ::lookDone
+    image create photo lookShot
+    testsnapshot $w lookShot
+    set data [list [winfo width $w] [winfo height $w] [lookShot data]]
+    image delete lookShot
+    destroy $w
+    return $data
+}
+
+foreach class [dict keys $classArgs] {
+    test waylandModern-1.$class "$class: the modern look differs from the classic look" -constraints {
+	modern
+    } -body {
+	expr {[look .modern $class] ne [look .wlClassic $class]}
+    } -cleanup {
+	destroy .modern .wlClassic
+    } -result 1
+
+    # A menubutton with an indicator (an option menu) does not check the
+    # relief: tk_optionMenu sets -relief raised.  A labelframe draws only
+    # an edge, and does not check the background.
+    if {$class ne "menubutton"} {
+    test waylandModern-2.$class "$class: -relief of the script gives the classic look" -constraints {
+	modern
+    } -body {
+	expr {[look .modern $class -relief ridge]
+		eq [look .wlClassic $class -relief ridge]}
+    } -cleanup {
+	destroy .modern .wlClassic
+    } -result 1
+
+    }
+
+    if {$class ne "labelframe"} {
+    test waylandModern-3.$class "$class: -background of the script gives the classic look" -constraints {
+	modern
+    } -body {
+	expr {[look .modern $class -background #c0c0c0]
+		eq [look .wlClassic $class -background #c0c0c0]}
+    } -cleanup {
+	destroy .modern .wlClassic
+    } -result 1
+    }
+}
+
+test waylandModern-4.1 {an entry with the focus has a ring in the ring color} -constraints {
+    modern
+} -setup {
+    entry .e
+    pack .e -padx 10 -pady 10
+    focus -force .e
+    update
+    after 100 {set ::lookDone 1}
+    vwait ::lookDone
+    image create photo ringShot
+} -body {
+    testsnapshot .e ringShot
+    set ring [winfo rgb . [option get .e ringColor RingColor]]
+    set found 0
+    # The ring is on the outside of the box: the top rows.
+    for {set y 0} {$y < 3} {incr y} {
+	set c [ringShot get [expr {[winfo width .e] / 2}] $y]
+	set ok 1
+	foreach a $c b $ring {
+	    if {abs($a - $b / 257) > 8} {
+		set ok 0
+	    }
+	}
+	set found [expr {$found || $ok}]
+    }
+    set found
+} -cleanup {
+    image delete ringShot
+    destroy .e
+} -result 1
+
+test waylandModern-5.1 {the classic look keeps the classic geometry} -constraints {
+    modern
+} -body {
+    frame .wlClassic
+    pack .wlClassic
+    set out {}
+    foreach class {button entry listbox} {
+	$class .wlClassic.a {*}[dict get $classArgs $class]
+	$class .wlClassic.b {*}[dict get $classArgs $class] -relief raised \
+		-borderwidth [.wlClassic.a cget -borderwidth]
+	lappend out [expr {[winfo reqwidth .wlClassic.a]
+		== [winfo reqwidth .wlClassic.b]
+		&& [winfo reqheight .wlClassic.a] == [winfo reqheight .wlClassic.b]}]
+	destroy .wlClassic.a .wlClassic.b
+    }
+    set out
+} -cleanup {
+    destroy .wlClassic
+} -result {1 1 1}
+
+test waylandModern-6.1 {the text of an entry, a spinbox, and a listbox has the inset of a ttk field} -constraints {
+    modern
+} -body {
+    ttk::entry .te
+    .te insert 0 abc
+    entry .e
+    .e insert 0 abc
+    spinbox .s -from 1 -to 9
+    listbox .l -height 2
+    .l insert end Inbox
+    pack .te .e .s .l
+    update
+    set ttk [lindex [.te bbox 0] 0]
+    list [expr {$ttk > 3}] [expr {[lindex [.e bbox 0] 0] >= $ttk}] \
+	    [expr {[lindex [.s bbox 0] 0] >= $ttk}] \
+	    [expr {[lindex [.l bbox 0] 0] >= $ttk}]
+} -cleanup {
+    destroy .te .e .s .l
+} -result {1 1 1 1}
+
+test waylandModern-6.2 {each labelframe has the same title inset, after the round corner} -constraints {
+    modern
+} -body {
+    set out {}
+    foreach {w padx text} {.lf1 12 "Labelframe and message" .lf2 0 Scale} {
+	labelframe $w -padx $padx -labelwidget [label $w-t -text $text]
+	frame $w.x -width 100 -height 20
+	pack $w.x
+	pack $w -padx 10 -pady 4 -anchor w
+    }
+    update
+    lappend out [expr {[winfo x .lf1-t] - [winfo x .lf1]}] \
+	    [expr {[winfo x .lf2-t] - [winfo x .lf2]}]
+    list [expr {[lindex $out 0] == [lindex $out 1]}] \
+	    [expr {[lindex $out 0] >= 14}]
+} -cleanup {
+    destroy .lf1 .lf2 .lf1-t .lf2-t
+    unset -nocomplain out w padx text
+} -result {1 1}
+
+# Makes a horizontal scale in PARENT, puts it in the state ST (normal,
+# active, pressed, or disabled), and returns its snapshot.  "pressed" is
+# the drag of the slider by tk::ScaleButtonDown.
+proc scaleShot {parent st} {
+    frame $parent
+    pack $parent
+    set w $parent.w
+    scale $w -orient horizontal -length 160
+    pack $w
+    update
+    switch -- $st {
+	active - disabled {
+	    $w configure -state $st
+	}
+	pressed {
+	    lassign [$w coords] x y
+	    tk::ScaleButtonDown $w $x $y
+	}
+    }
+    update
+    after 100 {set ::lookDone 1}
+    vwait ::lookDone
+    image create photo lookShot
+    testsnapshot $w lookShot
+    set data [lookShot data]
+    image delete lookShot
+    if {$st eq "pressed"} {
+	tk::ScaleEndDrag $w
+	lappend data [$w cget -sliderrelief]
+    }
+    destroy $parent
+    return $data
+}
+
+test waylandModern-7.1 {a scale has the modern look in each state, and while the slider is dragged} -constraints {
+    modern
+} -body {
+    set out {}
+    foreach st {normal active pressed disabled} {
+	lappend out $st [expr {[scaleShot .modern $st]
+		ne [scaleShot .wlClassic $st]}]
+    }
+    set out
+} -cleanup {
+    destroy .modern .wlClassic
+} -result {normal 1 active 1 pressed 1 disabled 1}
+
+test waylandModern-7.2 {the drag of the slider gives the scale its relief again} -constraints {
+    modern
+} -body {
+    lindex [scaleShot .modern pressed] end
+} -cleanup {
+    destroy .modern
+} -result raised
+
+rename scaleShot {}
+rename look {}
+unset classArgs class
+# The color of a modern option NAME of the window W, as a list {r g b}
+# of 0-255.
+proc optRgb {w name} {
+    lmap v [winfo rgb . [option get $w $name [string totitle $name 0 0]]] {
+	expr {$v / 257}
+    }
+}
+proc nearRgb {a b {tol 12}} {
+    foreach x $a y $b {
+	if {abs($x - $y) > $tol} {
+	    return 0
+	}
+    }
+    return 1
+}
+proc waitDraw {} {
+    update
+    after 100 {set ::lookDone 1}
+    vwait ::lookDone
+}
+
+test waylandModern-8.2 {a pressed button has the accent fill, as a pressed ttk button} -constraints {
+    modern
+} -setup {
+    button .pb -text Pressed
+    pack .pb -padx 10 -pady 10
+    waitDraw
+    image create photo pbShot
+} -body {
+    set ::tk::Priv(buttonWindow) .pb
+    set ::tk::Priv(relief) raised
+    .pb configure -relief sunken -state active
+    waitDraw
+    testsnapshot .pb pbShot
+    nearRgb [pbShot get 8 [expr {[image height pbShot] / 2}]] \
+	[optRgb .pb accentColor]
+} -cleanup {
+    image delete pbShot
+    destroy .pb
+} -result 1
+
+test waylandModern-8.3 {the selection of a listbox fills the row inside the border, with round ends} -constraints {
+    modern
+} -setup {
+    listbox .lb -height 3 -width 12
+    .lb insert end One Two Three
+    .lb selection set 1
+    pack .lb -padx 10 -pady 10
+    waitDraw
+    image create photo lbShot
+} -body {
+    testsnapshot .lb lbShot
+    set accent [optRgb .lb accentColor]
+    lassign [.lb bbox 1] x y w h
+    set ym [expr {$y + $h / 2}]
+    set W [image width lbShot]
+    set fm [font metrics [.lb cget -font] -linespace]
+    # The fill starts within 8 pixels of the border, and ends there.
+    list [nearRgb [lbShot get 6 $ym] $accent] \
+	[nearRgb [lbShot get [expr {$W - 7}] $ym] $accent] \
+	[expr {[lindex [.lb bbox 1] 1] - [lindex [.lb bbox 0] 1] >= $fm + 8}] \
+	[expr {[.lb cget -selectbackground]
+	    eq [option get .lb accentColor AccentColor]}]
+} -cleanup {
+    image delete lbShot
+    destroy .lb
+} -result {1 1 1 1}
+
+test waylandModern-8.4 {a scroll bar has no arrows: the two ends look the same} -constraints {
+    modern
+} -setup {
+    scrollbar .sb -orient horizontal
+    .sb set 0.4 0.6
+    pack .sb -fill x -padx 10 -pady 10 -ipadx 80
+    waitDraw
+    image create photo sbShot
+} -body {
+    testsnapshot .sb sbShot
+    set w [image width sbShot]
+    set h [image height sbShot]
+    set bg [sbShot get 0 0]
+    set out 1
+    # No pixel in the room of an arrow differs from the background.
+    foreach x [list 2 [expr {$h / 2}] [expr {$w - 3}] [expr {$w - $h / 2}]] {
+	for {set y 0} {$y < $h} {incr y} {
+	    if {![nearRgb [sbShot get $x $y] $bg 4]} {
+		set out 0
+	    }
+	}
+    }
+    set out
+} -cleanup {
+    image delete sbShot
+    destroy .sb
+} -result 1
+
+test waylandModern-8.5 {a labelframe and a text have an inner space; a value of the script wins} -constraints {
+    modern
+} -setup {
+    labelframe .lf -text Frame
+    label .lf.l -text Inside
+    pack .lf.l
+    text .tx -width 10 -height 2
+    labelframe .lf0 -text Zero -padx 0 -pady 0
+    pack .lf .tx .lf0
+    waitDraw
+} -body {
+    list [expr {[winfo x .lf.l] >= 10}] [.tx cget -padx] [.tx cget -pady] \
+	[.lf0 cget -padx]
+} -cleanup {
+    destroy .lf .tx .lf0
+} -result {1 10 6 0}
+
+cleanupTests
+return
