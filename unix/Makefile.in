@@ -524,7 +524,7 @@ WAYLAND_OBJS            = \
     tkWaylandConfig.o tkWaylandClipboard.o tkWaylandCursor.o tkWaylandDraw.o \
     tkWaylandEmbed.o tkWaylandFocus.o tkWaylandFont.o tkWaylandGC.o \
     tkWaylandImage.o tkWaylandKey.o tkWaylandMenu.o tkWaylandMenubu.o \
-    tkWaylandMouseEvent.o tkWaylandNotify.o tkWaylandPopup.o tkWaylandScale.o \
+    tkWaylandMouseEvent.o tkWaylandNotify.o tkWaylandPopup.o tkWaylandRenderNVG.o tkWaylandScale.o \
     tkWaylandScrlbr.o tkWaylandSend.o tkWaylandSubwindows.o \
     tkWaylandSysTray.o tkWaylandXId.o tkWaylandXlib.o tkWaylandWm.o \
     tkPointer.o $(WAYLAND_UNIX_OBJS)
@@ -705,7 +705,7 @@ WAYLAND_SRCS = \
     $(WAYLAND_DIR)/tkWaylandFocus.c $(WAYLAND_DIR)/tkWaylandFont.c \
     $(WAYLAND_DIR)/tkWaylandGC.c $(WAYLAND_DIR)/tkWaylandImage.c \
     $(WAYLAND_DIR)/tkWaylandKey.c $(WAYLAND_DIR)/tkWaylandMenu.c $(WAYLAND_DIR)/tkWaylandMenubu.c \
-    $(WAYLAND_DIR)/tkWaylandMouseEvent.c $(WAYLAND_DIR)/tkWaylandNotify.c $(WAYLAND_DIR)/tkWaylandPopup.c \
+    $(WAYLAND_DIR)/tkWaylandMouseEvent.c $(WAYLAND_DIR)/tkWaylandNotify.c $(WAYLAND_DIR)/tkWaylandPopup.c $(WAYLAND_DIR)/tkWaylandRenderNVG.c \
     $(WAYLAND_DIR)/tkWaylandScale.c  $(WAYLAND_DIR)/tkWaylandScrlbr.c $(WAYLAND_DIR)/tkWaylandSend.c $(WAYLAND_DIR)/tkWaylandSubwindows.c \
     $(WAYLAND_DIR)/tkWaylandSysTray.c $(WAYLAND_DIR)/tkWaylandXId.c $(WAYLAND_DIR)/tkWaylandXlib.c \
     $(WAYLAND_DIR)/tkWaylandWm.c $(UNIX_DIR)/bidi/SheenBidi.c \
@@ -1787,6 +1787,9 @@ tkWaylandNotify.o: $(WAYLAND_DIR)/tkWaylandNotify.c
 
 tkWaylandPopup.o: $(WAYLAND_DIR)/tkWaylandPopup.c
 	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandPopup.c
+
+tkWaylandRenderNVG.o: $(WAYLAND_DIR)/tkWaylandRenderNVG.c
+	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandRenderNVG.c
 
 
 tkWaylandScale.o: $(WAYLAND_DIR)/tkWaylandScale.c
