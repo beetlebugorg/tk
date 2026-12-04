@@ -2490,6 +2490,7 @@ CPUPresent(
 	    fprintf(stderr, "\n");
 	}
     }
+    TkWlApplyBufferScale(win);
     wl_surface_attach(win->surface, b->buffer, 0, 0);
     for (i = 0; i < n; i++) {
 	if (rects[i][2] > rects[i][0] && rects[i][3] > rects[i][1]) {
