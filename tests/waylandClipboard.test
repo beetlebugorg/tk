@@ -1,0 +1,75 @@
+# This file is a Tcl script to test the clipboard of the Wayland port with
+# two processes: one owns the clipboard, and the other starts while the
+# compositor has that selection.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2; # needed in mode -singleproc 0
+
+# Load the main script main.tcl, which takes care of:
+# - setup for the application and the root window
+# - importing commands from the tcltest namespace
+# - loading of the testutils mechanism along with its utility procs
+# - loading of Tk specific test constraints (additionally to constraints
+#   provided by the package tcltest)
+source [file join [tcltest::configure -testdir] main.tcl]
+
+# The owner shows a window, takes the focus, puts text on the clipboard, and
+# stays for 5 s.
+set ownerScript {
+    entry .e
+    pack .e
+    update
+    focus -force .e
+    update
+    clipboard clear
+    clipboard append "waylandClipboard text"
+    update
+    puts READY
+    flush stdout
+    after 5000 exit
+}
+
+# The reader starts while the owner has the clipboard.  At the start, the
+# compositor sends it a wl_data_offer for the selection, with the events of
+# version 3 of wl_data_device_manager (wl_data_offer.source_actions on some
+# compositors).
+set readerScript {
+    update
+    after 300
+    update
+    puts "started [catch {clipboard get}]"
+    exit
+}
+
+test waylandClipboard-1.1 {a process starts while another owns the clipboard} -constraints {
+    wayland
+} -setup {
+    set owner [makeFile $::ownerScript owner.tcl]
+    set reader [makeFile $::readerScript reader.tcl]
+    set ownerChan [open |[list [interpreter] $owner] r]
+} -body {
+    gets $ownerChan
+    set out [exec [interpreter] $reader 2>@1]
+    string match "*started *" $out
+} -cleanup {
+    catch {close $ownerChan}
+    removeFile owner.tcl
+    removeFile reader.tcl
+    unset -nocomplain owner reader ownerChan out
+} -result 1
+
+#
+# CLEANUP
+#
+
+unset ownerScript readerScript
+cleanupTests
+return
+
+# Local variables:
+# mode: tcl
+# End:

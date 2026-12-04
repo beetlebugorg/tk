@@ -229,13 +229,109 @@ SourceCancelled(void *data, struct wl_data_source *source)
     }
 }
 
+/*
+ *----------------------------------------------------------------------
+ *
+ * The events that Tk does not use --
+ *
+ *	libwayland aborts the process when an event comes for a listener
+ *	slot that is NULL.  Tk binds wl_data_device_manager at version 3,
+ *	so the compositor sends the drag-and-drop events and the actions of
+ *	version 3, for example wl_data_offer.source_actions for each offer
+ *	of the selection.  Tk does not use them: these handlers do nothing.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+SourceTarget(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *),
+    TCL_UNUSED(const char *))
+{
+}
+
+static void
+SourceDndDropPerformed(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *))
+{
+}
+
+static void
+SourceDndFinished(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *))
+{
+}
+
+static void
+SourceAction(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+static void
+OfferSourceActions(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_offer *),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+static void
+OfferAction(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_offer *),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+static void
+DeviceEnter(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_device *),
+    TCL_UNUSED(uint32_t),	/* serial */
+    TCL_UNUSED(struct wl_surface *),
+    TCL_UNUSED(wl_fixed_t),
+    TCL_UNUSED(wl_fixed_t),
+    TCL_UNUSED(struct wl_data_offer *))
+{
+}
+
+static void
+DeviceLeave(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_device *))
+{
+}
+
+static void
+DeviceMotion(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_device *),
+    TCL_UNUSED(uint32_t),	/* time */
+    TCL_UNUSED(wl_fixed_t),
+    TCL_UNUSED(wl_fixed_t))
+{
+}
+
+static void
+DeviceDrop(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_device *))
+{
+}
+
 static const struct wl_data_source_listener sourceListener = {
-    .target = NULL,
+    .target = SourceTarget,
     .send = SourceSend,
     .cancelled = SourceCancelled,
-    .dnd_drop_performed = NULL,
-    .dnd_finished = NULL,
-    .action = NULL,
+    .dnd_drop_performed = SourceDndDropPerformed,
+    .dnd_finished = SourceDndFinished,
+    .action = SourceAction,
 };
 
 /*
@@ -279,8 +375,8 @@ OfferOffer(void *data,
 
 static const struct wl_data_offer_listener offerListener = {
     .offer = OfferOffer,
-    .source_actions = NULL,
-    .action = NULL,
+    .source_actions = OfferSourceActions,
+    .action = OfferAction,
 };
 
 /*
@@ -415,10 +511,10 @@ DeviceSelection(void *data, struct wl_data_device *device,
 
 static const struct wl_data_device_listener deviceListener = {
     .data_offer = DeviceDataOffer,
-    .enter = NULL,
-    .leave = NULL,
-    .motion = NULL,
-    .drop = NULL,
+    .enter = DeviceEnter,
+    .leave = DeviceLeave,
+    .motion = DeviceMotion,
+    .drop = DeviceDrop,
     .selection = DeviceSelection,
 };
 
