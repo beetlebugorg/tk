@@ -1,0 +1,163 @@
+# This file is a Tcl script to test the look of the menus of the Wayland
+# port with pictures of the screen: the fill of the active entry, a
+# separator, and the chevron of an option menu.  Each test runs a child in
+# a headless weston at scale 1, with the CPU and with the GL renderer, and
+# the child takes a picture of the screen with weston-screenshooter.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint screenshooter [expr {[tk windowingsystem] eq "wayland"
+	&& [auto_execok weston] ne ""
+	&& [auto_execok weston-screenshooter] ne ""}]
+
+# The start of each child: a proc that takes a picture of the screen into
+# the photo "shot", and a proc that tells if two colors are close.
+set childHead {
+    proc shoot {} {
+	set dir [file dirname [info script]]
+	foreach f [glob -nocomplain -dir $dir wayland-screenshot*.png] {
+	    file delete $f
+	}
+	exec sh -c "cd '$dir' && weston-screenshooter" 2>@1
+	set f [lindex [glob -dir $dir wayland-screenshot*.png] 0]
+	catch {image delete shot}
+	image create photo shot -file $f
+	file delete $f
+    }
+    proc near {rgb color} {
+	foreach a $rgb b [winfo rgb . $color] {
+	    if {abs($a - $b / 257) > 8} {
+		return 0
+	    }
+	}
+	return 1
+    }
+    proc settle {} {
+	update
+	after 400
+	update
+    }
+}
+
+# Runs BODY in a child in a headless weston (with the debug protocols, for
+# weston-screenshooter) with RENDERER, and returns what it prints after
+# "RESULT ".  Weston and the child have a runtime folder of their own and no
+# session bus.
+proc lookResult {renderer body} {
+    set script [makeFile $::childHead$body look.tcl]
+    set runtime [file tempdir]
+    set sock tk-look-test-[pid]
+    set wpid [exec env XDG_RUNTIME_DIR=$runtime weston --backend=headless \
+	    --renderer=pixman --width=640 --height=400 --socket=$sock \
+	    --idle-time=0 --shell=kiosk --debug >& /dev/null &]
+    set path [file join $runtime $sock]
+    for {set i 0} {$i < 100 && ![file exists $path]} {incr i} {
+	after 50
+    }
+    try {
+	set out [exec env -u DISPLAY -u AT_SPI_BUS_ADDRESS -u WAYLAND_DEBUG \
+		XDG_RUNTIME_DIR=$runtime WAYLAND_DISPLAY=$path \
+		DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
+		TK_WAYLAND_RENDERER=$renderer \
+		[interpreter] $script 2>@1]
+    } on error msg {
+	set out $msg
+    } finally {
+	exec kill $wpid
+	removeFile look.tcl
+	file delete -force $runtime
+    }
+    if {[regexp {RESULT ([^\n]*)} $out -> res]} {
+	return $res
+    }
+    return "no result: $out"
+}
+
+# The child posts a menu with an entry, a separator, and an entry, and
+# activates the first entry.  It checks the middle of the right part of the
+# active entry (the fill in the active background), and the middle row of
+# the separator (a pixel that differs from the background of the menu).
+set menuBody {
+    menu .m -tearoff 0
+    .m add command -label One
+    .m add separator
+    .m add command -label Two
+    pack [frame .f -width 200 -height 150]
+    update
+    tk_popup .m 60 20
+    settle
+    .m activate 0
+    settle
+    shoot
+    set x0 [winfo rootx .m]
+    set y0 [winfo rooty .m]
+    set w [winfo width .m]
+    set ya [.m yposition 0]
+    set yb [.m yposition 1]
+    set fill [near [shot get [expr {$x0 + $w - 16}] \
+	    [expr {$y0 + ($ya + $yb) / 2}]] [.m cget -activebackground]]
+    set yc [.m yposition 2]
+    set ys [expr {$y0 + ($yb + $yc) / 2}]
+    set line 0
+    foreach dy {-1 0 1} {
+	if {![near [shot get [expr {$x0 + $w / 2}] [expr {$ys + $dy}]] \
+		[.m cget -background]]} {
+	    set line 1
+	}
+    }
+    # The entry that is not active has no fill.
+    set y2 [expr {$y0 + $yc + 6}]
+    set plain [near [shot get [expr {$x0 + $w - 16}] $y2] \
+	    [.m cget -background]]
+    puts "RESULT $fill $line $plain"
+    exit
+}
+
+# The child makes an option menu, and counts the pixels in the right part
+# of the button that differ from its background: the chevron.
+set optionBody {
+    set v One
+    set mb [tk_optionMenu .om v One Two]
+    pack .om -padx 20 -pady 20
+    settle
+    shoot
+    set x0 [expr {[winfo rootx .om] + [winfo width .om] - 24}]
+    set y0 [winfo rooty .om]
+    set bg [.om cget -background]
+    set ink 0
+    for {set y [expr {$y0 + 4}]} {$y < $y0 + [winfo height .om] - 4} {incr y} {
+	for {set x $x0} {$x < $x0 + 18} {incr x} {
+	    if {![near [shot get $x $y] $bg]} {
+		incr ink
+	    }
+	}
+    }
+    puts "RESULT [expr {$ink > 4}]"
+    exit
+}
+
+foreach renderer {cpu gl} {
+    test waylandMenuLook-1.$renderer "the active entry has a fill and a separator shows ($renderer)" -constraints {
+	screenshooter
+    } -body {
+	lookResult $renderer $menuBody
+    } -result {1 1 1}
+
+    test waylandMenuLook-2.$renderer "an option menu has a chevron ($renderer)" -constraints {
+	screenshooter
+    } -body {
+	lookResult $renderer $optionBody
+    } -result 1
+}
+
+rename lookResult {}
+unset childHead menuBody optionBody renderer
+cleanupTests
+return
