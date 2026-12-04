@@ -1,7 +1,7 @@
 /*
  * tkWaylandMenubu.c --
  *
- *	Wayland/GLFW-specific portion of the menubutton widget.
+ *	Wayland-specific portion of the menubutton widget.
  *
  * Copyright © 1996-1997 Sun Microsystems, Inc.
  * Copyright © 2026 Kevin Walzer
@@ -17,7 +17,6 @@
 #include "tkInt.h"
 #include "tkMenubutton.h"
 #include "tkWaylandInt.h"
-#include <GLFW/glfw3.h>
 
 MODULE_SCOPE int TkWaylandPopupBeginDraw(TkWaylandPopup *popup);
 MODULE_SCOPE void TkWaylandPopupEndDraw(TkWaylandPopup *popup);
@@ -416,11 +415,11 @@ TkpDisplayMenuButton(
  *
  * TkpSetupMenuButtonCallbacks --
  *
- *	Register the GLFW cursor-position and mouse-button callbacks that
+ *	Register the cursor-position and mouse-button callbacks that
  *	route input events to TkpMenuButtonPostMenu.
  *
  *	NOTE: On Wayland, mouse events on child widgets arrive via the
- *	parent GLFW window's callbacks.  We do NOT set per-menubutton
+ *	parent Wayland window's callbacks.  We do NOT set per-menubutton
  *	callbacks; instead the main mouse-button callback in TkWaylandInit.c
  *	performs a hit-test and calls TkpMenuButtonMaybePost (below) when
  *	the click lands on a menubutton widget.
@@ -439,7 +438,7 @@ TkpSetupMenuButtonCallbacks(
     TCL_UNUSED(Tk_Window))  /* tkwin - Window to set up callbacks for */
 {
     /*
-     * No-op: the main GLFW mouse-button callback in TkWaylandInit.c handles
+     * No-op: the main mouse-button callback in TkWaylandInit.c handles
      * dispatching to TkpMenuButtonMaybePost.  Nothing to register here.
      */
 }
@@ -449,7 +448,7 @@ TkpSetupMenuButtonCallbacks(
  *
  * TkpMenuButtonMaybePost --
  *
- *	Called from the main GLFW mouse-button callback in TkWaylandInit.c
+ *	Called from the main mouse-button callback in TkWaylandInit.c
  *	when a button-1 press has been hit-tested to a menubutton widget.
  *
  *	The caller must have already called TkWaylandPopupSetSerial()

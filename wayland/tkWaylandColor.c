@@ -2,7 +2,7 @@
  * tkWaylandColor.c --
  *
  *      This file contains the platform specific color routines needed for
- *      Wayland/GLFW/NanoVG support.
+ *      Wayland/NanoVG support.
  *
  * Copyright © 1996 Sun Microsystems, Inc.
  * Copyright © 2026 Kevin Walzer

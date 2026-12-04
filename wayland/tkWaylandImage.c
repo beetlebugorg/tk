@@ -40,7 +40,7 @@ static int              DestroyImage(XImage *imagePtr);
 static unsigned long    ImageGetPixel(XImage *image, int x, int y);
 static int              PutPixel(XImage *image, int x, int y, unsigned long pixel);
 static int              GetFramebuffer(Drawable drawable,
-                            GLFWwindow **glfwWindowPtr,
+                            TkWlWindow **wlWindowPtr,
                             NVGLUframebuffer **fbPtr, int *fbWidthPtr,
                             int *fbHeightPtr, float *scalePtr, int *xPtr,
                             int *yPtr);
@@ -477,7 +477,7 @@ TkpPutRGBAImage(
  *
  * Results:
  *      Returns 1 if the drawable has a framebuffer, else 0.  On success
- *      it stores the GLFW window that owns the GL context, the
+ *      it stores the Wayland window that owns the GL context, the
  *      framebuffer, its size in pixels, the number of framebuffer pixels
  *      in one window pixel, and the origin of the drawable in the
  *      framebuffer, in window coordinates.
@@ -491,7 +491,7 @@ TkpPutRGBAImage(
 static int
 GetFramebuffer(
     Drawable drawable,
-    GLFWwindow **glfwWindowPtr,
+    TkWlWindow **wlWindowPtr,
     NVGLUframebuffer **fbPtr,
     int *fbWidthPtr,
     int *fbHeightPtr,
@@ -499,7 +499,7 @@ GetFramebuffer(
     int *xPtr,
     int *yPtr)
 {
-    GLFWwindow *glfwWindow = NULL;
+    TkWlWindow *wlWindow = NULL;
     NVGLUframebuffer *fb = NULL;
     int fbW = 0, fbH = 0;
     float scale = 1.0f;
@@ -508,7 +508,7 @@ GetFramebuffer(
     if (TkWaylandDrawableIsPixmap(drawable)) {
         TkWaylandPixmap *pixmapPtr = TkWaylandPixmapFromDrawable(drawable);
         if (pixmapPtr) {
-            glfwWindow = pixmapPtr->glfwWindow;
+            wlWindow = pixmapPtr->wlWindow;
             fb = pixmapPtr->fb;
             fbW = pixmapPtr->width;
             fbH = pixmapPtr->height;
@@ -521,19 +521,19 @@ GetFramebuffer(
             winPtr = winPtr->parentPtr;
         }
         if (winPtr && winPtr->privatePtr && Tk_Width(winPtr) > 0) {
-            glfwWindow = winPtr->privatePtr->glfwWindow;
+            wlWindow = winPtr->privatePtr->wlWindow;
             fb = winPtr->privatePtr->fb;
-            if (glfwWindow) {
-                glfwGetFramebufferSize(glfwWindow, &fbW, &fbH);
+            if (wlWindow) {
+                TkWlGetFramebufferSize(wlWindow, &fbW, &fbH);
                 scale = (float)fbW / Tk_Width(winPtr);
             }
         }
     }
 
-    if (!glfwWindow || !fb || fbW <= 0 || fbH <= 0) {
+    if (!wlWindow || !fb || fbW <= 0 || fbH <= 0) {
         return 0;
     }
-    *glfwWindowPtr = glfwWindow;
+    *wlWindowPtr = wlWindow;
     *fbPtr = fb;
     *fbWidthPtr = fbW;
     *fbHeightPtr = fbH;
@@ -650,13 +650,13 @@ XGetImage(
     memset(imagePtr->data, 0, size);
     _XInitImageFuncPtrs(imagePtr);
 
-    GLFWwindow *glfwWindow;
+    TkWlWindow *wlWindow;
     NVGLUframebuffer *fb;
     int fbW, fbH;
     float scale;
     int left, top;	/* In window coordinates. */
 
-    if (GetFramebuffer(drawable, &glfwWindow, &fb, &fbW, &fbH, &scale,
+    if (GetFramebuffer(drawable, &wlWindow, &fb, &fbW, &fbH, &scale,
             &left, &top)) {
         left += x;
         top += y;
@@ -674,7 +674,7 @@ XGetImage(
             int rw = x1 - x0, rh = y1 - y0;
             unsigned char *glBuffer = ckalloc((size_t)rw * rh * 4);
 
-            glfwMakeContextCurrent(glfwWindow);
+            TkWlMakeContextCurrent(wlWindow);
             nvgluBindFramebuffer(fb);
             /* GL rows go from the bottom up. */
             glReadPixels(x0, fbH - y1, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE,
@@ -745,7 +745,7 @@ XCopyArea(
           int dest_y)
 {
     TkWaylandDrawingContext dc;
-    GLFWwindow *glfwWindow;
+    TkWlWindow *wlWindow;
     NVGLUframebuffer *fb;
     NVGpaint paint;
     GLuint texture;
@@ -762,7 +762,7 @@ XCopyArea(
             || height > (unsigned int)INT_MAX) {
         return Success;
     }
-    if (!GetFramebuffer(src, &glfwWindow, &fb, &fbW, &fbH, &scale,
+    if (!GetFramebuffer(src, &wlWindow, &fb, &fbW, &fbH, &scale,
             &srcX, &srcY)) {
         return Success;
     }
@@ -815,7 +815,7 @@ XCopyArea(
      * rectangle.
      */
 
-    glfwMakeContextCurrent(glfwWindow);
+    TkWlMakeContextCurrent(wlWindow);
     nvgluBindFramebuffer(fb);
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);

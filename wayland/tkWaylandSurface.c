@@ -487,11 +487,14 @@ ToplevelClose(
     }
 }
 
+/*
+ * xdg_wm_base is bound at version 1, so the toplevel gets no
+ * configure_bounds (version 4) and no wm_capabilities (version 5).
+ */
+
 static const struct xdg_toplevel_listener toplevelListener = {
-    ToplevelConfigure,
-    ToplevelClose,
-    NULL,			/* configure_bounds: version 4. */
-    NULL			/* wm_capabilities: version 5. */
+    .configure = ToplevelConfigure,
+    .close = ToplevelClose
 };
 
 static void
@@ -1432,6 +1435,26 @@ TkWlGetEGLSurface(
     TkWlWindow *win)
 {
     return win ? win->eglSurface : EGL_NO_SURFACE;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlDestroyAllWindows --
+ *
+ *	Destroys the windows that are left, and closes EGL.  Called by
+ *	TkWlTerminate before the connection closes.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlDestroyAllWindows(void)
+{
+    while (windowList) {
+	TkWlDestroyWindow(windowList);
+    }
+    TkWlTerminateEGL();
 }
 
 /*
