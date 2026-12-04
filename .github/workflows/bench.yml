@@ -1,5 +1,5 @@
 # A timing of one branch against a base on the same runner. Tcl is built
-# once, from the commit TCL_REF of tcltk/tcl. Each Tk is a shared build
+# once, from the branch TCL_REF of beetlebugorg/tcl. Each Tk is a shared build
 # against it. The script runs 7 times on each build, in turns, under Xvfb,
 # and the job prints the lowest time of each case. The script prints one
 # line for each case: "NAME MICROSECONDS", and ends with "exit".
@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 env:
-  TCL_REF: 5002dc1b
+  TCL_REF: base-5002dc1
 jobs:
   bench:
     runs-on: ubuntu-24.04
@@ -40,7 +40,7 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q libx11-dev libxft-dev libxss-dev xvfb > /dev/null
       - name: Build Tcl
         run: |
-          git clone -q https://github.com/tcltk/tcl.git tcl && git -C tcl checkout -q $TCL_REF
+          git clone -q --depth 1 --branch $TCL_REF https://github.com/beetlebugorg/tcl.git tcl
           (cd tcl/unix && ./configure -q --prefix=$PWD/../../inst >/dev/null && make -j4 -s >/dev/null && make -s install >/dev/null)
       - name: Build both
         run: |
