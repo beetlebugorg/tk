@@ -527,7 +527,7 @@ WAYLAND_OBJS            = \
     tkWaylandMouseEvent.o tkWaylandNotify.o tkWaylandPopup.o tkWaylandRenderCPU.o tkWaylandRenderGL.o tkWaylandRenderNVG.o tkWaylandScale.o \
     tkWaylandScrlbr.o tkWaylandSend.o tkWaylandSubwindows.o \
     tkWaylandSysTray.o tkWaylandXId.o tkWaylandXlib.o tkWaylandWm.o \
-    tkPointer.o $(WAYLAND_UNIX_OBJS)
+    ttkWaylandTheme.o tkPointer.o $(WAYLAND_UNIX_OBJS)
 
 # Re-use some unix files (the ones that are backend-agnostic)
 # The code of the Wayland protocols that Tk uses is generated from the XML
@@ -705,6 +705,7 @@ WAYLAND_SRCS = \
     $(WAYLAND_DIR)/tkWaylandFocus.c $(WAYLAND_DIR)/tkWaylandFont.c \
     $(WAYLAND_DIR)/tkWaylandGC.c $(WAYLAND_DIR)/tkWaylandImage.c \
     $(WAYLAND_DIR)/tkWaylandKey.c $(WAYLAND_DIR)/tkWaylandMenu.c $(WAYLAND_DIR)/tkWaylandMenubu.c \
+    $(WAYLAND_DIR)/ttkWaylandTheme.c \
     $(WAYLAND_DIR)/tkWaylandMouseEvent.c $(WAYLAND_DIR)/tkWaylandNotify.c $(WAYLAND_DIR)/tkWaylandPopup.c $(WAYLAND_DIR)/tkWaylandRenderCPU.c $(WAYLAND_DIR)/tkWaylandRenderGL.c $(WAYLAND_DIR)/tkWaylandRenderNVG.c \
     $(WAYLAND_DIR)/tkWaylandScale.c  $(WAYLAND_DIR)/tkWaylandScrlbr.c $(WAYLAND_DIR)/tkWaylandSend.c $(WAYLAND_DIR)/tkWaylandSubwindows.c \
     $(WAYLAND_DIR)/tkWaylandSysTray.c $(WAYLAND_DIR)/tkWaylandXId.c $(WAYLAND_DIR)/tkWaylandXlib.c \
@@ -1775,6 +1776,9 @@ tkWaylandKey.o: $(WAYLAND_DIR)/tkWaylandKey.c
 
 tkWaylandMenu.o: $(WAYLAND_DIR)/tkWaylandMenu.c
 	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandMenu.c
+
+ttkWaylandTheme.o: $(WAYLAND_DIR)/ttkWaylandTheme.c
+	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/ttkWaylandTheme.c
 
 tkWaylandMenubu.o: $(WAYLAND_DIR)/tkWaylandMenubu.c
 	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandMenubu.c
