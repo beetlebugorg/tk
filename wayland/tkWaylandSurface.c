@@ -33,43 +33,6 @@
 #include <math.h>
 #include <string.h>
 
-#define TKWL_MAX_SURFACE_OUTPUTS 8
-
-struct TkWlWindow {
-    struct wl_surface *surface;
-    struct xdg_surface *xdgSurface;
-    struct xdg_toplevel *xdgToplevel;
-    struct xdg_activation_token_v1 *activationToken;
-    struct wl_egl_window *eglWindow;
-    EGLSurface eglSurface;
-    EGLContext eglContext;
-    int width, height;		/* Size in surface coordinates. */
-    int fbWidth, fbHeight;	/* Size of the framebuffer in pixels. */
-    int bufferScale;		/* Integer scale of the buffer. */
-    char *title;
-    char *appId;
-    int minWidth, minHeight;	/* Size limits, or TKWL_DONT_CARE. */
-    int maxWidth, maxHeight;
-    int aspectNumer, aspectDenom;
-    int visible;		/* Configured and not hidden. */
-    int maximized;
-    int fullscreen;
-    int resizable;
-    int decorated;
-    int floating;
-    int shouldClose;
-    int hasBuffer;		/* A buffer was committed while the
-				 * surface had no role. */
-    int pendingWidth, pendingHeight;
-    int pendingMaximized, pendingFullscreen;
-    TkWlOutput *monitor;	/* Output of the fullscreen state. */
-    struct wl_output *outputs[TKWL_MAX_SURFACE_OUTPUTS];
-    int numOutputs;		/* Outputs that the surface is on. */
-    void *userPointer;
-    const TkWlCallbacks *callbacks;
-    struct TkWlWindow *nextPtr;
-};
-
 static TkWlWindow *windowList = NULL;
 static TkWlWindow *currentWindow = NULL;
 static EGLDisplay eglDpy = EGL_NO_DISPLAY;
@@ -649,6 +612,7 @@ TkWlDestroyWindow(
 	}
     }
     win->callbacks = NULL;
+    TkWlSeatForgetWindow(win);
     if (currentWindow == win) {
 	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
 		EGL_NO_CONTEXT);
@@ -741,6 +705,8 @@ void
 TkWlFocusWindow(
     TkWlWindow *win)
 {
+    uint32_t serial = TkWlLastInputSerial();
+
     if (tkWl.activation == NULL || !HasRole(win)) {
 	return;
     }
@@ -751,6 +717,10 @@ TkWlFocusWindow(
 	    tkWl.activation);
     xdg_activation_token_v1_add_listener(win->activationToken,
 	    &activationTokenListener, win);
+    if (serial && tkWl.seat) {
+	xdg_activation_token_v1_set_serial(win->activationToken, serial,
+		tkWl.seat);
+    }
     xdg_activation_token_v1_set_surface(win->activationToken, win->surface);
     xdg_activation_token_v1_commit(win->activationToken);
 }
