@@ -50,6 +50,7 @@
 
 #include "tkInt.h"
 #include "ttk/ttkTheme.h"
+#include "ttk/ttkWidget.h"
 #include "tkWaylandInt.h"
 #include <systemd/sd-bus.h>
 
@@ -354,6 +355,328 @@ static const Ttk_ElementSpec RoundFieldSpec = {
     RoundFieldOptions,
     RoundBorderSize,
     RoundBorderDraw
+};
+
+/*
+ *----------------------------------------------------------------------
+ * Toolbutton.border --
+ *
+ *	A check or a radio button of the style Toolbutton is a segment of a
+ *	segmented control.  Buttons of the same class and style that touch
+ *	in a row, with the same top and height, make one round group with a
+ *	light edge: each one draws its part of the group, and the box of
+ *	the group reaches past the sides that have a neighbor, so that only
+ *	the two ends are round.  -background fills the parcel and
+ *	-fieldbackground the group.  -fillcolor fills the segment inside the
+ *	edge, inset by SEGMENT_INSET, with corners that follow the corners
+ *	of the group: the style maps it to the accent color when selected.
+ *	A thin line divides two segments when neither one is selected.  A
+ *	push button of the style draws only the parcel and the inset fill.
+ *----------------------------------------------------------------------
+ */
+
+#define SEGMENT_INSET	2	/* The space between the edge of the group
+				 * and the fill of a segment. */
+#define SEGMENT_REACH	12	/* How far the box of the group reaches past
+				 * a side with a neighbor. */
+#define SEGMENT_PAD	4	/* More space round the label of a segment,
+				 * on top of the -padding of the style. */
+#define DIVIDER_MARGIN	6	/* The space above and below a divider. */
+
+typedef struct {
+    Tcl_Obj *backgroundObj;
+    Tcl_Obj *fillObj;
+    Tcl_Obj *fieldObj;
+    Tcl_Obj *borderColorObj;
+    Tcl_Obj *radiusObj;
+    Tcl_Obj *focusColorObj;
+    Tcl_Obj *focusWidthObj;
+} Segment;
+
+static const Ttk_ElementOptionSpec SegmentOptions[] = {
+    { "-background", TK_OPTION_STRING,
+	offsetof(Segment, backgroundObj), "" },
+    { "-fillcolor", TK_OPTION_STRING,
+	offsetof(Segment, fillObj), "" },
+    { "-fieldbackground", TK_OPTION_STRING,
+	offsetof(Segment, fieldObj), "" },
+    { "-bordercolor", TK_OPTION_STRING,
+	offsetof(Segment, borderColorObj), "" },
+    { "-radius", TK_OPTION_PIXELS,
+	offsetof(Segment, radiusObj), "6" },
+    { "-ringcolor", TK_OPTION_STRING,
+	offsetof(Segment, focusColorObj), "" },
+    { "-ringwidth", TK_OPTION_PIXELS,
+	offsetof(Segment, focusWidthObj), "2" },
+    { NULL, TK_OPTION_BOOLEAN, 0, NULL }
+};
+
+/*
+ *----------------------------------------------------------------------
+ * IsSegment, SegmentNeighbor --
+ *
+ *	IsSegment tells if a window is a ttk check or radio button, the
+ *	kind of button that makes a segmented control.  SegmentNeighbor
+ *	finds the mapped sibling of the same class and style that touches
+ *	the window on the left (SIDE < 0) or on the right (SIDE > 0), with
+ *	the same top and height.
+ *
+ * Results:
+ *	IsSegment gives 1 or 0.  SegmentNeighbor gives the record of the
+ *	widget of the neighbor, or NULL.
+ *
+ * Side effects:
+ *	None.
+ *----------------------------------------------------------------------
+ */
+
+static int
+IsSegment(
+    Tk_Window tkwin)
+{
+    const char *cls = Tk_Class(tkwin);
+
+    return ((TkWindow *) tkwin)->instanceData != NULL && cls != NULL
+	    && (strcmp(cls, "TCheckbutton") == 0
+	    || strcmp(cls, "TRadiobutton") == 0);
+}
+
+static WidgetCore *
+SegmentNeighbor(
+    Tk_Window tkwin,
+    int side)
+{
+    TkWindow *winPtr = (TkWindow *) tkwin;
+    WidgetCore *core = (WidgetCore *) winPtr->instanceData;
+    const char *style;
+    TkWindow *sib;
+
+    if (winPtr->parentPtr == NULL || !IsSegment(tkwin)) {
+	return NULL;
+    }
+    style = core->styleObj ? Tcl_GetString(core->styleObj) : "";
+    for (sib = winPtr->parentPtr->childList; sib != NULL;
+	    sib = sib->nextPtr) {
+	WidgetCore *other;
+
+	if (sib == winPtr || !Tk_IsMapped(sib)
+		|| sib->classProcsPtr != winPtr->classProcsPtr
+		|| Tk_Class(sib) != Tk_Class(tkwin)
+		|| sib->instanceData == NULL
+		|| sib->changes.y != winPtr->changes.y
+		|| sib->changes.height != winPtr->changes.height) {
+	    continue;
+	}
+	other = (WidgetCore *) sib->instanceData;
+	if (strcmp(other->styleObj ? Tcl_GetString(other->styleObj) : "",
+		style) != 0) {
+	    continue;
+	}
+	if ((side < 0 && sib->changes.x + sib->changes.width
+		== winPtr->changes.x)
+		|| (side > 0 && sib->changes.x
+		== winPtr->changes.x + winPtr->changes.width)) {
+	    return other;
+	}
+    }
+    return NULL;
+}
+
+/*
+ *----------------------------------------------------------------------
+ * SegmentNoteState, SegmentGone --
+ *
+ *	The divider between two segments depends on the state of both, but
+ *	ttk redraws only the widget whose state changed.  SegmentNoteState
+ *	keeps the selected state of the last draw of each segment, and
+ *	redraws the neighbors when it changes.  SegmentGone forgets a
+ *	segment when its window is destroyed.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Can schedule a redraw of LEFTPTR and RIGHTPTR.
+ *----------------------------------------------------------------------
+ */
+
+typedef struct {
+    int initialized;
+    Tcl_HashTable segments;	/* Tk_Window -> the selected state of the
+				 * last draw. */
+} ThreadSpecificData;
+static Tcl_ThreadDataKey dataKey;
+
+static void
+SegmentGone(
+    void *clientData,
+    XEvent *eventPtr)
+{
+    Tk_Window tkwin = (Tk_Window) clientData;
+    ThreadSpecificData *tsdPtr = (ThreadSpecificData *)
+	    Tcl_GetThreadData(&dataKey, sizeof(ThreadSpecificData));
+    Tcl_HashEntry *hPtr;
+
+    if (eventPtr->type != DestroyNotify || !tsdPtr->initialized) {
+	return;
+    }
+    hPtr = Tcl_FindHashEntry(&tsdPtr->segments, (char *) tkwin);
+    if (hPtr != NULL) {
+	Tcl_DeleteHashEntry(hPtr);
+    }
+    Tk_DeleteEventHandler(tkwin, StructureNotifyMask, SegmentGone, tkwin);
+}
+
+static void
+SegmentNoteState(
+    Tk_Window tkwin,
+    int selected,
+    WidgetCore *leftPtr,
+    WidgetCore *rightPtr)
+{
+    ThreadSpecificData *tsdPtr = (ThreadSpecificData *)
+	    Tcl_GetThreadData(&dataKey, sizeof(ThreadSpecificData));
+    Tcl_HashEntry *hPtr;
+    int isNew;
+
+    if (!tsdPtr->initialized) {
+	Tcl_InitHashTable(&tsdPtr->segments, TCL_ONE_WORD_KEYS);
+	tsdPtr->initialized = 1;
+    }
+    hPtr = Tcl_CreateHashEntry(&tsdPtr->segments, (char *) tkwin, &isNew);
+    if (isNew) {
+	Tk_CreateEventHandler(tkwin, StructureNotifyMask, SegmentGone, tkwin);
+    } else if (PTR2INT(Tcl_GetHashValue(hPtr)) == selected) {
+	return;
+    }
+    Tcl_SetHashValue(hPtr, INT2PTR(selected));
+    if (!isNew) {
+	if (leftPtr != NULL) {
+	    TtkRedisplayWidget(leftPtr);
+	}
+	if (rightPtr != NULL) {
+	    TtkRedisplayWidget(rightPtr);
+	}
+    }
+}
+
+static void
+SegmentSize(
+    TCL_UNUSED(void *),
+    void *elementRecord,
+    Tk_Window tkwin,
+    TCL_UNUSED(Ttk_State),
+    TCL_UNUSED(int *),
+    TCL_UNUSED(int *),
+    Ttk_Padding *paddingPtr)
+{
+    Segment *e = (Segment *) elementRecord;
+    int pad = GetInt(tkwin, e->focusWidthObj, 2);
+
+    if (IsSegment(tkwin)) {
+	pad += SEGMENT_PAD;
+    }
+    *paddingPtr = Ttk_UniformPadding((short) pad);
+}
+
+static void
+SegmentDraw(
+    TCL_UNUSED(void *),
+    void *elementRecord,
+    Tk_Window tkwin,
+    Drawable d,
+    Ttk_Box b,
+    Ttk_State state)
+{
+    Segment *e = (Segment *) elementRecord;
+    TkWaylandDrawingContext dc;
+    TkWlColor fill, edge, ring;
+    WidgetCore *leftPtr = SegmentNeighbor(tkwin, -1);
+    WidgetCore *rightPtr = SegmentNeighbor(tkwin, 1);
+    int segment = IsSegment(tkwin);
+    float in = (float) GetInt(tkwin, e->focusWidthObj, 2);
+    float r = (float) GetInt(tkwin, e->radiusObj, 6);
+    float gx, gw, gy = b.y + in, gh = b.height - 2 * in;
+    float sx0, sx1, sy, rs;
+
+    if (segment) {
+	SegmentNoteState(tkwin, (state & TTK_STATE_SELECTED) != 0,
+		leftPtr, rightPtr);
+    }
+    if (gh <= 0 || TkWaylandBeginDraw(d, NULL, &dc) != TCL_OK) {
+	return;
+    }
+    gx = leftPtr ? b.x - SEGMENT_REACH : b.x + in;
+    gw = (rightPtr ? b.x + b.width + SEGMENT_REACH : b.x + b.width - in)
+	    - gx;
+    if (r > gh / 2) r = gh / 2;
+    if (GetColor(tkwin, e->backgroundObj, &fill)) {
+	TkWlRBeginPath(dc.r);
+	TkWlRRect(dc.r, (float) b.x, (float) b.y, (float) b.width,
+		(float) b.height);
+	TkWlRFillColor(dc.r, fill);
+	TkWlRFill(dc.r);
+    }
+    if (segment && GetColor(tkwin, e->fieldObj, &fill)) {
+	TkWlRBeginPath(dc.r);
+	TkWlRRoundedRect(dc.r, gx, gy, gw, gh, r);
+	TkWlRFillColor(dc.r, fill);
+	TkWlRFill(dc.r);
+    }
+    if (segment && GetColor(tkwin, e->borderColorObj, &edge)) {
+	TkWlRBeginPath(dc.r);
+	TkWlRRoundedRect(dc.r, gx + 0.5f, gy + 0.5f, gw - 1, gh - 1,
+		r > 0.5f ? r - 0.5f : 0);
+	TkWlRStrokeWidth(dc.r, 1.0f);
+	TkWlRStrokeColor(dc.r, edge);
+	TkWlRStroke(dc.r);
+	if (leftPtr && !(state & TTK_STATE_SELECTED)
+		&& !(leftPtr->state & TTK_STATE_SELECTED)
+		&& gh > 2 * DIVIDER_MARGIN) {
+	    TkWlRBeginPath(dc.r);
+	    TkWlRRect(dc.r, (float) b.x, gy + DIVIDER_MARGIN, 1.0f,
+		    gh - 2 * DIVIDER_MARGIN);
+	    TkWlRFillColor(dc.r, edge);
+	    TkWlRFill(dc.r);
+	}
+    }
+
+    /*
+     * The fill of the segment, inside the edge of the group.  Its corners
+     * follow the corners of the group.
+     */
+    sx0 = (leftPtr ? b.x : b.x + in) + SEGMENT_INSET;
+    sx1 = (rightPtr ? b.x + b.width : b.x + b.width - in) - SEGMENT_INSET;
+    sy = gy + SEGMENT_INSET;
+    rs = r > SEGMENT_INSET ? r - SEGMENT_INSET : 0;
+    if (sx1 > sx0 && gh > 2 * SEGMENT_INSET
+	    && GetColor(tkwin, e->fillObj, &fill)) {
+	TkWlRBeginPath(dc.r);
+	TkWlRRoundedRect(dc.r, sx0, sy, sx1 - sx0, gh - 2 * SEGMENT_INSET,
+		rs);
+	TkWlRFillColor(dc.r, fill);
+	TkWlRFill(dc.r);
+    }
+    if (GetColor(tkwin, e->focusColorObj, &ring)) {
+	float c = in / 2.0f;
+
+	TkWlRBeginPath(dc.r);
+	TkWlRRoundedRect(dc.r, (leftPtr ? gx : b.x) + c, b.y + c,
+		(rightPtr ? gx + gw : b.x + b.width) - (leftPtr ? gx : b.x)
+		- in, b.height - in, r + c);
+	TkWlRStrokeWidth(dc.r, in);
+	TkWlRStrokeColor(dc.r, ring);
+	TkWlRStroke(dc.r);
+    }
+    TkWaylandEndDraw(&dc);
+}
+
+static const Ttk_ElementSpec SegmentSpec = {
+    TK_STYLE_VERSION_2,
+    sizeof(Segment),
+    SegmentOptions,
+    SegmentSize,
+    SegmentDraw
 };
 
 /*
@@ -1336,6 +1659,7 @@ Ttk_WaylandPlatformInit(
 	{"Button.border", &RoundBorderSpec, NULL},
 	{"Menubutton.border", &RoundBorderSpec, NULL},
 	{"Labelframe.border", &RoundBorderSpec, NULL},
+	{"Toolbutton.border", &SegmentSpec, NULL},
 	{"Notebook.client", &ClientSpec, NULL},
 	{"Notebook.tab", &NoFillSpec, NULL},
 	{"Modern.field", &RoundFieldSpec, NULL},

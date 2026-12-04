@@ -45,8 +45,9 @@ With no argument, returns the color scheme in use: \fBdark\fR or
 With no argument, returns the contrast in use: \fBhigh\fR or
 \fBnormal\fR. With an argument, uses that contrast. The high contrast sets
 also give these cues: a bold label on the selected tab, an edge of 2
-pixels on a pressed button, and an edge on the trough of a progress
-bar.
+pixels on a pressed button, an edge on the trough of a progress bar,
+and a check mark and an edge of 2 pixels on the selected segment of a
+segmented control.
 .TP
 \fBttk::theme::modern::setAccent\fR ?\fIcolor\fR?
 .
@@ -100,6 +101,12 @@ default. A label frame draws only its edge, so it checks only
 \fB\-relief\fR and \fB\-borderwidth\fR. A menu button has the modern
 look only with an indicator (an option menu), and it does not check
 \fB\-relief\fR, because \fBtk_optionMenu\fR sets it.
+.PP
+A check button or a radio button with \fB\-indicatoron\fR false draws as a
+segment of a segmented control. In the dark scheme, a canvas with the
+default background draws a text or a line item with the default
+\fB\-fill\fR in the text color of the theme. The value of \fB\-fill\fR
+does not change.
 .SH ENVIRONMENT
 .PP
 These variables have an effect only on Wayland.
