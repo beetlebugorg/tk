@@ -1433,6 +1433,7 @@ TkWaylandBeginDraw(
 	DEBUG_LOG("BeginDraw: received pixmap %p", pixmap);
 
 	dcPtr->vg = infoPtr->vg;
+	dcPtr->r = TkWlNVGRenderer(dcPtr->vg);
 	dcPtr->drawable = drawable;
 	dcPtr->wlWindow = pixmap->wlWindow;
 	dcPtr->width = pixmap->width;
@@ -1516,6 +1517,7 @@ TkWaylandBeginDraw(
 
     /* Set up the nanoVG drawing context for this nvgFrame. */
     dcPtr->vg = infoPtr->vg;
+    dcPtr->r = TkWlNVGRenderer(dcPtr->vg);
     dcPtr->drawable = drawable;
 
     nvgResetTransform(dcPtr->vg);
@@ -2026,6 +2028,19 @@ TkWaylandPixelToNVG(unsigned long pixel)
     return nvgRGBA((pixel>>16)&0xFF, (pixel>>8)&0xFF, pixel&0xFF, 255);
 }
 
+MODULE_SCOPE TkWlColor
+TkWaylandXColorToColor(XColor *xcolor)
+{
+    if (!xcolor) return TkWlRGBA(0, 0, 0, 255);
+    return TkWlRGBA(xcolor->red >> 8, xcolor->green >> 8, xcolor->blue >> 8, 255);
+}
+
+MODULE_SCOPE TkWlColor
+TkWaylandPixelToColor(unsigned long pixel)
+{
+    return TkWlRGBA((pixel>>16)&0xFF, (pixel>>8)&0xFF, pixel&0xFF, 255);
+}
+
 /*
  *----------------------------------------------------------------------
  *
@@ -2046,26 +2061,33 @@ TkWaylandPixelToNVG(unsigned long pixel)
 MODULE_SCOPE void
 TkWaylandApplyGC(NVGcontext *vg, GC gc)
 {
-    XGCValues v;
-    NVGcolor  c;
+    if (!vg) return;
+    TkWaylandRApplyGC(TkWlNVGRenderer(vg), gc);
+}
 
-    if (!vg || !gc || shutdownInProgress) return;
+MODULE_SCOPE void
+TkWaylandRApplyGC(TkWlRenderer *r, GC gc)
+{
+    XGCValues v;
+    TkWlColor c;
+
+    if (!r || !gc || shutdownInProgress) return;
 
     TkWaylandGetGCValues(gc,
         GCForeground|GCLineWidth|GCLineStyle|GCCapStyle|GCJoinStyle, &v);
-    c = TkWaylandPixelToNVG(v.foreground);
-    nvgFillColor(vg, c);
-    nvgStrokeColor(vg, c);
-    nvgStrokeWidth(vg, v.line_width > 0 ? (float)v.line_width : 1.0f);
+    c = TkWaylandPixelToColor(v.foreground);
+    TkWlRFillColor(r, c);
+    TkWlRStrokeColor(r, c);
+    TkWlRStrokeWidth(r, v.line_width > 0 ? (float)v.line_width : 1.0f);
     switch (v.cap_style) {
-        case CapRound:      nvgLineCap(vg, NVG_ROUND);  break;
-        case CapProjecting: nvgLineCap(vg, NVG_SQUARE); break;
-        default:            nvgLineCap(vg, NVG_BUTT);   break;
+        case CapRound:      TkWlRLineCap(r, TKWL_ROUND);  break;
+        case CapProjecting: TkWlRLineCap(r, TKWL_SQUARE); break;
+        default:            TkWlRLineCap(r, TKWL_BUTT);   break;
     }
     switch (v.join_style) {
-        case JoinRound: nvgLineJoin(vg, NVG_ROUND); break;
-        case JoinBevel: nvgLineJoin(vg, NVG_BEVEL); break;
-        default:        nvgLineJoin(vg, NVG_MITER); break;
+        case JoinRound: TkWlRLineJoin(r, TKWL_ROUND); break;
+        case JoinBevel: TkWlRLineJoin(r, TKWL_BEVEL); break;
+        default:        TkWlRLineJoin(r, TKWL_MITER); break;
     }
 }
 
