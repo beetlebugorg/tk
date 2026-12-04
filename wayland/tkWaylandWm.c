@@ -1154,7 +1154,12 @@ OverridePopupRect(
         *yPtr = wmPtr->y;
     }
 
-    if (pw > 0 && ph > 0) {
+    /*
+     * An xdg_popup can leave the toplevel, and the compositor keeps it on
+     * the output.  A subsurface must stay inside the toplevel.
+     */
+
+    if (pw > 0 && ph > 0 && TkWlGetXdgSurface(parent) == NULL) {
         if (*xPtr + w > pw) {
             *xPtr = pw - w;
         }
@@ -1445,11 +1450,24 @@ MapOverridePopup(
     winPtr->changes.y = y;
     SyncBackingStoreSize(winPtr, w, h);
 
-    popup = TkWaylandSubsurfaceCreate(parent, x, y, w, h);
+    popup = TkWaylandXdgPopupCreate(parent, NULL, TKWAYLAND_POPUP_AT,
+	    x, y, 0, 0, w, h, 0);
     if (popup == NULL) {
-	DEBUG_LOG("MapOverridePopup: subsurface creation failed for %s",
+	DEBUG_LOG("MapOverridePopup: popup creation failed for %s",
 		Tk_PathName(winPtr));
 	return 0;
+    }
+
+    /*
+     * The compositor slides an xdg_popup that would leave the output.
+     * The widgets need the place that it chose.
+     */
+
+    TkWaylandPopupGetPosition(popup, &x, &y);
+    if (x != winPtr->changes.x || y != winPtr->changes.y) {
+	winPtr->changes.x = x;
+	winPtr->changes.y = y;
+	TkDoConfigureNotify(winPtr);
     }
 
     /*
@@ -1598,15 +1616,22 @@ ResizeOverridePopup(
     w = (width < 1) ? 1 : width;
     h = (height < 1) ? 1 : height;
 
-    TkWaylandPopupGetPosition(info->popup, &cx, &cy);
+    TkWaylandPopupGetRequest(info->popup, &cx, &cy);
     TkWaylandPopupGetSize(info->popup, &cw, &ch);
     if (cx == x && cy == y && cw == w && ch == h) {
 	return;
     }
+    cx = winPtr->changes.x;
+    cy = winPtr->changes.y;
     winPtr->changes.x = x;
     winPtr->changes.y = y;
     SyncBackingStoreSize(winPtr, w, h);
     TkWaylandSubsurfaceReconfigure(info->popup, x, y, w, h);
+
+    /* The compositor can slide an xdg_popup. */
+    TkWaylandPopupGetPosition(info->popup, &x, &y);
+    winPtr->changes.x = x;
+    winPtr->changes.y = y;
     if (cx != x || cy != y) {
 	/* Moved: the root coordinates of the widgets changed. */
 	TkDoConfigureNotify(winPtr);
