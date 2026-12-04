@@ -117,9 +117,9 @@ void createClipShaders(TkWindow *winPtr) {
     if (!toplevelPtr) return;
     if (toplevelPtr->flags & TK_ALREADY_DEAD) return;
     if (!toplevelPtr->privatePtr) return;
-    if (!toplevelPtr->privatePtr->glfwWindow) return;
+    if (!toplevelPtr->privatePtr->wlWindow) return;
     if (toplevelPtr->wmInfoPtr == NULL) return;
-    glfwMakeContextCurrent(toplevelPtr->privatePtr->glfwWindow);
+    TkWlMakeContextCurrent(toplevelPtr->privatePtr->wlWindow);
     GLuint vs = glCreateShader(GL_VERTEX_SHADER);
     glShaderSource(vs, 1, &clipVertexShader, NULL);
     /* Compile the vertex shader. */
@@ -401,7 +401,7 @@ addClipRect(
     TkWindow* winPtr,
     float scale)
 {
-    glfwData *data = winPtr->privatePtr;
+    TkWlWindowData *data = winPtr->privatePtr;
 
     /*
      * Allocate a larger buffer if necessary.
@@ -623,13 +623,13 @@ appendVerticesForRect(
 
 void updateClipRects(
      TkWindow* winPtr,       /* The window to be updated. */
-     GLFWwindow* glfwWindow) /* The glfwWindow for its toplevel. */
+     TkWlWindow* wlWindow) /* The wlWindow for its toplevel. */
 {
     DEBUG_LOG("    updateClipRects: %s", Tk_PathName(winPtr));
     float scale;
-    glfwGetWindowContentScale(glfwWindow, &scale, NULL);
+    TkWlGetWindowContentScale(wlWindow, &scale, NULL);
     int fbWidth, fbHeight;
-    glfwGetFramebufferSize(glfwWindow, &fbWidth, &fbHeight);
+    TkWlGetFramebufferSize(wlWindow, &fbWidth, &fbHeight);
     /* Reset the buffer. */
     winPtr->privatePtr->clipRectCount = 0;
     clipRect bounds = getBounds(winPtr, scale);
@@ -841,7 +841,7 @@ void updateClipRects(
     n = appendVerticesForRect(bottom, vertices, n);
 
     /* Upload the vertex array to the VBO. */
-    glfwMakeContextCurrent(glfwWindow);
+    TkWlMakeContextCurrent(wlWindow);
     glBindBuffer(GL_ARRAY_BUFFER, winPtr->privatePtr->clipVBO);
     glBufferData(GL_ARRAY_BUFFER, n * sizeof(vertex), (float*)vertices,
 	GL_DYNAMIC_DRAW);
@@ -870,16 +870,16 @@ void updateClipRects(
 MODULE_SCOPE
 void tkWaylandDrawClipMask(
     TkWindow* winPtr,
-    GLFWwindow* glfwWindow)
+    TkWlWindow* wlWindow)
 {
     if (winPtr->privatePtr && winPtr->privatePtr->clipDirty) {
-        updateClipRects(winPtr, glfwWindow);
+        updateClipRects(winPtr, wlWindow);
         winPtr->privatePtr->clipDirty = 0;
     }
     DEBUG_LOG("Drawing ClipMask for %s with %d clipRects",
 	   Tk_PathName(winPtr), winPtr->privatePtr->clipRectCount + 4);
-    glfwTkInfo *infoPtr = glfwGetWindowUserPointer(glfwWindow);
-    /* Bind the backing store framebuffer for this glfwWindow. */
+    TkWlInfo *infoPtr = TkWlGetWindowUserPointer(wlWindow);
+    /* Bind the backing store framebuffer for this wlWindow. */
     nvgluBindFramebuffer(infoPtr->winPtr->privatePtr->fb);
     /* Enable drawing to the depth buffer. */
     glDepthMask(GL_TRUE);
@@ -897,7 +897,7 @@ void tkWaylandDrawClipMask(
     /* Get the framebuffer size to save in the fbSize uniform. */
     int fbWidth;
     int fbHeight;
-    glfwGetFramebufferSize(glfwWindow, &fbWidth, &fbHeight);
+    TkWlGetFramebufferSize(wlWindow, &fbWidth, &fbHeight);
     /* Don't change any colors. */
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     /* Clipping rectangles are drawn at z = -0.5, i.e. depth 0.25 */

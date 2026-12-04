@@ -325,6 +325,7 @@ MODULE_SCOPE EGLDisplay	TkWlGetEGLDisplay(void);
 MODULE_SCOPE EGLSurface	TkWlGetEGLSurface(TkWlWindow *window);
 MODULE_SCOPE void	TkWlNoteCommit(TkWlWindow *window);
 MODULE_SCOPE void	TkWlTerminateEGL(void);
+MODULE_SCOPE void	TkWlDestroyAllWindows(void);
 
 /*
  * Hooks into the keyboard code of Tk (tkWaylandKey.c).

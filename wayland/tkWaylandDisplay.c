@@ -572,6 +572,7 @@ TkWlTerminate(void)
     if (tkWl.display == NULL) {
 	return;
     }
+    TkWlDestroyAllWindows();
     TkWlDecorationsTerminate();
     TkWlSeatTerminate();
     while (outputList) {

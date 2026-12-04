@@ -1,7 +1,7 @@
 /*
  * tkWaylandKey.c –
  *
- * This file contains functions for keyboard input handling on Wayland/GLFW,
+ * This file contains functions for keyboard input handling on Wayland,
  * including comprehensive IME (Input Method Editor) support for complex text
  * input (Chinese, Japanese, Korean, etc.).
  *
@@ -16,8 +16,6 @@
 #include "tkUnixInt.h"
 #include "tkWaylandInt.h"
 #include "tkWaylandDisplay.h"
-#include <GLFW/glfw3.h>
-#include <GLFW/glfw3native.h>
 #include <string.h>
 #include <ctype.h>
 #include <sys/mman.h>
@@ -473,7 +471,7 @@ TkpInitKeymapInfo(TkDisplay *dispPtr)
     dispPtr->bindInfoStale = 0;
 
     /*
-     * Set up default modifier masks for Wayland/GLFW.  These correspond to the
+     * Set up default modifier masks for Wayland.  These correspond to the
      * standard X11 modifier assignments.
      */
     dispPtr->modeModMask = Mod5Mask;   /* AltGr / Mode_switch. */
@@ -890,7 +888,7 @@ TkWaylandKeyCleanup() {
 /*
  * Input Method Editor implementation.
  *
- * This implementation is necessary because GLFW does not provide any built-in
+ * This implementation is necessary because Wayland does not provide any built-in
  * support for IME despite requests dating back many years.  We use sd-bus to
  * connect to the IBus IME daemon.  IBus was chosen because it is widely used,
  * and the other primary IME library, Fcitx, provides a compatibility interface
@@ -956,7 +954,7 @@ typedef struct IbusContext {
     int composing;              /* Non-zero while IBus owns an active composition.
                                  * Set on UpdatePreeditText/ShowPreeditText,
                                  * cleared on CommitText/HidePreeditText.
-                                 * Used by the GLFW char callback to suppress
+                                 * Used by the char callback to suppress
                                  * raw latin input during IME composition. */
     int destroyed;              /* Set to 1 when the Tk window has been
                                  * destroyed; guards signal handlers against
@@ -1703,7 +1701,7 @@ OnHidePreeditText(
  *         Called when the IME wants the preëdit to be shown.  The actual
  *         text arrives via a subsequent UpdatePreeditText signal; this
  *         signal is informational.  We only set the composing flag here so
- *         that the GLFW char callback suppresses raw input immediately.
+ *         that the char callback suppresses raw input immediately.
  *
  *         Wire signature: ShowPreeditText()  — no arguments.
  *
@@ -2108,7 +2106,7 @@ IbusReplayCaret(
  *         the screen-absolute rectangle to IBus via SetCursorLocationRelative
  *         so the IME candidate window appears next to the caret.
  *
- *         On Wayland, glfwGetWindowPos is unsupported so the toplevel's true
+ *         On Wayland, a window position is unsupported so the toplevel's true
  *         screen position is unknown.  SetCursorLocationRelative accepts
  *         coordinates relative to the window surface.
  *
@@ -2151,7 +2149,7 @@ Tk_SetCaretPos(
     if (!topPtr) return;
 
     /*
-     * Compute the caret position relative to the GLFW/Wayland surface.
+     * Compute the caret position relative to the Wayland surface.
      *
      * Tk_GetRootCoords is not used here because on this backend it returns
      * 0,0 for child windows: child widgets share the toplevel's Wayland
@@ -2204,7 +2202,7 @@ Tk_SetCaretPos(
  * ----------------------------------------------------------------------------
  * TkWaylandIbusCreateContext --
  *
- *          Called from GLFW callbacks when a new toplevel GLFWwindow is
+ *          Called from window callbacks when a new toplevel TkWlWindow is
  *          created (and on subsequent FocusIn if no context exists).
  *
  * Results:
@@ -2562,7 +2560,7 @@ IbusBusHandler(
 
     /*
      * Re-entrancy guard: IbusProcessKeyEvent may already be draining this
-     * bus synchronously from inside a GLFW key callback.  Calling
+     * bus synchronously from inside a key callback.  Calling
      * sd_bus_process concurrently on the same bus is not safe; skip here
      * and let the in-progress drain handle any pending messages.  The Tcl
      * file handler will fire again on the next event-loop iteration if
@@ -2928,7 +2926,7 @@ TkWaylandIbus_Init(Tcl_Interp *interp)
  * If the compositor has zwp_text_input_manager_v3, Tk uses it for input
  * methods and does not connect to IBus.  The compositor runs the input
  * method (IBus, Fcitx, or another one), and the input method gets the keys
- * before they reach the wl_keyboard of GLFW.  The compositor sends the
+ * before they reach the wl_keyboard of Tk.  The compositor sends the
  * preedit and commit strings to Tk on the zwp_text_input_v3 object of the
  * seat.  Tk shows them with the same virtual events and synthetic key events
  * as the IBus code above.
@@ -2936,13 +2934,11 @@ TkWaylandIbus_Init(Tcl_Interp *interp)
  * Tk enables the text input when a Tk surface gets the text-input focus
  * (the enter event), and sends the cursor rectangle of Tk_SetCaretPos.  The
  * strings go to the focus window of the toplevel that has the keyboard focus
- * of GLFW.  Tk sends no surrounding text, so it ignores the
+ * of the seat.  Tk sends no surrounding text, so it ignores the
  * delete_surrounding_text event.
  */
 
 static struct {
-    struct zwp_text_input_manager_v3 *manager;
-    struct wl_seat *seat;
     struct zwp_text_input_v3 *textInput;
     int entered;		/* 1 between the enter and the leave event. */
     Tk_Window toplevel;		/* Toplevel with the keyboard focus, or
@@ -3315,123 +3311,35 @@ TextInputSetCursor(
 
 /*
  * ----------------------------------------------------------------------------
- * TextInputRegistryGlobal, TextInputRegistryGlobalRemove --
- *
- *         Handlers of the registry events.  Bind the text-input manager and
- *         the first seat.
- *
- * Results:
- *         None.
- *
- * Side effects:
- *         Binds globals.
- * ----------------------------------------------------------------------------
- */
-
-static void
-TextInputRegistryGlobal(
-    TCL_UNUSED(void *),
-    struct wl_registry *registry,
-    uint32_t name,
-    const char *interface,
-    TCL_UNUSED(uint32_t))	/* version */
-{
-    if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0
-	    && !textInput.manager) {
-	textInput.manager = (struct zwp_text_input_manager_v3 *)
-		wl_registry_bind(registry, name,
-		&zwp_text_input_manager_v3_interface, 1);
-    } else if (strcmp(interface, wl_seat_interface.name) == 0
-	    && !textInput.seat) {
-	textInput.seat = (struct wl_seat *) wl_registry_bind(registry, name,
-		&wl_seat_interface, 1);
-    }
-}
-
-static void
-TextInputRegistryGlobalRemove(
-    TCL_UNUSED(void *),
-    TCL_UNUSED(struct wl_registry *),
-    TCL_UNUSED(uint32_t))
-{
-}
-
-static const struct wl_registry_listener textInputRegistryListener = {
-    .global = TextInputRegistryGlobal,
-    .global_remove = TextInputRegistryGlobalRemove,
-};
-
-/*
- * ----------------------------------------------------------------------------
  * TextInputInit --
  *
- *         Bind the text-input manager and a seat, and create the text input
- *         of the seat.  The registry uses a private queue for its roundtrip,
- *         so that the events of GLFW stay on the default queue.  The text
- *         input then moves to the default queue, which the notifier
- *         dispatches with the events of GLFW.
+ *         Create the text input of the seat, from the text-input manager
+ *         and the seat that tkWaylandDisplay.c bound.  Its events come on
+ *         the default queue with the other events of the seat.
  *
  * Results:
  *         Returns 1 if the text input exists, 0 if the compositor does not
  *         have the protocol.
  *
  * Side effects:
- *         Binds globals and creates the text input.
+ *         Creates the text input.
  * ----------------------------------------------------------------------------
  */
 
 static int
 TextInputInit(void)
 {
-    struct wl_display *display, *wrapper;
-    struct wl_event_queue *queue;
-    struct wl_registry *registry;
-
     if (textInput.textInput) {
 	return 1;
     }
-    display = glfwGetWaylandDisplay();
-    if (!display) {
+    if (!tkWl.textInputManager || !tkWl.seat) {
 	return 0;
     }
-    queue = wl_display_create_queue(display);
-    if (!queue) {
-	return 0;
-    }
-    wrapper = (struct wl_display *) wl_proxy_create_wrapper(display);
-    if (!wrapper) {
-	wl_event_queue_destroy(queue);
-	return 0;
-    }
-    wl_proxy_set_queue((struct wl_proxy *) wrapper, queue);
-    registry = wl_display_get_registry(wrapper);
-    wl_proxy_wrapper_destroy(wrapper);
-    wl_registry_add_listener(registry, &textInputRegistryListener, NULL);
-    wl_display_roundtrip_queue(display, queue);
-    wl_registry_destroy(registry);
-
-    if (textInput.manager && textInput.seat) {
-	wl_proxy_set_queue((struct wl_proxy *) textInput.manager, NULL);
-	textInput.textInput = zwp_text_input_manager_v3_get_text_input(
-		textInput.manager, textInput.seat);
-	zwp_text_input_v3_add_listener(textInput.textInput,
-		&textInputListener, NULL);
-    }
-    if (textInput.seat) {
-	wl_proxy_set_queue((struct wl_proxy *) textInput.seat, NULL);
-    }
-    if (!textInput.textInput) {
-	if (textInput.manager) {
-	    zwp_text_input_manager_v3_destroy(textInput.manager);
-	    textInput.manager = NULL;
-	}
-	if (textInput.seat) {
-	    wl_seat_destroy(textInput.seat);
-	    textInput.seat = NULL;
-	}
-    }
-    wl_event_queue_destroy(queue);
-    return textInput.textInput != NULL;
+    textInput.textInput = zwp_text_input_manager_v3_get_text_input(
+	    tkWl.textInputManager, tkWl.seat);
+    zwp_text_input_v3_add_listener(textInput.textInput,
+	    &textInputListener, NULL);
+    return 1;
 }
 
 /*

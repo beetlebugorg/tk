@@ -22,11 +22,6 @@
 #include <tcl.h>
 #include "tkInt.h"
 #include "tkWaylandInt.h"
-#include <GLFW/glfw3.h>
-#ifndef GLFW_EXPOSE_NATIVE_WAYLAND
-#define GLFW_EXPOSE_NATIVE_WAYLAND
-#endif
-#include <GLFW/glfw3native.h>
 #include <wayland-client.h>
 #include <wayland-util.h>
 #include <stdlib.h>
@@ -45,12 +40,6 @@
 #include "nanovg_gl.h"
 #include "nanovg_gl_utils.h"
 
-/*
- * Global Wayland objects from tkWaylandInit.c.
- */
-extern struct wl_display *waylandDisplay;
-extern struct wl_compositor *waylandCompositor;
-extern struct wl_subcompositor *waylandSubcompositor;
 
 /*
  * Forward declarations from tkWaylandFont.c.
@@ -105,7 +94,7 @@ struct TkWaylandPopup {
 
     /* State. */
     int                    drawing;
-    GLFWwindow            *parentGlfw;
+    TkWlWindow            *parentWin;
     int                    isSubsurface;  /* Always 1 for subsurface popups. */
     int                    surfaceMapped;
 
@@ -131,7 +120,7 @@ static struct {
     struct wl_subcompositor *subcompositor;
     struct wl_shm        *shm;
     struct wl_display    *wlDisplay;
-    GLFWwindow           *mainWindow;
+    TkWlWindow           *mainWindow;
     int                   initialized;
 } popupGlobals = {
     .compositor = NULL,
@@ -145,11 +134,8 @@ static struct {
 /*
  * Forward declarations for static functions.
  */
-static void popup_registry_global(void *data, struct wl_registry *registry,
-    uint32_t name, const char *interface, uint32_t version);
-static void popup_registry_global_remove(void *data,
-    struct wl_registry *registry, uint32_t name);
-static struct wl_surface *TkWaylandPopupGetWLSurface(GLFWwindow *window);
+
+static struct wl_surface *TkWaylandPopupGetWLSurface(TkWlWindow *window);
 static int TkWaylandPopupBindGlobals(void);
 static SoftRenderer* TkWaylandPopupCreateRenderer(int width, int height);
 static void TkWaylandPopupDestroyRenderer(SoftRenderer *renderer);
@@ -166,12 +152,6 @@ static void TkWaylandPopupFlushPixels(TkWaylandPopup *popup);
 /* wl_buffer listener for release events. */
 static const struct wl_buffer_listener buffer_listener = {
     .release = TkWaylandPopupReleaseBuffer
-};
-
-/* Registry listener. */
-static const struct wl_registry_listener popup_registry_listener = {
-    .global = popup_registry_global,
-    .global_remove = popup_registry_global_remove,
 };
 
 /*
@@ -229,7 +209,7 @@ TkWaylandPopupCreateRenderer(
      * GL resources), so make sure a context is current first.
      */
     if (popupGlobals.mainWindow) {
-        glfwMakeContextCurrent(popupGlobals.mainWindow);
+        TkWlMakeContextCurrent(popupGlobals.mainWindow);
     } else {
         DEBUG_LOG("TkWaylandPopupCreateRenderer: WARNING - no main window, "
                   "GL context may not be current");
@@ -351,7 +331,7 @@ TkWaylandPopupDestroyRenderer(
     }
 
     if (popupGlobals.mainWindow) {
-        glfwMakeContextCurrent(popupGlobals.mainWindow);
+        TkWlMakeContextCurrent(popupGlobals.mainWindow);
     }
     if (renderer->fbo) {
         glDeleteFramebuffers(1, &renderer->fbo);
@@ -692,74 +672,9 @@ TkWaylandPopupAttachBuffer(
 
 /*
  *----------------------------------------------------------------------
- * popup_registry_global --
- *
- *     Callback for wl_registry global events.
- *
- * Results:
- *     None.
- *
- * Side effects:
- *     Binds Wayland globals including wl_shm.
- *----------------------------------------------------------------------
- */
-
-static void
-popup_registry_global(
-    void *data,
-    struct wl_registry *registry,
-    uint32_t name,
-    const char *interface,
-    uint32_t version)
-{
-    DEBUG_LOG("Registry global: %s", interface);
-
-    if (strcmp(interface, "wl_compositor") == 0) {
-        popupGlobals.compositor = (struct wl_compositor *)
-            wl_registry_bind(registry, name, &wl_compositor_interface,
-                version > 4 ? 4 : version);
-        DEBUG_LOG("Bound wl_compositor");
-    } else if (strcmp(interface, "wl_subcompositor") == 0) {
-        popupGlobals.subcompositor = (struct wl_subcompositor *)
-            wl_registry_bind(registry, name, &wl_subcompositor_interface,
-                version > 1 ? 1 : version);
-        DEBUG_LOG("Bound wl_subcompositor");
-    } else if (strcmp(interface, "wl_shm") == 0) {
-        popupGlobals.shm = (struct wl_shm *)
-            wl_registry_bind(registry, name, &wl_shm_interface,
-                version > 1 ? 1 : version);
-        DEBUG_LOG("Bound wl_shm");
-    }
-}
-
-/*
- *----------------------------------------------------------------------
- * popup_registry_global_remove --
- *
- *     Callback for wl_registry global remove events.
- *
- * Results:
- *     None.
- *
- * Side effects:
- *     None.
- *----------------------------------------------------------------------
- */
-
-static void
-popup_registry_global_remove(
-    void *data,
-    struct wl_registry *registry,
-    uint32_t name)
-{
-    /* Nothing to do. */
-}
-
-/*
- *----------------------------------------------------------------------
  * TkWaylandPopupGetWLSurface --
  *
- *     Get the wl_surface associated with a GLFW window.
+ *     Get the wl_surface associated with a Wayland window.
  *
  * Results:
  *     struct wl_surface* or NULL.
@@ -771,14 +686,10 @@ popup_registry_global_remove(
 
 static struct wl_surface *
 TkWaylandPopupGetWLSurface(
-    GLFWwindow *window)
+    TkWlWindow *window)
 {
     if (!window) return NULL;
-#ifdef GLFW_EXPOSE_NATIVE_WAYLAND
-    return glfwGetWaylandWindow(window);
-#else
-    return NULL;
-#endif
+    return TkWlGetSurface(window);
 }
 
 /*
@@ -799,53 +710,17 @@ TkWaylandPopupGetWLSurface(
 static int
 TkWaylandPopupBindGlobals(void)
 {
-    struct wl_display *display;
-    struct wl_registry *registry;
-
     DEBUG_LOG("TkWaylandPopupBindGlobals: binding globals");
 
-    /* First try to get globals from the main module. */
-    if (waylandDisplay) {
-        popupGlobals.wlDisplay = waylandDisplay;
-        DEBUG_LOG("Got waylandDisplay from main module");
-    }
-
-    if (waylandCompositor) {
-        popupGlobals.compositor = waylandCompositor;
-        DEBUG_LOG("Got waylandCompositor from main module");
-    }
-    if (waylandSubcompositor) {
-        popupGlobals.subcompositor = waylandSubcompositor;
-        DEBUG_LOG("Got waylandSubcompositor from main module");
-    }
-
-    /* If we have all needed objects, we're done. */
+    /* The globals that tkWaylandDisplay.c bound. */
+    popupGlobals.wlDisplay = tkWl.display;
+    popupGlobals.compositor = tkWl.compositor;
+    popupGlobals.subcompositor = tkWl.subcompositor;
+    popupGlobals.shm = tkWl.shm;
     if (popupGlobals.wlDisplay && popupGlobals.compositor &&
         popupGlobals.subcompositor && popupGlobals.shm) {
         DEBUG_LOG("All globals bound successfully");
         return 1;
-    }
-
-    /* If we have a display but missing globals, bind from registry. */
-    if (popupGlobals.wlDisplay) {
-        display = popupGlobals.wlDisplay;
-        DEBUG_LOG("Binding globals from registry");
-
-        registry = wl_display_get_registry(display);
-        if (!registry) {
-            DEBUG_LOG("TkWaylandPopupBindGlobals: failed to get registry");
-            return 0;
-        }
-
-        wl_registry_add_listener(registry, &popup_registry_listener, NULL);
-        wl_display_roundtrip(display);
-        wl_display_roundtrip(display);
-
-        if (popupGlobals.compositor && popupGlobals.subcompositor &&
-            popupGlobals.shm) {
-            DEBUG_LOG("Globals bound from registry");
-            return 1;
-        }
     }
 
     DEBUG_LOG("TkWaylandPopupBindGlobals: failed to bind all globals");
@@ -885,7 +760,7 @@ MODULE_SCOPE int TkWaylandPopupInit(void) {
  *----------------------------------------------------------------------
  * TkWaylandPopupSetMainWindow --
  *
- *     Set the main GLFW window for context sharing.
+ *     Set the main Wayland window for context sharing.
  *
  * Results:
  *     None.
@@ -897,7 +772,7 @@ MODULE_SCOPE int TkWaylandPopupInit(void) {
 
 MODULE_SCOPE void
 TkWaylandPopupSetMainWindow(
-    GLFWwindow *window)
+    TkWlWindow *window)
 {
     if (!window) {
         DEBUG_LOG("TkWaylandPopupSetMainWindow: NULL window");
@@ -924,7 +799,7 @@ TkWaylandPopupSetMainWindow(
 
 MODULE_SCOPE TkWaylandPopup *
 TkWaylandSubsurfaceCreate(
-    GLFWwindow *parentGlfw,
+    TkWlWindow *parentWin,
     int x,
     int y,
     int width,
@@ -947,12 +822,12 @@ TkWaylandSubsurfaceCreate(
         }
     }
 
-    if (!parentGlfw) {
+    if (!parentWin) {
         DEBUG_LOG("TkWaylandSubsurfaceCreate: no parent window");
         return NULL;
     }
 
-    parentSurface = TkWaylandPopupGetWLSurface(parentGlfw);
+    parentSurface = TkWaylandPopupGetWLSurface(parentWin);
     if (!parentSurface) {
         DEBUG_LOG("TkWaylandSubsurfaceCreate: no parent surface");
         return NULL;
@@ -970,7 +845,7 @@ TkWaylandSubsurfaceCreate(
         return NULL;
     }
 
-    popup->parentGlfw = parentGlfw;
+    popup->parentWin = parentWin;
     popup->parentSurface = parentSurface;
     popup->width = width;
     popup->height = height;
@@ -1180,7 +1055,7 @@ TkWaylandPopupBeginDraw(TkWaylandPopup *popup)
 
     /* Make the GL context current if we have a main window. */
     if (popupGlobals.mainWindow) {
-        glfwMakeContextCurrent(popupGlobals.mainWindow);
+        TkWlMakeContextCurrent(popupGlobals.mainWindow);
     } else {
         DEBUG_LOG("TkWaylandPopupBeginDraw: no main window for context");
         return TCL_ERROR;
@@ -1524,7 +1399,7 @@ TkWaylandPopupOverlayBorder(
  *     row first.  If its size differs from the popup (HiDPI backing
  *     store) it is box-filtered down to the popup size.  This is how an
  *     override-redirect toplevel, whose widgets draw into the backing
- *     store of its hidden GLFW window, gets onto the screen.
+ *     store of its hidden Wayland window, gets onto the screen.
  *
  * Results:
  *     None.

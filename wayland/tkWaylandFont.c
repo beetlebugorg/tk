@@ -1,7 +1,7 @@
 /*
  * tkWaylandFont.c --
  *
- *   Wayland/GLFW/NanoVG platform font implementation with full HarfBuzz
+ *   Wayland/NanoVG platform font implementation with full HarfBuzz
  *   shaping, SheenBidi bidirectional analysis, and Fontconfig multi-face
  *   fallback.
  *
@@ -59,8 +59,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The root GLFWwindow, defined in TkWaylandInit.c. */
-extern GLFWwindow *mainGlfwWindow;
+/* The root TkWlWindow, defined in TkWaylandInit.c. */
+extern TkWlWindow *mainWlWindow;
 
 /*
  * Defines for tkTextDisp.c and tkFont.c
@@ -4036,7 +4036,7 @@ InitFont(
     fontPtr->generation = ++fontGenerationCounter;
 
     if (!tkwin) {
-	tkwin = (Tk_Window) TkWaylandGetTkWindow(mainGlfwWindow);
+	tkwin = (Tk_Window) TkWaylandGetTkWindow(mainWlWindow);
     }
 
     /* Default dpi in case the screen info does not exist or tkwin is NULL
