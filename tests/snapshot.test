@@ -118,6 +118,42 @@ test snapshot-2.3 {testsnapshot: a child window inside a frame} -constraints {
     image delete snap
 } -result {20 1 1}
 
+test snapshot-3.1 {a widget that draws into a pixmap and copies it to its window} -constraints {
+    testsnapshot
+} -setup {
+    image create photo snap
+    square .s -dbl 1 -borderwidth 0 -background #0000ff \
+	-foreground #ff0000 -size 20 -posx 10 -posy 10
+    pack .s
+    waitDrawn
+} -body {
+    testsnapshot .s snap
+    list [pixelIs snap 20 20 {255 0 0}] [pixelIs snap 5 5 {0 0 255}] \
+	[pixelIs snap 40 40 {0 0 255}]
+} -cleanup {
+    destroy .s
+    image delete snap
+} -result {1 1 1}
+
+test snapshot-3.2 {a copy to a window gives the same pixels as direct drawing} -constraints {
+    testsnapshot
+} -setup {
+    image create photo snap1
+    image create photo snap2
+    square .s -dbl 0 -borderwidth 2 -size 30 -posx 15 -posy 10
+    pack .s
+    waitDrawn
+} -body {
+    testsnapshot .s snap1
+    .s configure -dbl 1
+    waitDrawn
+    testsnapshot .s snap2
+    expr {[snap1 data] eq [snap2 data]}
+} -cleanup {
+    destroy .s
+    image delete snap1 snap2
+} -result 1
+
 #
 # CLEANUP
 #
