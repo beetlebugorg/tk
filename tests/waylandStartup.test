@@ -1,0 +1,78 @@
+# This file is a Tcl script to test the start of the Wayland port: the
+# time from the map of a window (the ack of its first configure) to its
+# first buffer.  It runs a child process and reads the wl_surface requests
+# in its output.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2; # needed in mode -singleproc 0
+source [file join [tcltest::configure -testdir] main.tcl]
+
+# The child makes 200 widgets, then waits 2 s with no event and exits.
+set startupScript {
+    for {set i 0} {$i < 50} {incr i} {
+	label .l$i -text "Label $i"
+	button .b$i -text "Button $i"
+	entry .e$i -width 8
+	checkbutton .c$i -text "Check $i"
+	grid .l$i .b$i .e$i .c$i -row [expr {$i % 25}] \
+		-column [expr {4 * ($i / 25)}]
+	grid configure .b$i -column [expr {4 * ($i / 25) + 1}]
+	grid configure .e$i -column [expr {4 * ($i / 25) + 2}]
+	grid configure .c$i -column [expr {4 * ($i / 25) + 3}]
+    }
+    after 2000 exit
+}
+
+# Runs the child with WAYLAND_DEBUG=client, and returns the time in ms
+# from the first xdg_surface.ack_configure to the first wl_surface.attach
+# of a buffer after it, or "none".
+proc startupDelay {renderer} {
+    set script [makeFile $::startupScript startup.tcl]
+    set ::env(WAYLAND_DEBUG) client
+    set ::env(TK_WAYLAND_RENDERER) $renderer
+    try {
+	set out [exec [interpreter] $script 2>@1]
+    } finally {
+	unset ::env(WAYLAND_DEBUG) ::env(TK_WAYLAND_RENDERER)
+	removeFile startup.tcl
+    }
+    set ack {}
+    foreach line [split $out \n] {
+	if {![regexp {^\[\s*(\d+):(\d+):(\d+)\.(\d+)\]} $line -> h m s us]} {
+	    continue
+	}
+	set t [expr {(($h * 60 + $m) * 60 + $s) * 1000.0
+		+ [scan $us %d] / 1000.0}]
+	if {$ack eq "" && [string match {*xdg_surface#*.ack_configure(*} $line]} {
+	    set ack $t
+	} elseif {$ack ne "" && [regexp {wl_surface#\d+\.attach\(wl_buffer} $line]} {
+	    return [expr {round($t - $ack)}]
+	}
+    }
+    return none
+}
+
+test waylandStartup-1.1 {the first buffer follows the map at once (GL)} -constraints {
+    wayland
+} -body {
+    set d [startupDelay gl]
+    list [string is integer $d] [expr {$d ne "none" && $d < 100}]
+} -result {1 1}
+
+test waylandStartup-1.2 {the first buffer follows the map at once (CPU)} -constraints {
+    wayland
+} -body {
+    set d [startupDelay cpu]
+    list [string is integer $d] [expr {$d ne "none" && $d < 100}]
+} -result {1 1}
+
+cleanupTests
+return
+
+# Local Variables:
+# mode: tcl
+# End:

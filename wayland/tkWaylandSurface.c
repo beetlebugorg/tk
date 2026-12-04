@@ -787,6 +787,18 @@ TkWlShowWindow(
 	wl_surface_commit(win->surface);
 	win->hasBuffer = 0;
     }
+
+    /*
+     * A present before the role (Tk draws before it maps a window) asks
+     * for a frame callback.  The compositor does not show a surface with
+     * no role, so the callback can come late or never.  The first present
+     * after the map must not wait for it.
+     */
+
+    if (win->frameCallback) {
+	wl_callback_destroy(win->frameCallback);
+	win->frameCallback = NULL;
+    }
     CreateShellObjects(win);
     if (!win->frame) {
 	wl_surface_commit(win->surface);
