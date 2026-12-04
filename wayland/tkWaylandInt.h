@@ -733,6 +733,7 @@ typedef struct TkWlFdWatch {
 
 #define TKWL_FD_WATCH_INIT {-1, -1, 0, 0}
 
+MODULE_SCOPE void	TkWlTimeMark(const char *what);
 MODULE_SCOPE void	TkWlWatchFd(TkWlFdWatch *watch, int fd,
 			    Tcl_FileProc *proc, void *clientData);
 MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
