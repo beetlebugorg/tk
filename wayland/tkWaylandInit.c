@@ -1296,6 +1296,8 @@ TkWaylandBeginDraw(
 		   GC gc,
 		   TkWaylandDrawingContext *dcPtr)
 {
+    dcPtr->scale = 0.0f;
+    dcPtr->originX = dcPtr->originY = 0.0f;
     if (TkWaylandDrawableIsPixmap(drawable)) {
 	TkWaylandPixmap *pixmap = TkWaylandPixmapFromDrawable(drawable);
 	if (!pixmap || !pixmap->wlWindow || !pixmap->target) return TCL_ERROR;
@@ -1444,6 +1446,9 @@ TkWaylandBeginDraw(
      */
 
     TkWlRTranslate(dcPtr->r, x, y);
+    dcPtr->scale = scale;
+    dcPtr->originX = (float) x;
+    dcPtr->originY = (float) y;
 
     return TCL_OK;
 }

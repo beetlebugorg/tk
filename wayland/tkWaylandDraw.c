@@ -1258,12 +1258,13 @@ XFillRectangles(
         return BadDrawable;
     }
     for (i = 0; i < nrectangles; i++) {
+        float rx = (float)rectangles[i].x, ry = (float)rectangles[i].y;
+        float rw = (float)rectangles[i].width;
+        float rh = (float)rectangles[i].height;
+
+        TkWaylandSnapRect(&dc, &rx, &ry, &rw, &rh);
         TkWlRBeginPath(dc.r);
-        TkWlRRect(dc.r,
-                (float)rectangles[i].x,
-                (float)rectangles[i].y,
-                (float)rectangles[i].width,
-                (float)rectangles[i].height);
+        TkWlRRect(dc.r, rx, ry, rw, rh);
 	TkWlRFillColor(dc.r, color);
 	if (!StippleFill(dc.r, gc)) {
 	    TkWlRFill(dc.r);
@@ -2156,6 +2157,57 @@ ScrollAddObscuredDamage(
  *----------------------------------------------------------------------
  */
 
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWaylandSnapRect --
+ *
+ *	Moves the edges of a rectangle in the logical pixels of a widget so
+ *	that they fall on whole pixels of the framebuffer.  At a scale such
+ *	as 1.5, a rectangle with an odd edge covers a framebuffer pixel in
+ *	part.  Two rectangles that share that pixel, such as the backgrounds
+ *	of two lines of a text, then each cover it in part, and the result
+ *	depends on the order of the draws.  The clip rectangles snap to the
+ *	same pixels (SnapClip in tkWaylandSubwindows.c).  At a whole scale
+ *	the edges are already whole pixels, and nothing changes.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWaylandSnapRect(
+    TkWaylandDrawingContext *dcPtr,
+    float *x, float *y, float *w, float *h)
+{
+    float s = dcPtr->scale;
+    float x0, y0, x1, y1;
+
+    if (s <= 0.0f || s == floorf(s)) {
+	return;
+    }
+    x0 = roundf((dcPtr->originX + *x) * s) / s - dcPtr->originX;
+    y0 = roundf((dcPtr->originY + *y) * s) / s - dcPtr->originY;
+    x1 = roundf((dcPtr->originX + *x + *w) * s) / s - dcPtr->originX;
+    y1 = roundf((dcPtr->originY + *y + *h) * s) / s - dcPtr->originY;
+    *x = x0;
+    *y = y0;
+    *w = x1 - x0;
+    *h = y1 - y0;
+}
+
+/*
+ * OnPixel --
+ *
+ *	Tells if a coordinate of the backing store is a whole pixel.
+ */
+
+static inline int
+OnPixel(
+    float v)
+{
+    return fabsf(v - roundf(v)) < 0.001f;
+}
+
 bool
 TkScrollWindow(
     Tk_Window tkwin,
@@ -2207,6 +2259,30 @@ TkScrollWindow(
      * computing each edge independently so rounding can't open a
      * seam between the copy rect and its own width/height.
      */
+    /*
+     * The copy is exact only when the edges of the rectangle and the
+     * shift fall on whole pixels of the backing store.  At a scale such
+     * as 1.5 they often do not: the copy then puts the lines half a pixel
+     * from where a fresh draw puts them, and a row of pixels at an edge
+     * holds a part of the line next to the rectangle.  The pieces stay on
+     * the screen as small stale marks.  So in that case copy nothing, and
+     * report the source and the destination as damage: the caller draws
+     * those lines again.
+     */
+    if (!OnPixel((offX + x) * scale) || !OnPixel((offY + y) * scale)
+	    || !OnPixel(width * scale) || !OnPixel(height * scale)
+	    || !OnPixel(dx * scale) || !OnPixel(dy * scale)) {
+	srcRect.x = (short)x;
+	srcRect.y = (short)y;
+	srcRect.width = (unsigned short)width;
+	srcRect.height = (unsigned short)height;
+	XUnionRectWithRegion(&srcRect, damageRgn, damageRgn);
+	srcRect.x = (short)(x + dx);
+	srcRect.y = (short)(y + dy);
+	XUnionRectWithRegion(&srcRect, damageRgn, damageRgn);
+	return 1;
+    }
+
     fbX0 = (int)lroundf((offX + x) * scale);
     fbY0 = (int)lroundf((offY + y) * scale);
     fbX1 = (int)lroundf((offX + x + width)  * scale);

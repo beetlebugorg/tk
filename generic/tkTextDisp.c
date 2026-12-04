@@ -5906,9 +5906,12 @@ DisplayText(
 	if (TkScrollWindow(textPtr->tkwin, dInfoPtr->scrollGC, dInfoPtr->x,
 		oldY, dInfoPtr->maxX-dInfoPtr->x, height, 0, y-oldY,
 		damageRgn)) {
-#if !defined(MAC_OSX_TK) && !defined(TK_USE_WAYLAND)
-	    /* No point in doing this on macOS or Wayland.
-	     * The DLines get redrawn anyway. */
+#if !defined(MAC_OSX_TK)
+	    /*
+	     * No point in doing this on macOS: the DLines get redrawn anyway.
+	     * On Wayland the damage holds the lines that the copy could not
+	     * move by whole pixels, at a fractional scale.
+	     */
 	    TextInvalidateRegion(textPtr, damageRgn);
 #endif
 	}
