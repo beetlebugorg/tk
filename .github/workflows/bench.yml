@@ -37,7 +37,7 @@ jobs:
           ref: ${{ inputs.ref }}
           path: head
       - name: Packages
-        run: sudo apt-get update -q && sudo apt-get install -y -q libx11-dev libxft-dev libxss-dev libharfbuzz-dev libfribidi-dev xvfb > /dev/null
+        run: sudo apt-get update -q && sudo apt-get install -y -q libx11-dev libtommath-dev libxss-dev libxft-dev libcups2-dev libatk1.0-dev libatk-bridge2.0-dev libharfbuzz-dev libspeechd-dev xvfb xfonts-75dpi xfonts-100dpi xfonts-scalable > /dev/null
       - name: Build Tcl
         run: |
           git clone -q --depth 1 --branch $TCL_REF https://github.com/beetlebugorg/tcl.git tcl
