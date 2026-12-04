@@ -2158,6 +2158,14 @@ DisplayListbox(
 
     Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->borderWidthObj, &borderWidth);
     Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->highlightWidthObj, &highlightWidth);
+#ifdef TK_USE_WAYLAND
+    if (!TkWaylandDrawModernField(tkwin, pixmap,
+	    Tk_NameOfRelief(listPtr->relief), DEF_LISTBOX_RELIEF,
+	    Tcl_GetString(listPtr->borderWidthObj), DEF_LISTBOX_BORDER_WIDTH,
+	    Tk_NameOf3DBorder(listPtr->normalBorder),
+	    (listPtr->flags & GOT_FOCUS) != 0))
+#endif
+    {
     Tk_Draw3DRectangle(tkwin, pixmap, listPtr->normalBorder,
 	    highlightWidth, highlightWidth,
 	    Tk_Width(tkwin) - 2 * highlightWidth,
@@ -2175,6 +2183,7 @@ DisplayListbox(
 	    Tk_DrawHighlightBorder(tkwin, bgGC, bgGC,
 		    highlightWidth, pixmap);
 	}
+    }
     }
 #ifndef TK_NO_DOUBLE_BUFFERING
     XCopyArea(disp, pixmap, Tk_WindowId(tkwin), listPtr->textGC, 0, 0,

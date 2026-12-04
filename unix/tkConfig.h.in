@@ -28,9 +28,6 @@
 /* Define if OpenGL ES is available */
 #undef HAVE_GLES
 
-/* Define if glfw3 with Wayland support is available */
-#undef HAVE_GLFW
-
 /* Define if HarfBuzz is available for text shaping */
 #undef HAVE_HARFBUZZ
 

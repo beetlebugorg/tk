@@ -2,7 +2,7 @@
  * tkWaylandCursor.c --
  *
  *      This file contains platform-specific cursor manipulation routines
- *      for Wayland/GLFW/nanovg.
+ *      for Wayland/NanoVG.
  *
  * Copyright © 1995-1997 Sun Microsystems, Inc.
  * Copyright © 2026 Kevin Walzer
@@ -14,7 +14,6 @@
 
 #include "tkInt.h"
 #include "tkWaylandInt.h"
-#include <GLFW/glfw3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,10 +37,10 @@
 
 typedef struct {
     TkCursor info;              /* Generic cursor info used by tkCursor.c */
-    GLFWcursor *cursor;         /* GLFW cursor handle */
-    GLFWwindow *glfwWindow;     /* GLFW window this cursor belongs to, captured
+    TkWlCursor *cursor;         /* cursor of the client */
+    TkWlWindow *wlWindow;     /* Wayland window this cursor belongs to, captured
                                  * at allocation time by TkGetCursorByName. */
-    int standardShape;          /* GLFW standard cursor shape, or -1 for custom */
+    int standardShape;          /* standard cursor shape, or -1 for custom */
     int width, height;          /* Dimensions for custom cursors */
 } TkWaylandCursor;
 
@@ -60,108 +59,93 @@ struct BuiltinCursor {
 };
 
 /*
- * Table mapping Tk cursor names to GLFW standard cursor shapes.
- * For cursors not available in GLFW, we'll use bitmap data.
+ * Table mapping Tk cursor names to the standard cursor shapes of the
+ * Wayland client (the shapes of cursor-shape-v1).  Other cursors use
+ * bitmap data.
  */
-
-#ifndef GLFW_RESIZE_ALL_CURSOR
-#   define GLFW_RESIZE_ALL_CURSOR -1 /* Will use bitmap */
-#endif
-#ifndef GLFW_RESIZE_NWSE_CURSOR
-#   define GLFW_RESIZE_NWSE_CURSOR -1 /* Will use bitmap */
-#endif
-#ifndef GLFW_RESIZE_NESW_CURSOR
-#   define GLFW_RESIZE_NESW_CURSOR -1 /* Will use bitmap */
-#endif
-#ifndef GLFW_RESIZE_NS_CURSOR
-#   define GLFW_RESIZE_NS_CURSOR -1 /* Will use bitmap */
-#endif
-#ifndef GLFW_RESIZE_EW_CURSOR
-#   define GLFW_RESIZE_EW_CURSOR -1 /* Will use bitmap */
-#endif
 
 static const struct CursorName {
     const char *name;
-    int shape;                  /* GLFW cursor shape enum, or -1 for bitmap */
+    int shape;                  /* standard cursor shape, or -1 for bitmap */
 } cursorNames[] = {
-    {"X_cursor",                GLFW_RESIZE_ALL_CURSOR},
-    {"arrow",                   GLFW_ARROW_CURSOR},
+    {"X_cursor",                TKWL_CURSOR_RESIZE_ALL},
+    {"arrow",                   TKWL_CURSOR_ARROW},
     {"based_arrow_down",        -1}, /* Will use bitmap */
     {"based_arrow_up",          -1}, /* Will use bitmap */
     {"boat",                    -1}, /* Will use bitmap */
     {"bogosity",                -1}, /* Will use bitmap */
-    {"bottom_left_corner",      GLFW_RESIZE_NESW_CURSOR},
-    {"bottom_right_corner",     GLFW_RESIZE_NWSE_CURSOR},
-    {"bottom_side",             GLFW_RESIZE_NS_CURSOR},
+    {"bottom_left_corner",      TKWL_CURSOR_RESIZE_NESW},
+    {"bottom_right_corner",     TKWL_CURSOR_RESIZE_NWSE},
+    {"bottom_side",             TKWL_CURSOR_RESIZE_NS},
     {"bottom_tee",              -1}, /* Will use bitmap */
     {"box_spiral",              -1}, /* Will use bitmap */
-    {"center_ptr",              GLFW_ARROW_CURSOR},
+    {"center_ptr",              TKWL_CURSOR_ARROW},
     {"circle",                  -1}, /* Will use bitmap */
     {"clock",                   -1}, /* Will use bitmap */
     {"coffee_mug",              -1}, /* Will use bitmap */
-    {"cross",                   GLFW_CROSSHAIR_CURSOR},
+    {"cross",                   TKWL_CURSOR_CROSSHAIR},
     {"cross_reverse",           -1}, /* Will use bitmap */
-    {"crosshair",               GLFW_CROSSHAIR_CURSOR},
+    {"crosshair",               TKWL_CURSOR_CROSSHAIR},
     {"diamond_cross",           -1}, /* Will use bitmap */
     {"dot",                     -1}, /* Will use bitmap */
     {"dotbox",                  -1}, /* Will use bitmap */
-    {"double_arrow",            GLFW_RESIZE_EW_CURSOR},
+    {"double_arrow",            TKWL_CURSOR_RESIZE_EW},
     {"draft_large",             -1}, /* Will use bitmap */
     {"draft_small",             -1}, /* Will use bitmap */
     {"draped_box",              -1}, /* Will use bitmap */
     {"exchange",                -1}, /* Will use bitmap */
-    {"fleur",                   GLFW_RESIZE_ALL_CURSOR},
+    {"fleur",                   TKWL_CURSOR_RESIZE_ALL},
     {"gobbler",                 -1}, /* Will use bitmap */
     {"gumby",                   -1}, /* Will use bitmap */
-    {"hand1",                   GLFW_HAND_CURSOR},
-    {"hand2",                   GLFW_HAND_CURSOR},
+    {"hand1",                   TKWL_CURSOR_POINTER},
+    {"hand2",                   TKWL_CURSOR_POINTER},
     {"heart",                   -1}, /* Will use bitmap */
-    {"icon",                    GLFW_ARROW_CURSOR},
+    {"icon",                    TKWL_CURSOR_ARROW},
     {"iron_cross",              -1}, /* Will use bitmap */
-    {"left_ptr",                GLFW_ARROW_CURSOR},
-    {"left_side",               GLFW_RESIZE_EW_CURSOR},
+    {"left_ptr",                TKWL_CURSOR_ARROW},
+    {"left_side",               TKWL_CURSOR_RESIZE_EW},
     {"left_tee",                -1}, /* Will use bitmap */
     {"leftbutton",              -1}, /* Will use bitmap */
-    {"ll_angle",                GLFW_RESIZE_NESW_CURSOR},
-    {"lr_angle",                GLFW_RESIZE_NWSE_CURSOR},
+    {"ll_angle",                TKWL_CURSOR_RESIZE_NESW},
+    {"lr_angle",                TKWL_CURSOR_RESIZE_NWSE},
     {"man",                     -1}, /* Will use bitmap */
     {"middlebutton",            -1}, /* Will use bitmap */
     {"mouse",                   -1}, /* Will use bitmap */
     {"pencil",                  -1}, /* Will use bitmap */
     {"pirate",                  -1}, /* Will use bitmap */
-    {"plus",                    GLFW_CROSSHAIR_CURSOR},
-    {"question_arrow",          GLFW_ARROW_CURSOR},
-    {"right_ptr",               GLFW_ARROW_CURSOR},
-    {"right_side",              GLFW_RESIZE_EW_CURSOR},
+    {"plus",                    TKWL_CURSOR_CROSSHAIR},
+    {"question_arrow",          TKWL_CURSOR_ARROW},
+    {"right_ptr",               TKWL_CURSOR_ARROW},
+    {"right_side",              TKWL_CURSOR_RESIZE_EW},
     {"right_tee",               -1}, /* Will use bitmap */
     {"rightbutton",             -1}, /* Will use bitmap */
     {"rtl_logo",                -1}, /* Will use bitmap */
     {"sailboat",                -1}, /* Will use bitmap */
     {"sb_down_arrow",           -1}, /* Will use bitmap */
-    {"sb_h_double_arrow",       GLFW_RESIZE_EW_CURSOR},
-    {"sb_left_arrow",           GLFW_ARROW_CURSOR},
-    {"sb_right_arrow",          GLFW_ARROW_CURSOR},
-    {"sb_up_arrow",             GLFW_ARROW_CURSOR},
-    {"sb_v_double_arrow",       GLFW_RESIZE_NS_CURSOR},
+    {"sb_h_double_arrow",       TKWL_CURSOR_RESIZE_EW},
+    {"sb_left_arrow",           TKWL_CURSOR_ARROW},
+    {"sb_right_arrow",          TKWL_CURSOR_ARROW},
+    {"sb_up_arrow",             TKWL_CURSOR_ARROW},
+    {"sb_v_double_arrow",       TKWL_CURSOR_RESIZE_NS},
     {"shuttle",                 -1}, /* Will use bitmap */
-    {"sizing",                  GLFW_RESIZE_ALL_CURSOR},
+    {"sizing",                  TKWL_CURSOR_RESIZE_ALL},
     {"spider",                  -1}, /* Will use bitmap */
     {"spraycan",                -1}, /* Will use bitmap */
     {"star",                    -1}, /* Will use bitmap */
-    {"target",                  GLFW_CROSSHAIR_CURSOR},
-    {"tcross",                  GLFW_CROSSHAIR_CURSOR},
-    {"top_left_arrow",          GLFW_ARROW_CURSOR},
-    {"top_left_corner",         GLFW_RESIZE_NWSE_CURSOR},
-    {"top_right_corner",        GLFW_RESIZE_NESW_CURSOR},
-    {"top_side",                GLFW_RESIZE_NS_CURSOR},
+    {"target",                  TKWL_CURSOR_CROSSHAIR},
+    {"tcross",                  TKWL_CURSOR_CROSSHAIR},
+    {"top_left_arrow",          TKWL_CURSOR_ARROW},
+    {"top_left_corner",         TKWL_CURSOR_RESIZE_NWSE},
+    {"top_right_corner",        TKWL_CURSOR_RESIZE_NESW},
+    {"top_side",                TKWL_CURSOR_RESIZE_NS},
     {"top_tee",                 -1}, /* Will use bitmap */
     {"trek",                    -1}, /* Will use bitmap */
-    {"ul_angle",                GLFW_RESIZE_NWSE_CURSOR},
+    {"ul_angle",                TKWL_CURSOR_RESIZE_NWSE},
     {"umbrella",                -1}, /* Will use bitmap */
-    {"ur_angle",                GLFW_RESIZE_NESW_CURSOR},
-    {"watch",                   GLFW_ARROW_CURSOR},
-    {"xterm",                   GLFW_IBEAM_CURSOR},
-    {NULL,                      GLFW_ARROW_CURSOR}
+    {"ur_angle",                TKWL_CURSOR_RESIZE_NESW},
+    {"watch",                   TKWL_CURSOR_ARROW},
+    {"xterm",                   TKWL_CURSOR_IBEAM},
+    {NULL,                      TKWL_CURSOR_ARROW}
 };
 
 /*
@@ -314,7 +298,7 @@ static const struct TkCursorName {
 };
 
 /* Forward declarations. */
-static GLFWcursor* CreateCursorFromBitmapData(const unsigned char* source,
+static TkWlCursor* CreateCursorFromBitmapData(const unsigned char* source,
     const unsigned char* mask, int width, int height, int xHot, int yHot,
     unsigned int fgColor, unsigned int bgColor);
 static bool LoadImageFile(const char* filename, unsigned char** pixels,
@@ -324,7 +308,7 @@ static bool LoadXBMFile(const char* filename, unsigned char** pixels,
 static unsigned char* ParseXBMData(const char* data, int* width, int* height,
     int* xHot, int* yHot);
 static unsigned int ParseColor(const char* colorName);
-static GLFWcursor* CreateCursorFromImageData(const unsigned char* rgba,
+static TkWlCursor* CreateCursorFromImageData(const unsigned char* rgba,
       int width, int height, int xHot, int yHot);
 
 /* XCursor forward decls */
@@ -337,7 +321,7 @@ static bool TryLoadThemedXcursor(const char* name, unsigned char** pixels,
  * Cursor application state.
  */
 
-static GLFWwindow *pointerWindow = NULL;
+static TkWlWindow *pointerWindow = NULL;
 static Tcl_HashTable appliedCursors;
 static int appliedCursorsInit = 0;
 
@@ -434,7 +418,7 @@ static bool TkIsXcursorMagic(const unsigned char *buf, size_t len) {
  *	Native parser for .xcur files. Picks the largest image in the
  *	file (most sizes store 24, 32, 48 variants) or the first if
  *	several are equal in size. Converts ARGB (Xcursor's native pixel
- *	layout) to RGBA for GLFW. If libXcursor is loaded,
+ *	layout) to RGBA for the Wayland client. If libXcursor is loaded,
  *  its higher-level loader is used first because
  *	it also handles animation frames; on failure the native parser is
  *	used as a fallback.
@@ -774,7 +758,7 @@ TryLoadThemedXcursor(
  *
  * ConvertXBMToRGBA --
  *
- *      Convert X11 bitmap data to RGBA format for GLFW.
+ *      Convert X11 bitmap data to RGBA format for the Wayland client.
  *
  * Results:
  *      Returns allocated RGBA pixel data, or NULL on error.
@@ -839,7 +823,7 @@ ConvertXBMToRGBA(
  *      Creates a cursor from X11 bitmap data.
  *
  * Results:
- *      Returns a new GLFW cursor, or NULL on error.
+ *      Returns a new cursor, or NULL on error.
  *
  * Side effects:
  *      Allocates resources.
@@ -847,7 +831,7 @@ ConvertXBMToRGBA(
  *----------------------------------------------------------------------
  */
 
-static GLFWcursor*
+static TkWlCursor*
 CreateCursorFromBitmapData(
     const unsigned char* source,    /* X11 bitmap data */
     const unsigned char* mask,      /* Mask data (optional) */
@@ -862,20 +846,12 @@ CreateCursorFromBitmapData(
         return NULL;
     }
 
-    GLFWimage image;
+    TkWlImage image;
     image.width = width;
     image.height = height;
     image.pixels = rgba;
 
-    GLFWcursor* cursor = glfwCreateCursor(&image, xHot, yHot);
-
-    if (!cursor) {
-        const char* glfwError;
-        int code = glfwGetError(&glfwError);
-        if (code != 0) {
-            fprintf(stderr, "  GLFW error %d: %s\n", code, glfwError);
-        }
-    }
+    TkWlCursor* cursor = TkWlCreateCursor(&image, xHot, yHot);
 
     Tcl_Free(rgba);
     return cursor;
@@ -1492,7 +1468,7 @@ ParseColor(
  *      Creates a cursor from RGBA image data.
  *
  * Results:
- *      Returns a new GLFW cursor, or NULL on error.
+ *      Returns a new cursor, or NULL on error.
  *
  * Side effects:
  *      Allocates resources.
@@ -1500,7 +1476,7 @@ ParseColor(
  *----------------------------------------------------------------------
  */
 
-static GLFWcursor*
+static TkWlCursor*
 CreateCursorFromImageData(
     const unsigned char* rgba,
     int width, int height,
@@ -1510,12 +1486,12 @@ CreateCursorFromImageData(
         return NULL;
     }
 
-    GLFWimage image;
+    TkWlImage image;
     image.width = width;
     image.height = height;
     image.pixels = (unsigned char*)rgba;
 
-    return glfwCreateCursor(&image, xHot, yHot);
+    return TkWlCreateCursor(&image, xHot, yHot);
 }
 
 /*
@@ -1548,7 +1524,7 @@ TkGetCursorByName(
     const struct TkCursorName *tkCursorPtr = NULL;
     const struct BuiltinCursor *builtinPtr = NULL;
     int standardShape = -1;
-    GLFWcursor* glfwCursor = NULL;
+    TkWlCursor* wlCursor = NULL;
     unsigned int fgColor = 0xFF000000;
     unsigned int bgColor = 0xFFFFFFFF;
     int fileWidth = 0, fileHeight = 0;
@@ -1633,7 +1609,7 @@ TkGetCursorByName(
             }
             fileXHot = hx;
             fileYHot = hy;
-            glfwCursor = CreateCursorFromImageData(px, fileWidth,
+            wlCursor = CreateCursorFromImageData(px, fileWidth,
                     fileHeight, hx, hy);
             Tcl_Free(px);
         }
@@ -1642,11 +1618,11 @@ TkGetCursorByName(
     } else if (tkCursorPtr != NULL) {
         if (strcmp(argv[0], "none") == 0) {
             unsigned char transparent[4] = {0, 0, 0, 0};
-            GLFWimage image;
+            TkWlImage image;
             image.width = 1;
             image.height = 1;
             image.pixels = transparent;
-            glfwCursor = glfwCreateCursor(&image, 0, 0);
+            wlCursor = TkWlCreateCursor(&image, 0, 0);
         } else {
             int width, height, xHot, yHot;
             unsigned char* bits = ParseXBMData(tkCursorPtr->data,
@@ -1659,7 +1635,7 @@ TkGetCursorByName(
                                        &maskWidth, &maskHeight,
                                        &xHot, &yHot);
                 }
-                glfwCursor = CreateCursorFromBitmapData(bits, mask,
+                wlCursor = CreateCursorFromBitmapData(bits, mask,
                                                        width, height,
                                                        xHot, yHot,
                                                        fgColor, bgColor);
@@ -1670,10 +1646,10 @@ TkGetCursorByName(
         standardShape = -1;
 
     } else if (standardShape != -1) {
-        glfwCursor = glfwCreateStandardCursor(standardShape);
+        wlCursor = TkWlCreateStandardCursor(standardShape);
 
     } else if (builtinPtr != NULL) {
-        glfwCursor = CreateCursorFromBitmapData(builtinPtr->bits,
+        wlCursor = CreateCursorFromBitmapData(builtinPtr->bits,
                                                 builtinPtr->mask,
                                                 builtinPtr->width,
                                                 builtinPtr->height,
@@ -1689,7 +1665,7 @@ TkGetCursorByName(
         unsigned char *xPixels = NULL;
         int xW=0, xH=0, xHot=0, yHot=0;
         if (TryLoadThemedXcursor(argv[0], &xPixels, &xW, &xH, &xHot, &yHot)) {
-            glfwCursor = CreateCursorFromImageData(xPixels, xW, xH, xHot, yHot);
+            wlCursor = CreateCursorFromImageData(xPixels, xW, xH, xHot, yHot);
             Tcl_Free(xPixels);
             fileWidth = xW;
             fileHeight = xH;
@@ -1702,29 +1678,25 @@ TkGetCursorByName(
             if (getenv("TK_WAYLAND_DEBUG_CURSOR") != NULL) {
                 fprintf(stderr, "tkWaylandCursor: unknown cursor \"%s\", using arrow\n", string);
             }
-            glfwCursor = glfwCreateStandardCursor(GLFW_ARROW_CURSOR);
-            standardShape = GLFW_ARROW_CURSOR;
+            wlCursor = TkWlCreateStandardCursor(TKWL_CURSOR_ARROW);
+            standardShape = TKWL_CURSOR_ARROW;
 #else
             goto badString;
 #endif
         }
     }
 
-    if (glfwCursor == NULL) {
-        const char *glfwErr = NULL;
-        int glfwCode = glfwGetError(&glfwErr);
-
+    if (wlCursor == NULL) {
         if (interp != NULL) {
             Tcl_SetObjResult(interp, Tcl_ObjPrintf(
-                    "couldn't create cursor \"%s\"%s%s", string,
-                    glfwCode ? ": " : "", glfwCode ? glfwErr : ""));
+                    "couldn't create cursor \"%s\"", string));
             Tcl_SetErrorCode(interp, "TK", "VALUE", "CURSOR", (char *)NULL);
         }
         Tcl_Free(argv);
         return NULL;
     }
 
-    if (glfwCursor != NULL) {
+    if (wlCursor != NULL) {
         cursorPtr = (TkWaylandCursor *)Tcl_Alloc(sizeof(TkWaylandCursor));
         memset(cursorPtr, 0, sizeof(TkWaylandCursor));
 
@@ -1737,7 +1709,7 @@ TkGetCursorByName(
         cursorPtr->info.idHashPtr = NULL;
         cursorPtr->info.nextPtr = NULL;
 
-        cursorPtr->cursor = glfwCursor;
+        cursorPtr->cursor = wlCursor;
         cursorPtr->standardShape = standardShape;
 
         if (standardShape != -1) {
@@ -1756,11 +1728,11 @@ TkGetCursorByName(
 
         {
             TkWindow *w = (TkWindow *) tkwin;
-            cursorPtr->glfwWindow = NULL;
+            cursorPtr->wlWindow = NULL;
             while (w != NULL) {
-                GLFWwindow *gw = TkWaylandGetGLFWwindow(w);
+                TkWlWindow *gw = TkWaylandGetWlWindow(w);
                 if (gw != NULL) {
-                    cursorPtr->glfwWindow = gw;
+                    cursorPtr->wlWindow = gw;
                     break;
                 }
                 w = w->parentPtr;
@@ -1820,7 +1792,7 @@ TkCreateCursorFromData(
                          ((bgColor.green >> 8) << 8) |
                          (bgColor.blue >> 8);
 
-    GLFWcursor* glfwCursor = CreateCursorFromBitmapData(
+    TkWlCursor* wlCursor = CreateCursorFromBitmapData(
         (const unsigned char*)source,
         (const unsigned char*)mask,
         width, height,
@@ -1828,7 +1800,7 @@ TkCreateCursorFromData(
         fgARGB,
         bgARGB);
 
-    if (glfwCursor != NULL) {
+    if (wlCursor != NULL) {
         TkWaylandCursor *cursorPtr = (TkWaylandCursor *)Tcl_Alloc(sizeof(TkWaylandCursor));
         memset(cursorPtr, 0, sizeof(TkWaylandCursor));
 
@@ -1841,8 +1813,8 @@ TkCreateCursorFromData(
         cursorPtr->info.idHashPtr = NULL;
         cursorPtr->info.nextPtr = NULL;
 
-        cursorPtr->cursor = glfwCursor;
-        cursorPtr->glfwWindow = NULL;
+        cursorPtr->cursor = wlCursor;
+        cursorPtr->wlWindow = NULL;
         cursorPtr->standardShape = -1;
         cursorPtr->width = width;
         cursorPtr->height = height;
@@ -1876,7 +1848,7 @@ TkpFreeCursor(
     TkWaylandCursor *waylandCursorPtr = (TkWaylandCursor *) cursorPtr;
 
     if (waylandCursorPtr->cursor != NULL) {
-        glfwDestroyCursor(waylandCursorPtr->cursor);
+        TkWlDestroyCursor(waylandCursorPtr->cursor);
         waylandCursorPtr->cursor = NULL;
     }
 }
@@ -1886,9 +1858,9 @@ TkpFreeCursor(
  *
  * TkpSetCursor --
  *
- *	Set the current cursor on the active GLFW window and remember
+ *	Set the current cursor on the active Wayland window and remember
  *	which cursor was last installed on that window so redundant
- *	glfwSetCursor calls are avoided. The active window is
+ *	TkWlSetCursor calls are avoided. The active window is
  *	pointerWindow if set, otherwise the window captured by
  *	TkGetCursorByName at allocation time. Passing None clears the
  *	cursor on every window that has had one applied.
@@ -1898,7 +1870,7 @@ TkpFreeCursor(
  *
  * Side effects:
  *	Initialises the appliedCursors hash table on first use, updates
- *	it, and calls glfwSetCursor on the target window.
+ *	it, and calls TkWlSetCursor on the target window.
  *
  *----------------------------------------------------------------------
  */
@@ -1908,7 +1880,7 @@ TkpSetCursor(
     Cursor cursor)
 {
     TkWaylandCursor *waylandCursorPtr;
-    GLFWwindow *window;
+    TkWlWindow *window;
     Tcl_HashEntry *entry;
     Tcl_HashSearch search;
     int isNew;
@@ -1921,10 +1893,10 @@ TkpSetCursor(
     if (cursor == None) {
         for (entry = Tcl_FirstHashEntry(&appliedCursors, &search);
                 entry != NULL; entry = Tcl_NextHashEntry(&search)) {
-            GLFWwindow *w = (GLFWwindow *)Tcl_GetHashKey(&appliedCursors,
+            TkWlWindow *w = (TkWlWindow *)Tcl_GetHashKey(&appliedCursors,
                     entry);
 
-            glfwSetCursor(w, NULL);
+            TkWlSetCursor(w, NULL);
         }
         Tcl_DeleteHashTable(&appliedCursors);
         Tcl_InitHashTable(&appliedCursors, TCL_ONE_WORD_KEYS);
@@ -1936,7 +1908,7 @@ TkpSetCursor(
         return;
     }
 
-    window = pointerWindow ? pointerWindow : waylandCursorPtr->glfwWindow;
+    window = pointerWindow ? pointerWindow : waylandCursorPtr->wlWindow;
     if (window == NULL) {
         return;
     }
@@ -1947,7 +1919,7 @@ TkpSetCursor(
         return;
     }
     Tcl_SetHashValue(entry, waylandCursorPtr);
-    glfwSetCursor(window, waylandCursorPtr->cursor);
+    TkWlSetCursor(window, waylandCursorPtr->cursor);
 }
 
 /*
@@ -1955,7 +1927,7 @@ TkpSetCursor(
  *
  * TkWaylandCursorPointerWindow --
  *
- *	Record which GLFW window is currently under the pointer, so that
+ *	Record which Wayland window is currently under the pointer, so that
  *	TkpSetCursor installs subsequent cursors on that window rather
  *	than the one captured when the cursor was created.
  *
@@ -1970,7 +1942,7 @@ TkpSetCursor(
 
 MODULE_SCOPE void
 TkWaylandCursorPointerWindow(
-    GLFWwindow *window)
+    TkWlWindow *window)
 {
     pointerWindow = window;
 }
@@ -1980,7 +1952,7 @@ TkWaylandCursorPointerWindow(
  *
  * TkWaylandCursorForgetWindow --
  *
- *	Forget any cursor bookkeeping associated with a GLFW window that
+ *	Forget any cursor bookkeeping associated with a Wayland window that
  *	is being destroyed: drop it from the appliedCursors table and
  *	clear pointerWindow if it pointed at this window. Called by the
  *	window teardown path so stale window pointers don't linger in the
@@ -1997,7 +1969,7 @@ TkWaylandCursorPointerWindow(
 
 MODULE_SCOPE void
 TkWaylandCursorForgetWindow(
-    GLFWwindow *window)
+    TkWlWindow *window)
 {
     if (appliedCursorsInit) {
         Tcl_HashEntry *entry = Tcl_FindHashEntry(&appliedCursors,

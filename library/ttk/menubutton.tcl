@@ -160,6 +160,12 @@ if {[tk windowingsystem] eq "aqua"} {
 		incr x [expr {([winfo width $mb] - [winfo reqwidth $menu])/ 2}]
 	    }
 	}
+	if {[tk windowingsystem] eq "wayland"
+		&& [$mb cget -direction] in {below flush}} {
+	    # The menu is as wide as the button, at its left edge.
+	    set x [winfo rootx $mb]
+	    ::tk::wayland::menuwidth $menu $bw
+	}
 	return [list $x $y $entry]
     }
 }

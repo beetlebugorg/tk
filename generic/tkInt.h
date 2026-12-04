@@ -1284,6 +1284,21 @@ MODULE_SCOPE Status TkParseColor (Display * display,
 #   define TkUnionRectWithRegion XUnionRectWithRegion
 #endif
 
+#ifdef TK_USE_WAYLAND
+/*
+ * The modern look of the classic widgets on Wayland (tkWaylandModern.c).
+ */
+
+MODULE_SCOPE int	TkWaylandDrawModernField(Tk_Window tkwin, Drawable d,
+			    const char *relief, const char *dRelief,
+			    const char *bd, const char *dBd, const char *bg,
+			    int focus);
+MODULE_SCOPE int	TkWaylandDrawModernFrame(Tk_Window tkwin, Drawable d,
+			    const char *relief, const char *dRelief,
+			    const char *bd, const char *dBd,
+			    int x, int y, int w, int h);
+#endif
+
 #if defined(HAVE_XFT) || defined(HAVE_BIDI) || defined(TK_USE_WAYLAND)
 MODULE_SCOPE void	TkUnixSetXftClipRegion(Region clipRegion);
 #endif

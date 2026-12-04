@@ -21,7 +21,7 @@
 #ifdef HAVE_ATK
 #include <atk/atk.h>
 #include <atk-bridge.h>
-#include <libspeechd.h>
+#include "tkSpeechd.h"
 
 /* Structs for custom ATK objects bound to Tk. */
 typedef struct _TkAtkAccessible {
@@ -2126,6 +2126,10 @@ DelayedSpeechProc(TCL_UNUSED(void *))
     pending_speech_msg = NULL;
 
     if (!spd_conn) {
+	if (!TkSpeechdLoad()) {
+	    free(msg);
+	    return;
+	}
 	spd_conn = spd_open("tk", "announce", NULL, SPD_MODE_THREADED);
 	if (!spd_conn) {
 	    free(msg);
