@@ -1,0 +1,112 @@
+# This file is a Tcl script to test the menubar of the Wayland port: the
+# height of the modern menubar, and the keyboard that drives a menubar while
+# its toplevel is destroyed.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint menubar [expr {[tk windowingsystem] eq "wayland"
+	&& [llength [info commands testwaylandkey]]}]
+
+# A test file before this one can clear the option database
+# ("option clear"): add the options of the theme again.
+if {[tk windowingsystem] eq "wayland" && [ttk::style theme use] eq "modern"} {
+    ::ttk::theme::modern::Apply
+}
+
+# The menubars of the toplevel .wlClassicBar have the classic look.
+option add *wlClassicBar*modernLook 0 interactive
+
+proc makeBar {t} {
+    toplevel $t
+    menu $t.mb -tearoff 0
+    $t.mb add cascade -label File -underline 0 -menu $t.mb.f
+    $t.mb add cascade -label Edit -underline 0 -menu $t.mb.e
+    menu $t.mb.f -tearoff 0
+    $t.mb.f add command -label Open
+    menu $t.mb.e -tearoff 0
+    $t configure -menu $t.mb
+    pack [frame $t.f -width 200 -height 100]
+}
+
+# Runs BODY in a child, and returns what it prints after "RESULT ", or the
+# end of its output when it prints no result (a crash).
+proc childResult {body} {
+    set script [makeFile "[list proc makeBar {t} [info body makeBar]]\n$body" \
+	    child.tcl]
+    try {
+	set out [exec -ignorestderr [interpreter] $script 2>@1]
+    } on error msg {
+	set out $msg
+    } finally {
+	removeFile child.tcl
+    }
+    if {[regexp {RESULT ([^\n]*)} $out -> res]} {
+	return $res
+    }
+    return "no result: [string range $out end-200 end]"
+}
+
+test waylandMenubar-1.1 {the modern menubar is 8 pixels taller than the classic one} -constraints {
+    menubar
+} -setup {
+    makeBar .a
+    makeBar .wlClassicBar
+    update
+    after 300 {set ::barDone 1}
+    vwait ::barDone
+} -body {
+    expr {[winfo height .a] - [winfo height .wlClassicBar]}
+} -cleanup {
+    destroy .a .wlClassicBar
+} -result 8
+
+test waylandMenubar-2.1 {an exit while the keyboard drives the menubar} -constraints {
+    menubar
+} -body {
+    childResult {
+	makeBar .a
+	update
+	after 300
+	update
+	# F10 gives the keyboard to the menubar.
+	testwaylandkey .a 68
+	update
+	puts "RESULT ok"
+	exit
+    }
+} -result ok
+
+test waylandMenubar-2.2 {the toplevel is destroyed while the keyboard drives its menubar} -constraints {
+    menubar
+} -body {
+    childResult {
+	makeBar .a
+	pack [entry .e]
+	update
+	after 300
+	update
+	testwaylandkey .a 68
+	update
+	destroy .a
+	update
+	# Escape, F10, and a letter on another toplevel.
+	testwaylandkey . 1
+	testwaylandkey . 68
+	testwaylandkey . 30
+	update
+	puts "RESULT [winfo exists .a]"
+	exit
+    }
+} -result 0
+
+rename makeBar {}
+rename childResult {}
+cleanupTests
+return
