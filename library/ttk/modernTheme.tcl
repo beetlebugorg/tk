@@ -730,6 +730,7 @@ proc ttk::theme::modern::Classic {} {
 	    *thumbHoverColor $c(thumbhover) \
 	    *trackColor $c(track) \
 	    *knobColor $c(knob) \
+	    *Canvas.foreground $c(fg) \
 	    *Menu.selectColor $c(fg) \
 	    *Scrollbar.background $c(thumb) \
 	    *Scrollbar.activeBackground $c(thumbhover) \

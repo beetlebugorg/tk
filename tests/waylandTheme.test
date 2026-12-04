@@ -11,6 +11,7 @@ namespace import -force tcltest::*
 tcltest::loadTestedCommands
 
 testConstraint wayland [expr {[tk windowingsystem] eq "wayland"}]
+testConstraint testsnapshot [llength [info commands testsnapshot]]
 
 test waylandTheme-1.1 {modern is the default theme on Wayland} -constraints {
     wayland
@@ -308,7 +309,7 @@ test waylandTheme-4.1 {the focus ring shows after a key moves the focus} -constr
     destroy .b
 } -result {1 0}
 
-test waylandTheme-5.1 {a posted menu: rows of the text height and 8 pixels} -constraints {
+test waylandTheme-5.1 {a posted menu: rows of the text height and 16 pixels} -constraints {
     wayland
 } -body {
     menu .m -tearoff 0
@@ -322,7 +323,7 @@ test waylandTheme-5.1 {a posted menu: rows of the text height and 8 pixels} -con
     expr {$row - [font metrics [.m cget -font] -linespace]}
 } -cleanup {
     destroy .m
-} -result 8
+} -result 16
 
 test waylandTheme-5.2 {the menu of a menubutton is as wide as the button} -constraints {
     wayland
@@ -358,6 +359,162 @@ test waylandTheme-5.3 {menus and option menus take the modern look} -constraints
     destroy .m .mb
     tk::colorscheme $saved
 } -result {{#fffdfa} 1 1}
+
+test waylandTheme-6.1 {a canvas in the dark scheme draws lines and text with the default -fill in the text color} -constraints {
+    wayland testsnapshot
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme dark
+    image create photo wt61
+    proc wt61Shot {} {
+	update
+	after 200 {set ::wt61Done 1}
+	vwait ::wt61Done
+	testsnapshot .wt61 wt61
+	list [wt61 get 30 10] [wt61 get 30 30]
+    }
+} -body {
+    canvas .wt61 -width 60 -height 40 -highlightthickness 0
+    pack .wt61
+    .wt61 create line 0 10 60 10 -width 6
+    .wt61 create line 0 30 60 30 -width 6 -fill red
+    .wt61 create text 10 10 -text -fill
+    set out [list [.wt61 itemcget 1 -fill] [.wt61 itemcget 2 -fill] \
+	    [.wt61 itemcget 3 -fill] [.wt61 itemcget 3 -text]]
+    lappend out {*}[wt61Shot]
+    tk::colorscheme light
+    lappend out {*}[wt61Shot]
+    join $out ,
+} -cleanup {
+    destroy .wt61
+    image delete wt61
+    rename wt61Shot {}
+    tk::colorscheme $saved
+    unset -nocomplain saved out ::wt61Done
+} -result {#000000,red,#000000,-fill,237 235 231,255 0 0,0 0 0,255 0 0}
+
+test waylandTheme-6.2 {a radio button with no indicator is a segment, unless -offrelief is set} -constraints {
+    wayland
+} -setup {
+    set v a
+} -body {
+    radiobutton .a -text Grid -variable v -value a -indicatoron 0
+    radiobutton .b -text Grid -variable v -value b -indicatoron 0 \
+	    -offrelief flat
+    option add *wt62.offRelief flat interactive
+    radiobutton .wt62 -text Grid -variable v -value c -indicatoron 0
+    list [expr {[winfo reqwidth .a] - [winfo reqwidth .b]}] \
+	    [expr {[winfo reqheight .a] - [winfo reqheight .b]}] \
+	    [expr {[winfo reqwidth .wt62] - [winfo reqwidth .b]}]
+} -cleanup {
+    destroy .a .b .wt62
+} -result {20 6 20}
+
+test waylandTheme-6.3 {a segmented control: the selected segment has the accent, the other the field color} -constraints {
+    wayland testsnapshot
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme light
+    set v a
+    image create photo wt63
+} -body {
+    frame .wt63
+    radiobutton .wt63.a -text One -variable v -value a -indicatoron 0
+    radiobutton .wt63.b -text Two -variable v -value b -indicatoron 0
+    pack .wt63.a .wt63.b -side left
+    pack .wt63
+    update
+    after 200 {set ::wt63Done 1}
+    vwait ::wt63Done
+    testsnapshot .wt63 wt63
+    set h [winfo height .wt63.a]
+    set xb [expr {[winfo x .wt63.b] + 5}]
+    # The middle of the left side of each segment, outside the text.
+    set out {}
+    foreach {x name} [list 5 accentColor $xb fieldColor] {
+	set want [winfo rgb . [option get .wt63.a $name [string totitle $name]]]
+	set got [wt63 get $x [expr {$h / 2}]]
+	set ok 1
+	foreach g $got w $want {
+	    if {abs($g - $w / 257) > 2} {
+		set ok 0
+	    }
+	}
+	lappend out $ok
+    }
+    set out
+} -cleanup {
+    destroy .wt63
+    image delete wt63
+    tk::colorscheme $saved
+    unset -nocomplain saved v h xb out x name want got ok g w ::wt63Done
+} -result {1 1}
+
+test waylandTheme-6.4 {a segmented control: one edge round the group, no divider next to the selection} -constraints {
+    wayland testsnapshot
+} -setup {
+    set saved [list [tk::colorscheme] [ttk::theme::modern::setContrast]]
+    image create photo wt64
+    # Tells if the pixel X Y of wt64 has the color of option NAME of W.
+    proc wt64Is {w x y name} {
+	set want [winfo rgb $w [option get $w $name [string totitle $name]]]
+	foreach g [wt64 get $x $y] c $want {
+	    if {abs($g - $c / 257) > 24} {
+		return 0
+	    }
+	}
+	return 1
+    }
+} -body {
+    set out {}
+    foreach {scheme contrast} {light normal dark normal light high} {
+	tk::colorscheme $scheme
+	ttk::theme::modern::setContrast $contrast
+	foreach sel {a b c} {
+	    set ::v $sel
+	    frame .wt64
+	    foreach s {a b c} {
+		radiobutton .wt64.$s -text "Seg $s" -variable v -value $s \
+		    -indicatoron 0
+		pack .wt64.$s -side left
+	    }
+	    pack .wt64
+	    update
+	    after 200 {set ::wt64Done 1}
+	    vwait ::wt64Done
+	    testsnapshot .wt64 wt64
+	    set h [winfo height .wt64.a]
+	    foreach s {a b c} {
+		set x0 [winfo x .wt64.$s]
+		set xm [expr {$x0 + [winfo width .wt64.$s] / 2}]
+		# The top edge of the track (2 pixels in) over each segment.
+		if {![wt64Is .wt64.$s $xm 2 controlBorderColor]} {
+		    lappend out "$scheme $contrast $sel: no edge over $s"
+		}
+		# A divider on the left of a segment shows only when neither
+		# side is selected.
+		if {$s ne "a"} {
+		    set div [wt64Is .wt64.$s $x0 [expr {$h / 2}] controlBorderColor]
+		    set prev [expr {$s eq "b" ? "a" : "b"}]
+		    set want [expr {$sel ne $s && $sel ne $prev}]
+		    if {$div != $want} {
+			lappend out "$scheme $contrast $sel: divider left of $s $div"
+		    }
+		}
+	    }
+	    destroy .wt64
+	}
+    }
+    set out
+} -cleanup {
+    destroy .wt64
+    image delete wt64
+    rename wt64Is {}
+    lassign $saved s c
+    ttk::theme::modern::setContrast $c
+    tk::colorscheme $s
+    unset -nocomplain saved s c out scheme contrast sel h x0 xm div prev want ::v ::wt64Done
+} -result {}
 
 # Run BODY in a child process with the variables of the environment in ENV
 # set (a dict; an empty value removes the variable), and give what it
