@@ -172,6 +172,7 @@ proc ttk::LoadThemes {} {
 	winnative	winTheme.tcl
 	vista		vistaTheme.tcl
 	aqua		aquaTheme.tcl
+	modern		modernTheme.tcl
     } {
 	if {[lsearch -exact $builtinThemes $theme] >= 0} {
 	    foreach script $scripts {
@@ -195,13 +196,14 @@ rename ::ttk::LoadThemes {}
 # Notes:
 #	+ On OSX, aqua theme is the default
 #	+ On Windows, vista takes precedence over winnative if available.
+#	+ On Wayland, modern is the default.
 #	+ On X11, users can use the X resource database to
 #	  specify a preferred theme (*TkTheme: themeName);
 #	  otherwise "default" is used.
 #
 
 proc ttk::DefaultTheme {} {
-    set preferred [list aqua vista winnative]
+    set preferred [list aqua vista winnative modern]
 
     set userTheme [option get . tkTheme TkTheme]
     if {$userTheme ne {} && ![catch {

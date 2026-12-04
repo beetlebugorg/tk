@@ -3,7 +3,7 @@
  *
  *      This file is intentionally a no-op on platforms/builds that do not
  *      support (or want to support) classic X11-style window embedding.
- *      This includes Wayland-only environments, GLFW-based applications,
+ *      This includes Wayland-only environments, other toolkits,
  *      and many modern desktop compositors.
  *
  *      All embedding-related functions either return failure or do nothing.
@@ -47,7 +47,7 @@ Tk_UseWindow(
     /* Embedding not supported in this build/configuration. */
     if (interp) {
         Tcl_SetObjResult(interp, Tcl_NewStringObj(
-            "window embedding is not supported in this build (Wayland/GLFW/no XEmbed)", -1));
+            "window embedding is not supported in this build (Wayland/no XEmbed)", -1));
         Tcl_SetErrorCode(interp, "TK", "EMBED", "UNSUPPORTED", (char *)NULL);
     }
     return TCL_ERROR;

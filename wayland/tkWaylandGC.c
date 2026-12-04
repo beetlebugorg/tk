@@ -2,7 +2,7 @@
  * tkWaylandGC.c --
  *
  *	Graphics Context and Pixmap implementation for the
- *	Wayland/GLFW/NanoVG backend.
+ *	Wayland/NanoVG backend.
  *
  *	This file provides the definitions of TkWaylandGC and
  *	TkWaylandPixmap and all TkWayland* entry points declared in
@@ -37,17 +37,9 @@
 #include <X11/Xlibint.h>
 #include <tcl.h>
 #include <wayland-client.h>
-#ifndef GLFW_EXPOSE_NATIVE_WAYLAND
-#define GLFW_EXPOSE_NATIVE_WAYLAND
-#endif
-#include <GLFW/glfw3native.h>
-#include "xdg-output-client-protocol.h"
+#include "xdg-output-unstable-v1-client-protocol.h"
 
-#define NANOVG_GLES3 1
-#include "nanovg_gl.h"
-#include "nanovg_gl_utils.h"
-
-extern GLFWwindow *mainGlfwWindow;
+extern TkWlWindow *mainWlWindow;
 
 /* Hash table for pixmap ID to pointer mapping */
 static unsigned long nextPixmapId = 1;
@@ -58,139 +50,18 @@ static int pixmapTableInitialized = 0;
  * Display / screen initialization.
  *
  * TkpOpenDisplay is the Tk platform entry point that allocates a full
- * TkDisplay, aScreen, and a Visual.  GLFW is initialized here so that the primary
- * monitor dimensions can be queried immediately.
- */
-
-/*
- *----------------------------------------------------------------------
- *
- * CompositorHasSeat --
- *
- *  Check that the compositor offers a wl_seat.  GLFW crashes in
- *  glfwInit() without one (e.g. with Weston --backend=headless), so
- *  TkpOpenDisplay fails instead of calling it.  Also record whether it
- *  offers server-side decorations (zxdg_decoration_manager_v1), which
- *  GLFW and libdecor use when available.
- *
- * Results:
- *  1 if the compositor can be connected to and offers a seat, else 0.
- *
- * Side effects:
- *  Sets tkWaylandServerDecorations.
- *
- *----------------------------------------------------------------------
+ * TkDisplay, aScreen, and a Visual.  The connection to the compositor opens
+ * here so that the primary monitor dimensions can be queried immediately.
  */
 
 /* Whether the compositor draws the window decorations. */
 int tkWaylandServerDecorations = 0;
 
 /*
- *----------------------------------------------------------------------
- *
- * RegistryGlobal --
- *
- *	Callback invoked for each global object advertised by the Wayland
- *	registry.  Detects whether the compositor offers a wl_seat (needed
- *	by GLFW) and whether it offers server-side decorations via
- *	zxdg_decoration_manager_v1.
- *
- * Results:
- *	None.
- *
- * Side effects:
- *	Sets *data to 1 when a wl_seat is seen, and sets the module-level
- *	tkWaylandServerDecorations flag when the decoration manager is
- *	seen.
- *
- *----------------------------------------------------------------------
- */
-
-static void
-RegistryGlobal(
-    void *data,
-    TCL_UNUSED(struct wl_registry *),
-    TCL_UNUSED(uint32_t),	/* name */
-    const char *interface,
-    TCL_UNUSED(uint32_t))	/* version */
-{
-    if (strcmp(interface, "wl_seat") == 0) {
-	*(int *)data = 1;
-    } else if (strcmp(interface, "zxdg_decoration_manager_v1") == 0) {
-	tkWaylandServerDecorations = 1;
-    }
-}
-
-/*
- *----------------------------------------------------------------------
- *
- * RegistryGlobalRemove --
- *
- *	Callback invoked when a global object is removed from the Wayland
- *	registry.  No action is needed for the seat-detection pass.
- *
- * Results:
- *	None.
- *
- * Side effects:
- *	None.
- *
- *----------------------------------------------------------------------
- */
-
-static void
-RegistryGlobalRemove(
-    TCL_UNUSED(void *),
-    TCL_UNUSED(struct wl_registry *),
-    TCL_UNUSED(uint32_t))	/* name */
-{
-}
-
-/*
- *----------------------------------------------------------------------
- *
- * CompositorHasSeat --
- *
- *	Connect to the Wayland compositor and check whether it advertises
- *	a wl_seat.  GLFW's glfwInit() crashes when no seat is present, so
- *	this check must be performed before calling glfwInit().
- *
- * Results:
- *	1 if a connection could be made and a seat is present, else 0.
- *
- * Side effects:
- *	Opens and closes a temporary Wayland display connection; may set
- *	tkWaylandServerDecorations via RegistryGlobal.
- *
- *----------------------------------------------------------------------
- */
-
-static int
-CompositorHasSeat(void)
-{
-    static const struct wl_registry_listener listener = {
-	RegistryGlobal, RegistryGlobalRemove
-    };
-    struct wl_display *wlDisplay = wl_display_connect(NULL);
-    struct wl_registry *registry;
-    int hasSeat = 0;
-
-    if (wlDisplay == NULL) {
-	return 0;
-    }
-    registry = wl_display_get_registry(wlDisplay);
-    wl_registry_add_listener(registry, &listener, &hasSeat);
-    wl_display_roundtrip(wlDisplay);
-    wl_registry_destroy(registry);
-    wl_display_disconnect(wlDisplay);
-    return hasSeat;
-}
-
-/*
  * Logical sizes of the outputs.
  *
- * Tk works in logical pixels, the units of the window sizes (GLFW "screen
- * coordinates").  GLFW only reports the video mode of a monitor, which is in
+ * Tk works in logical pixels, the units of the window sizes ("screen
+ * coordinates").  wl_output only reports the video mode of a monitor, which is in
  * physical pixels, and the integer scale of the output, which is the scale
  * rounded up.  So the logical size of a scaled output is taken from the
  * xdg-output protocol.  The objects are kept, so the sizes follow changes of
@@ -307,7 +178,7 @@ XdgOutputDone(
  *
  *	Listener for the zxdg_output_v1.name event.  Records the output
  *	name (e.g. "eDP-1") in the TkWaylandOutput struct so it can be
- *	matched against GLFW monitor names later.
+ *	matched against output names later.
  *
  * Results:
  *	None.
@@ -527,7 +398,7 @@ TkWaylandGetScreenSize(
     int i, x0 = 0, y0 = 0, x1 = 0, y1 = 0, found = 0;
 
     if (!outputInfo.initialized) {
-	struct wl_display *wlDisplay = glfwGetWaylandDisplay();
+	struct wl_display *wlDisplay = TkWlGetDisplay();
 	struct wl_registry *registry;
 
 	outputInfo.initialized = 1;
@@ -570,15 +441,15 @@ TkWaylandGetScreenSize(
 
     if (mmWidthPtr != NULL) {
 	int mmW = 0, mmH = 0, count;
-	GLFWmonitor **monitors = glfwGetMonitors(&count);
+	TkWlOutput **monitors = TkWlGetMonitors(&count);
 
-	/* GLFW knows the physical size of the outputs. */
+	/* wl_output gives the physical size of the outputs. */
 	for (i = 0; i < count; i++) {
-	    const char *name = glfwGetMonitorName(monitors[i]);
+	    const char *name = TkWlGetMonitorName(monitors[i]);
 
 	    if (largest->name != NULL && name != NULL
 		    && strcmp(largest->name, name) == 0) {
-		glfwGetMonitorPhysicalSize(monitors[i], &mmW, &mmH);
+		TkWlGetMonitorPhysicalSize(monitors[i], &mmW, &mmH);
 		break;
 	    }
 	}
@@ -598,7 +469,7 @@ TkWaylandGetScreenSize(
  *
  * TkpOpenDisplay --
  *
- *  Tk platform entry point: allocate a TkDisplay for Wayland/GLFW.
+ *  Tk platform entry point: allocate a TkDisplay for Wayland.
  *  Sets up Screen, Visual, and ensures mwidth/mheight are valid.
  *
  * Results:
@@ -606,7 +477,7 @@ TkWaylandGetScreenSize(
  *
  * Side effects:
  *  Allocates memory for Display, Screen, Visual, TkDisplay.
- *  Calls glfwInit().
+ *  Calls TkWlInit().
  *
  *----------------------------------------------------------------------
  */
@@ -663,25 +534,29 @@ TkpOpenDisplay(TCL_UNUSED(const char *)) /* displayName */
     }
     bzero(visual, sizeof(Visual));
 
-    /* Initialize GLFW (Wayland support). */
-    if (!CompositorHasSeat() || !glfwInit()) {
+    /*
+     * Connect to the compositor.  A compositor without a seat is fine:
+     * Tk then gets no input.
+     */
+    if (!TkWlInit()) {
         Tcl_Free(visual);
         Tcl_Free(screen);
         Tcl_Free(display);
         return NULL;
     }
+    tkWaylandServerDecorations = TkWlHasServerDecorations();
 
     /* Fill screen dimensions. */
     /* Plausible defaults for screen size in logical pixels and mm. */
     int width_px = 1920, height_px = 1080;
     int width_mm = 25.4 * width_px / 96.0;
     int height_mm = 25.4 * height_px / 96.0;
-    GLFWmonitor *monitor = glfwGetPrimaryMonitor();
+    TkWlOutput *monitor = TkWlGetPrimaryMonitor();
     if (monitor) {
 	float scale;
-	glfwGetMonitorContentScale(monitor, &scale, NULL);
-	glfwGetMonitorPhysicalSize(monitor, &width_mm, &height_mm);
-        const GLFWvidmode *mode = glfwGetVideoMode(monitor);
+	TkWlGetMonitorContentScale(monitor, &scale, NULL);
+	TkWlGetMonitorPhysicalSize(monitor, &width_mm, &height_mm);
+        const TkWlVidMode *mode = TkWlGetVideoMode(monitor);
 	int x, y;
 
         if (TkWaylandGetScreenSize(&x, &y, &width_px, &height_px,
@@ -708,7 +583,7 @@ TkpOpenDisplay(TCL_UNUSED(const char *)) /* displayName */
     screen->display     = (Display *)display;
     /*
      * This is passed as a drawable to Tk_GetPixmap by photoimages!
-     * So it cannot be odd!!! Zero means use the mainGlfwWindow.
+     * So it cannot be odd!!! Zero means use the mainWlWindow.
      * XXXX This is an issue if we want to support high-dpi pixmaps.
      */
     screen->root        = 0;
@@ -1105,9 +980,9 @@ static inline Pixmap PixmapFromTkWaylandPixmap(
  *	None.
  *
  * Side effects:
- *	Deletes a NanoVG image if its context is still alive.  If the
- *	context is gone the texture went with it.  This is never called
- *	between nvgFill and nvgEndFrame, since every Xlib primitive
+ *	Deletes an image of a renderer if the renderer is still alive.  If
+ *	the renderer is gone the image went with it.  This is never called
+ *	between a fill and the end of the frame, since every Xlib primitive
  *	completes its own frame.
  *
  *----------------------------------------------------------------------
@@ -1121,15 +996,15 @@ TkWaylandFreeStippleImage(
 	return;
     }
     if (pixmapPtr->stippleVg != NULL) {
-	GLFWwindow *win = pixmapPtr->glfwWindow ? pixmapPtr->glfwWindow
-		: mainGlfwWindow;
+	TkWlWindow *win = pixmapPtr->wlWindow ? pixmapPtr->wlWindow
+		: mainWlWindow;
 
-	if (win && !glfwWindowShouldClose(win)) {
-	    glfwTkInfo *info = glfwGetWindowUserPointer(win);
+	if (win && !TkWlWindowShouldClose(win)) {
+	    TkWlInfo *info = TkWlGetWindowUserPointer(win);
 
-	    if (info && info->vg == pixmapPtr->stippleVg) {
-		glfwMakeContextCurrent(win);
-		nvgDeleteImage(pixmapPtr->stippleVg, pixmapPtr->stippleImage);
+	    if (info && info->r == pixmapPtr->stippleVg) {
+		TkWlMakeContextCurrent(win);
+		TkWlRDeleteImage(pixmapPtr->stippleVg, pixmapPtr->stippleImage);
 	    }
 	}
     }
@@ -1142,17 +1017,17 @@ TkWaylandFreeStippleImage(
  *
  * Tk_GetPixmap --
  *
- *      Create an off-screen drawable (pixmap), which is associated with an
- *      NVGLUframebuffer.  The drawable should be a Tk window or None.  If a
- *      drawable is provided, the FBO is created in the GL context of the
- *      associated GLFWwindow.  Otherwise the context of the root window is
- *      used.  Note that the GL context is shared between windows.
+ *      Create an off-screen drawable (pixmap), which is associated with a
+ *      target of a renderer.  The drawable should be a Tk window or None.
+ *      If a drawable is provided, the target is created with the renderer
+ *      of the associated TkWlWindow.  Otherwise the renderer of the root
+ *      window is used.
  *
  * Results:
  *      Returns a Drawable associated to a Pixmap.
  *
  * Side effects:
- *      Allocates an NVGLUframebuffer.
+ *      Allocates a target.
  *
  *----------------------------------------------------------------------
  */
@@ -1166,62 +1041,45 @@ Tk_GetPixmap(
     TCL_UNUSED(int)) /* depth */
 {
     TkWaylandPixmap *pixmapPtr;
-    GLenum           status;
-    GLFWwindow      *glfwWindow;
-    GLint            prevFbo;
+    TkWlWindow      *wlWindow;
 
     if (width <= 0 || height <= 0) {
         return None;
     }
 
     if (drawable && TkWaylandDrawableIsPixmap(drawable)) {
-	glfwWindow = TkWaylandGetGLFWwindowFromDrawable(drawable);
+	wlWindow = TkWaylandGetWlWindowFromDrawable(drawable);
     } else {
-	glfwWindow = mainGlfwWindow;
+	wlWindow = mainWlWindow;
     }
-    if (!glfwWindow) {
-	printf("No GLFW window!\n");
+    if (!wlWindow) {
+	printf("No Wayland window!\n");
 	return None;
     }
 
-    glfwTkInfo *infoPtr = glfwGetWindowUserPointer(glfwWindow);
+    TkWlInfo *infoPtr = TkWlGetWindowUserPointer(wlWindow);
     if (!infoPtr) {
-        printf("No GLFW window info (not yet initialized)!\n");
+        printf("No Wayland window info (not yet initialized)!\n");
         return None;
     }
     pixmapPtr = ckalloc(sizeof(TkWaylandPixmap));
     memset(pixmapPtr, 0, sizeof(TkWaylandPixmap));
-    pixmapPtr->glfwWindow = glfwWindow;
+    pixmapPtr->wlWindow = wlWindow;
     pixmapPtr->width = width;
     pixmapPtr->height = height;
     pixmapPtr->depth = 24;  /* Default depth */
 
     /*
-     * nvgluCreateFramebuffer leaves the newly created FBO bound as the
-     * active GL_FRAMEBUFFER. Tk_GetPixmap can be called well before any
+     * The device keeps the framebuffer that was bound before (see
+     * tkWaylandRenderGL.c): Tk_GetPixmap can be called well before any
      * window is actually redrawn (e.g. `image create bitmap` at script
-     * load time), so nothing else is guaranteed to rebind the real
-     * on-screen framebuffer afterward. Without saving/restoring here,
-     * whatever draws next -- for any window -- can silently land in
-     * this throwaway off-screen FBO instead of on screen.
+     * load time).
      */
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-
-    /* The GL context must be current when creating the FBO. */
-    glfwMakeContextCurrent(glfwWindow);
-    DEBUG_LOG("Tk_GetPixmap: Creating a framebuffer.");
-    pixmapPtr->fb = nvgluCreateFramebuffer(infoPtr->vg,
-					 width, height, 0);
-
-    /* Check FBO completeness. */
-    status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    if (status != GL_FRAMEBUFFER_COMPLETE) {
-        DEBUG_LOG(stderr, "Tk_GetPixmap: FBO incomplete (status=0x%x)\n", status);
+    DEBUG_LOG("Tk_GetPixmap: Creating a target.");
+    pixmapPtr->target = TkWlRCreateTarget(infoPtr->r, width, height);
+    if (pixmapPtr->target == NULL) {
+        DEBUG_LOG("Tk_GetPixmap: no target");
     }
-
-    /* Restore whatever framebuffer was bound before this call. */
-    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
-
     return PixmapFromTkWaylandPixmap(pixmapPtr);
 }
 
@@ -1258,49 +1116,34 @@ Tk_FreePixmap(
     }
 
     /* Already freed. */
-    if (pixmapPtr->fb == NULL && pixmapPtr->bitmapData == NULL) {
+    if (pixmapPtr->target == NULL && pixmapPtr->bitmapData == NULL) {
         return;
     }
 
     TkWaylandFreeStippleImage(pixmapPtr);
 
-    if (pixmapPtr->fb) {
-        GLFWwindow *win = pixmapPtr->glfwWindow
-                          ? pixmapPtr->glfwWindow
-                          : mainGlfwWindow;
+    if (pixmapPtr->target) {
+        TkWlWindow *win = pixmapPtr->wlWindow
+                          ? pixmapPtr->wlWindow
+                          : mainWlWindow;
+        TkWlRenderer *r = NULL;
 
         /*
-         * Only attempt NanoVG / GL cleanup when we still have a live
-         * window *and* its NanoVG context is the one that owns the FBO.
-         * Otherwise just free the C structures; the GL objects are
-         * already gone (or will be destroyed with the context).
+         * Only delete the target with its renderer when we still have a
+         * live window *and* its renderer is the one that owns the
+         * target.  Otherwise the device frees what it can.
          */
-        int canDelete = 0;
-        if (win && !glfwWindowShouldClose(win)) {
-            glfwMakeContextCurrent(win);
-            glfwTkInfo *info = glfwGetWindowUserPointer(win);
-            if (info && info->vg &&
-                pixmapPtr->fb->ctx == info->vg) {
-                canDelete = 1;
+        if (win && !TkWlWindowShouldClose(win)) {
+            TkWlInfo *info = TkWlGetWindowUserPointer(win);
+            if (info && info->r) {
+                r = info->r;
             }
         }
-
-        if (canDelete) {
-            nvgluDeleteFramebuffer(pixmapPtr->fb);
-        } else {
-            /* Context is gone or mismatched – free only the wrapper. */
-            if (pixmapPtr->fb->fbo) {
-                /* May already be invalid; ignore GL errors. */
-                glDeleteFramebuffers(1, &pixmapPtr->fb->fbo);
-            }
-            if (pixmapPtr->fb->rbo) {
-                glDeleteRenderbuffers(1, &pixmapPtr->fb->rbo);
-            }
-            free(pixmapPtr->fb);
+        if (tkWlDevice) {
+            tkWlDevice->deleteTarget(r, pixmapPtr->target);
         }
-        pixmapPtr->fb = NULL;
+        pixmapPtr->target = NULL;
     }
-
     if (pixmapPtr->bitmapData) {
         ckfree(pixmapPtr->bitmapData);
         pixmapPtr->bitmapData = NULL;
@@ -1840,7 +1683,7 @@ XFreePixmap(
  *
  *	Xlib-compatible wrapper to get geometry information about a drawable.
  *	Since this is a Wayland backend, we only support pixmaps; windows
- *	return their current size from the GLFW window.
+ *	return their current size from the Wayland window.
  *
  * Results:
  *	Success on success, BadDrawable on failure.
@@ -1863,7 +1706,7 @@ XGetGeometry(
     unsigned int *border_width_return,
     unsigned int *depth_return)
 {
-    GLFWwindow *glfwWindow;
+    TkWlWindow *wlWindow;
     int width, height;
 
     /* Check for invalid parameters. */
@@ -1889,13 +1732,13 @@ XGetGeometry(
         return Success;
     }
 
-    /* For windows, get geometry from the GLFW window. */
-    glfwWindow = TkWaylandGetGLFWwindowFromDrawable(drawable);
-    if (!glfwWindow) {
+    /* For windows, get geometry from the Wayland window. */
+    wlWindow = TkWaylandGetWlWindowFromDrawable(drawable);
+    if (!wlWindow) {
         return BadDrawable;
     }
 
-    glfwGetWindowSize(glfwWindow, &width, &height);
+    TkWlGetWindowSize(wlWindow, &width, &height);
 
     if (root_return) *root_return = (Window)0;
     if (x_return) *x_return = 0;

@@ -1,7 +1,7 @@
 /*
  * tkWaylandNotify.c --
  *
- *      Tcl event source for integrating Wayland/GLFW event loop with Tk.
+ *      Tcl event source for integrating Wayland event loop with Tk.
  *      Now uses file events for proper integration rather than just a timer.
  *
  * Copyright © 2001-2009 Apple Inc.
@@ -17,7 +17,7 @@
 /*
  * This file contains the implementation of a Tcl Notifier for Wayland.
  *
- * The design is a single-threaded event loop integration grafting GLFW's
+ * The design is a single-threaded event loop integration grafting the Wayland
  * main-thread polling mechanics and native protocols (IBus/DBus) onto
  * the standard Tcl Notifier framework (Tcl_CreateEventSource).
  *
@@ -26,21 +26,21 @@
  *
  * Frame Presentation
  *   Synchronized with Tcl's idle cycle via TkWaylandDisplayAllWindows
- *   at the start of SetupProc. FBO data is blitted to GLFW buffer 0 and swapped.
+ *   at the start of SetupProc. FBO data is blitted to the default framebuffer and swapped.
  *
  * IPC Message Draining
  *   IBus/DBus messages are drained inline via sd_bus_process in
  *   the CheckProc to prevent input starvation during continuous redraw
  *   cycles.
  *
- * GLFW Event Polling
+ * Wayland Event Polling
  *   SetupProc checks for data waiting on the wayland socket or in the
  *   default queue. If there is data available, it calls
  *   Tcl_SetMaxBlockTime({0,0}) to prevent Tcl_WaitForEvent from blocking.
  *   Otherwise Tcl blocks until the Wayland or IBus socket becomes readable,
- *   except that it wakes up after one display frame cycle (~16.7ms) while
- *   a window display was throttled or a key may be auto-repeating (GLFW's
- *   key repeat timer is not visible to Tcl).
+ *   or a timer is due.  A window that waits for its frame callback before
+ *   its next present needs no wakeup: the callback arrives on the Wayland
+ *   socket.
  *
  * Popup Window events
  *   Since these are not processed by gflwPollEvents, the CheckProc processes
@@ -58,7 +58,6 @@
 #include "tkWaylandInt.h"
 #include "tkWaylandWm.h"
 #include <xkbcommon/xkbcommon.h>
-#include <GLFW/glfw3.h>
 
 /* Pointer cache - defined in tkWaylandMouseEvent.c */
 extern int tkWaylandLastRootX;
@@ -66,8 +65,9 @@ extern int tkWaylandLastRootY;
 
 #include <unistd.h>
 #include <errno.h>
-#include "GLFW/glfw3native.h"
 #include <poll.h>
+#include <sys/socket.h>
+#include <fcntl.h>
 
 /*
  * Forward declarations for IBus integration (implemented in tkWaylandKey.c).
@@ -83,7 +83,7 @@ extern TkXKBState xkbState;
 
 /*
  * Forward declarations for menu popup input routing (tkWaylandMenu.c).
- * These are called from the GLFW mouse callbacks below when the menu
+ * These are called from the mouse callbacks below when the menu
  * stack is active, routing events to the menu system before Tk sees them.
  */
 extern int  TkWaylandMenuPopupActive(void);
@@ -136,12 +136,12 @@ static Tcl_ThreadDataKey dataKey;
  * Global state for mouse buttons and modifiers.
  * These are used across callbacks to maintain consistent state.
  */
-unsigned int glfwButtonState = 0;
-unsigned int glfwModifierState = 0;
+unsigned int tkWlButtonState = 0;
+unsigned int tkWlModifierState = 0;
 
 /*
  * Set by TkWaylandKeyCallback whenever the most recent key-down was
- * consumed by IBus (imeHandled == true).  GLFW's char callback fires
+ * consumed by IBus (imeHandled == true).  the char callback fires
  * independently of that decision -- it has no idea we intercepted the
  * key -- so TkWaylandCharCallback consults this flag to avoid storing
  * a character that will never be drained: with no KeyPress queued for
@@ -158,28 +158,28 @@ static bool lastKeyWasImeHandled = false;
  *
  * TkWaylandUpdateKeyboardModifiers --
  *
- *      Update the internal modifier state from GLFW modifier bits.
+ *      Update the internal modifier state from the modifier bits of the client.
  *
  * Results:
  *      None.
  *
  * Side effects:
- *      Updates the global glfwModifierState variable.
+ *      Updates the global tkWlModifierState variable.
  *
  *----------------------------------------------------------------------
  */
 
 MODULE_SCOPE void
-TkWaylandUpdateKeyboardModifiers(int glfw_mods)
+TkWaylandUpdateKeyboardModifiers(int keyMods)
 {
-    glfwModifierState = 0;
+    tkWlModifierState = 0;
 
-    if (glfw_mods & GLFW_MOD_SHIFT)     glfwModifierState |= ShiftMask;
-    if (glfw_mods & GLFW_MOD_CONTROL)   glfwModifierState |= ControlMask;
-    if (glfw_mods & GLFW_MOD_ALT)       glfwModifierState |= Mod1Mask;
-    if (glfw_mods & GLFW_MOD_SUPER)     glfwModifierState |= Mod4Mask;
-    if (glfw_mods & GLFW_MOD_CAPS_LOCK) glfwModifierState |= LockMask;
-    if (glfw_mods & GLFW_MOD_NUM_LOCK)  glfwModifierState |= Mod2Mask;
+    if (keyMods & TKWL_MOD_SHIFT)     tkWlModifierState |= ShiftMask;
+    if (keyMods & TKWL_MOD_CONTROL)   tkWlModifierState |= ControlMask;
+    if (keyMods & TKWL_MOD_ALT)       tkWlModifierState |= Mod1Mask;
+    if (keyMods & TKWL_MOD_SUPER)     tkWlModifierState |= Mod4Mask;
+    if (keyMods & TKWL_MOD_CAPS_LOCK) tkWlModifierState |= LockMask;
+    if (keyMods & TKWL_MOD_NUM_LOCK)  tkWlModifierState |= Mod2Mask;
 }
 
 /*
@@ -281,22 +281,15 @@ TkWaylandClearStoredText(TkWindow *winPtr)
 
 static void TkWaylandNotifyExitHandler(void *clientData);
 static void TkWaylandFdProc(void *clientData, int mask);
-static void TkWaylandWatchFd(int *slot, int fd);
 
 /*
  * Descriptors registered with Tcl's notifier so that Tcl_WaitForEvent wakes
  * as soon as the Wayland socket or the IBus connection has data, instead of
- * waiting out the block time below. -1 means none registered.
+ * waiting out the block time below.
  */
-static int watchedWaylandFd = -1;
-static int watchedIBusFd = -1;
+static TkWlFdWatch watchedWayland = TKWL_FD_WATCH_INIT;
+static TkWlFdWatch watchedIBus = TKWL_FD_WATCH_INIT;
 
-/*
- * GLFW generates the repeats of a held key from a timer of its own, which
- * it only checks in glfwPollEvents() and which Tcl cannot watch.  While a
- * key may be repeating, wake up once per display frame to let it fire.
- */
-static int keyRepeatPossible = 0;
 static void TkWaylandSetupProc(void *clientData, int flags);
 static void TkWaylandCheckProc(void *clientData, int flags);
 
@@ -323,7 +316,7 @@ static inline int TkWaylandHasPendingRedraw(void) {
  *
  * Tk_WaylandSetupTkNotifier --
  *
- *      Called during Tk initialization to install the Wayland/GLFW
+ *      Called during Tk initialization to install the Wayland
  *      event source. Creates an eventfd for wakeup and registers it
  *      with Tcl's event loop for proper integration.
  *
@@ -367,20 +360,112 @@ TkWaylandFdProc(TCL_UNUSED(void *),
 {
 }
 
-/* Keep one descriptor registered with Tcl (re-register only on change). */
-static void
-TkWaylandWatchFd(int *slot, int fd)
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlFdWatchIs, TkWlWatchFd --
+ *
+ *	Keep one descriptor of an owner (libwayland, libsystemd, GLib)
+ *	registered with the Tcl notifier.  Tcl watches a copy of the
+ *	descriptor that the port owns.  The owner can close its descriptor
+ *	at any time, and the number can then go to a new file.  If Tcl
+ *	watched the number of the owner, Tcl_DeleteFileHandler would then
+ *	reach epoll with the new file: epoll refuses a regular file, and
+ *	the Tcl notifier crashes.  The copy keeps its number until the port
+ *	closes it.
+ *
+ *	TkWlFdWatchIs gives 1 if the watch is on the descriptor fd of the
+ *	owner: the same number and the same open file.  TkWlWatchFd changes
+ *	the watch to fd (-1 for none).
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkWlFdWatchIs(
+    const TkWlFdWatch *watch,
+    int fd)
 {
-    if (*slot == fd) {
-        return;
+    struct stat st;
+
+    return fd >= 0 && watch->fd >= 0 && watch->src == fd
+	    && fstat(fd, &st) == 0 && st.st_dev == watch->dev
+	    && st.st_ino == watch->ino;
+}
+
+void
+TkWlWatchFd(
+    TkWlFdWatch *watch,
+    int fd,
+    Tcl_FileProc *proc,
+    void *clientData)
+{
+    struct stat st;
+    int copy;
+
+    if (fd >= 0 && TkWlFdWatchIs(watch, fd)) {
+	return;
     }
-    if (*slot >= 0) {
-        Tcl_DeleteFileHandler(*slot);
+    if (watch->fd >= 0) {
+	Tcl_DeleteFileHandler(watch->fd);
+	close(watch->fd);
     }
-    if (fd >= 0) {
-        Tcl_CreateFileHandler(fd, TCL_READABLE, TkWaylandFdProc, NULL);
+    watch->fd = watch->src = -1;
+    if (fd < 0 || fstat(fd, &st) != 0) {
+	return;
     }
-    *slot = fd;
+    copy = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+    if (copy < 0) {
+	return;
+    }
+    Tcl_CreateFileHandler(copy, TCL_READABLE, proc, clientData);
+    watch->fd = copy;
+    watch->src = fd;
+    watch->dev = st.st_dev;
+    watch->ino = st.st_ino;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlTestFdReuse --
+ *
+ *	For the test command testwaylandfd: watch one end of a socket pair,
+ *	close it as an owner does, put a regular file on the same number,
+ *	then drop the watch and run the event loop.  When Tcl watched the
+ *	number of the owner, this crashed the Tcl notifier.
+ *
+ * Results:
+ *	1 on success, 0 if the regular file could not take the number.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkWlTestFdReuse(void)
+{
+    TkWlFdWatch watch = TKWL_FD_WATCH_INIT;
+    int sv[2], file, i, ok;
+
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) != 0) {
+	return 0;
+    }
+    TkWlWatchFd(&watch, sv[0], TkWaylandFdProc, NULL);
+    close(sv[0]);
+    file = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+    ok = file >= 0 && (file == sv[0] || dup2(file, sv[0]) == sv[0]);
+    TkWlWatchFd(&watch, -1, NULL, NULL);
+    for (i = 0; i < 3; i++) {
+	Tcl_DoOneEvent(TCL_ALL_EVENTS | TCL_DONT_WAIT);
+    }
+    if (file >= 0 && file != sv[0]) {
+	close(file);
+    }
+    if (ok) {
+	close(sv[0]);
+    }
+    close(sv[1]);
+    return ok;
 }
 
 /*
@@ -400,8 +485,8 @@ TkWaylandWatchFd(int *slot, int fd)
  *      None.
  *
  * Side effects:
- *      Processes all queued GLFW events, displays windows as
- *      needed and sets a block time if there are no GLFW events.
+ *      Processes all queued Wayland events, displays windows as
+ *      needed and sets a block time if there are no Wayland events.
  *
  *----------------------------------------------------------------------
  */
@@ -423,9 +508,8 @@ TkWaylandSetupProc(TCL_UNUSED(void *),
 
     int displayPending = TkWaylandDisplayAllWindows();
 
-    struct wl_display *display = glfwGetWaylandDisplay();
+    struct wl_display *display = TkWlGetDisplay();
     if (!display) {
-        glfwPollEvents();
         Tcl_SetMaxBlockTime(&noBlock);
         return;
     }
@@ -450,16 +534,16 @@ TkWaylandSetupProc(TCL_UNUSED(void *),
      * only when the block time below expires. This removes up to one frame
      * (~16ms) of input latency, and lets IBus replies be handled promptly.
      */
-    TkWaylandWatchFd(&watchedWaylandFd, pfds[0].fd);
-    TkWaylandWatchFd(&watchedIBusFd,
+    TkWlWatchFd(&watchedWayland, pfds[0].fd, TkWaylandFdProc, NULL);
+    TkWlWatchFd(&watchedIBus,
 	    (ibus_bus && sd_bus_get_fd(ibus_bus) >= 0)
-	    ? sd_bus_get_fd(ibus_bus) : -1);
+	    ? sd_bus_get_fd(ibus_bus) : -1, TkWaylandFdProc, NULL);
 
     /*
-     * Send the requests made since the last glfwPollEvents(), so that the
+     * Send the requests made since the last TkWlPollEvents(), so that the
      * compositor gets them (and can reply) before Tcl blocks.
      */
-    int flushed = wl_display_flush(display) >= 0 || errno != EAGAIN;
+    int flushed = TkWlFlush();
 
     /*
      * Events already read into the default queue (for example while
@@ -474,10 +558,10 @@ TkWaylandSetupProc(TCL_UNUSED(void *),
     if (r > 0 || queued) {
         /* Socket activity detected - process without blocking */
         Tcl_SetMaxBlockTime(&noBlock);
-    } else if (displayPending || keyRepeatPossible || !flushed) {
+    } else if (displayPending || !flushed) {
         /*
-         * Display the windows whose display was throttled, let GLFW's key
-         * repeat fire, or retry sending requests.
+         * Display the windows whose display was throttled, or retry
+         * sending requests.
          */
         Tcl_SetMaxBlockTime(&oneRefresh);
     }
@@ -523,14 +607,8 @@ TkWaylandCheckProc(TCL_UNUSED(void *), int flags)
         sd_bus_flush(ibus_bus); /* Flush queued IBus replies/signals. */
     }
 
-    /* Process events for GLFW windows. */
-    glfwPollEvents();
-
-    /* Process events for popup windows */
-    struct wl_display *display = glfwGetWaylandDisplay();
-    if (display) {
-        wl_display_dispatch_pending(display);
-    }
+    /* Read and dispatch the events of the windows and the popups. */
+    TkWlPollEvents();
 }
 
 /*
@@ -568,8 +646,8 @@ TkWaylandNotifyExitHandler(TCL_UNUSED(void *))
     /* Remove event source. */
     Tcl_DeleteEventSource(TkWaylandSetupProc,
                           TkWaylandCheckProc, NULL);
-    TkWaylandWatchFd(&watchedWaylandFd, -1);
-    TkWaylandWatchFd(&watchedIBusFd, -1);
+    TkWlWatchFd(&watchedWayland, -1, NULL, NULL);
+    TkWlWatchFd(&watchedIBus, -1, NULL, NULL);
 
     tsdPtr->initialized = false;
 
@@ -662,38 +740,38 @@ TkWaylandQueueExposeEvent(
 
 
 /*
- * GLFW callbacks. These functions integrate the native GFLW events
+ * window callbacks. These functions integrate the native GFLW events
  * with Tk's event loop.
  */
 
 
-static void TkWaylandWindowCloseCallback(GLFWwindow *window);
-static void TkWaylandFramebufferSizeCallback(GLFWwindow *window,
+static void TkWaylandWindowCloseCallback(TkWlWindow *window);
+static void TkWaylandFramebufferSizeCallback(TkWlWindow *window,
 					     int width, int height);
-static void TkWaylandWindowPosCallback(GLFWwindow *window, int xpos, int ypos);
-static void TkWaylandWindowFocusCallback(GLFWwindow *window, int focused);
-static void TkWaylandWindowIconifyCallback(GLFWwindow *window, int iconified);
-static void TkWaylandWindowMaximizeCallback(GLFWwindow *window, int maximized);
-static void TkWaylandCursorPosCallback(GLFWwindow *window,
+static void TkWaylandWindowPosCallback(TkWlWindow *window, int xpos, int ypos);
+static void TkWaylandWindowFocusCallback(TkWlWindow *window, int focused);
+static void TkWaylandWindowIconifyCallback(TkWlWindow *window, int iconified);
+static void TkWaylandWindowMaximizeCallback(TkWlWindow *window, int maximized);
+static void TkWaylandCursorPosCallback(TkWlWindow *window,
 				       double xpos, double ypos);
-static void TkWaylandMouseButtonCallback(GLFWwindow *window,
+static void TkWaylandMouseButtonCallback(TkWlWindow *window,
 					 int button, int action, int mods);
-static void TkWaylandScrollCallback(GLFWwindow *window,
+static void TkWaylandScrollCallback(TkWlWindow *window,
 				    double xoffset, double yoffset);
-static void TkWaylandKeyCallback(GLFWwindow *window, int key,
+static void TkWaylandKeyCallback(TkWlWindow *window, int key,
 				 int scancode, int action, int mods);
-static void TkWaylandCharCallback(GLFWwindow *window, unsigned int codepoint);
-static void TkWaylandWindowRefreshCallback(GLFWwindow *window);
+static void TkWaylandCharCallback(TkWlWindow *window, unsigned int codepoint);
+static void TkWaylandWindowRefreshCallback(TkWlWindow *window);
 static void ExposeSubtree(TkWindow *winPtr);
-static void TkWaylandCursorEnterCallback(GLFWwindow *window, int entered);
+static void TkWaylandCursorEnterCallback(TkWlWindow *window, int entered);
 
 /*
  *----------------------------------------------------------------------
  *
  * TkWaylandSetupCallbacks, TkWaylandClearCallbacks --
  *
- *      Register/clear the standard GLFW callbacks for a window.  Called by
- *      glfwCreateWindow.
+ *      Register/clear the standard window callbacks for a window.  Called by
+ *      TkWlCreateWindow.
  *
  * Results:
  *      None.
@@ -706,44 +784,37 @@ static void TkWaylandCursorEnterCallback(GLFWwindow *window, int entered);
 
 MODULE_SCOPE void
 TkWaylandSetupCallbacks(
-			GLFWwindow *glfwWindow)
+			TkWlWindow *wlWindow)
 {
-    glfwSetWindowCloseCallback     (glfwWindow, TkWaylandWindowCloseCallback);
-    glfwSetFramebufferSizeCallback (glfwWindow, TkWaylandFramebufferSizeCallback);
-    glfwSetWindowFocusCallback     (glfwWindow, TkWaylandWindowFocusCallback);
-    glfwSetWindowIconifyCallback   (glfwWindow, TkWaylandWindowIconifyCallback);
-    glfwSetWindowMaximizeCallback  (glfwWindow, TkWaylandWindowMaximizeCallback);
-    glfwSetCursorPosCallback       (glfwWindow, TkWaylandCursorPosCallback);
-    glfwSetCursorEnterCallback     (glfwWindow, TkWaylandCursorEnterCallback);
-    glfwSetMouseButtonCallback     (glfwWindow, TkWaylandMouseButtonCallback);
-    glfwSetScrollCallback          (glfwWindow, TkWaylandScrollCallback);
-    glfwSetWindowRefreshCallback   (glfwWindow, TkWaylandWindowRefreshCallback);
-    glfwSetKeyCallback             (glfwWindow, TkWaylandKeyCallback);
-    glfwSetCharCallback            (glfwWindow, TkWaylandCharCallback);
+    static const TkWlCallbacks callbacks = {
+	TkWaylandWindowCloseCallback,
+	TkWaylandFramebufferSizeCallback,
+	TkWaylandWindowFocusCallback,
+	TkWaylandWindowIconifyCallback,
+	TkWaylandWindowMaximizeCallback,
+	TkWaylandWindowRefreshCallback,
+	TkWaylandCursorEnterCallback,
+	TkWaylandCursorPosCallback,
+	TkWaylandMouseButtonCallback,
+	TkWaylandScrollCallback,
+	TkWaylandKeyCallback,
+	TkWaylandCharCallback
+    };
+
+    TkWlSetWindowCallbacks(wlWindow, &callbacks);
 }
 
 MODULE_SCOPE void
 TkWaylandClearCallbacks(
-			GLFWwindow *glfwWindow)
+			TkWlWindow *wlWindow)
 {
-    glfwSetWindowCloseCallback        (glfwWindow, NULL);
-    glfwSetFramebufferSizeCallback    (glfwWindow, NULL);
-    glfwSetWindowFocusCallback        (glfwWindow, NULL);
-    glfwSetWindowIconifyCallback      (glfwWindow, NULL);
-    glfwSetWindowMaximizeCallback     (glfwWindow, NULL);
-    glfwSetCursorPosCallback          (glfwWindow, NULL);
-    glfwSetCursorEnterCallback        (glfwWindow, NULL);
-    glfwSetMouseButtonCallback        (glfwWindow, NULL);
-    glfwSetScrollCallback             (glfwWindow, NULL);
-    glfwSetWindowRefreshCallback      (glfwWindow, NULL);
-    glfwSetKeyCallback                (glfwWindow, NULL);
-    glfwSetCharCallback               (glfwWindow, NULL);
+    TkWlSetWindowCallbacks(wlWindow, NULL);
 }
 
 
 /*
  * Idle-time close dispatch. Deferring keeps user handlers (which commonly
- * call "destroy .") from running re-entrantly inside GLFW's callback.
+ * call "destroy .") from running re-entrantly inside the window callback.
  */
 static void
 CloseRequestIdleProc(void *clientData)
@@ -778,13 +849,13 @@ CloseRequestIdleProc(void *clientData)
  */
 
 static void
-TkWaylandWindowCloseCallback(GLFWwindow *window)
+TkWaylandWindowCloseCallback(TkWlWindow *window)
 {
     DEBUG_LOG("TkWaylandWindowCloseCallback");
     TkWindow *winPtr = TkWaylandGetTkWindow(window);
 
-    /* Never let GLFW close the window itself; Tk decides. */
-    glfwSetWindowShouldClose(window, GLFW_FALSE);
+    /* Never let the client close the window itself; Tk decides. */
+    TkWlSetWindowShouldClose(window, 0);
 
     if (winPtr) {
         Tcl_Preserve(winPtr);
@@ -815,7 +886,7 @@ TkWaylandWindowCloseCallback(GLFWwindow *window)
 
 static void
 TkWaylandFramebufferSizeCallback(
-    GLFWwindow *window,
+    TkWlWindow *window,
     int width,
     int height)
 {
@@ -840,12 +911,12 @@ TkWaylandFramebufferSizeCallback(
         return;
     }
 
-    glfwGetWindowSize(window, &(winPtr->changes.width),
+    TkWlGetWindowSize(window, &(winPtr->changes.width),
 		      &(winPtr->changes.height));
     DEBUG_LOG("TkWaylandFramebufferSizeCallback: "
 	"Setting Tk size of %s to %dx%d",
 	 Tk_PathName(winPtr), winPtr->changes.width, winPtr->changes.height);
-    glfwTkInfo *infoPtr = glfwGetWindowUserPointer(window);
+    TkWlInfo *infoPtr = TkWlGetWindowUserPointer(window);
 
     if (!infoPtr) {
         DEBUG_LOG("TkWaylandFramebufferSizeCallback: infoPtr is NULL");
@@ -853,90 +924,51 @@ TkWaylandFramebufferSizeCallback(
     }
 
     /*
-     * The FBO belongs to the GL context of this window, which need not be
-     * current: e.g. after another toplevel was destroyed.  Without it
-     * nvgluCreateFramebuffer() fails.  Even if the FBO cannot be created,
-     * Tk must still learn the new size below.
+     * The backing store belongs to the renderer of this window.  Even if
+     * a new target cannot be created, Tk must still learn the new size
+     * below.
      */
-    glfwMakeContextCurrent(window);
-
-    NVGcontext *vg = infoPtr->vg;
-    if (vg == NULL) {
-        DEBUG_LOG("TkWaylandFramebufferSizeCallback: No NVG context!");
+    TkWlRenderer *r = infoPtr->r;
+    if (r == NULL) {
+        DEBUG_LOG("TkWaylandFramebufferSizeCallback: No renderer!");
     } else {
-	NVGLUframebuffer *oldFb = winPtr->privatePtr->fb;
-	int oldW = 0, oldH = 0;
-
-	if (oldFb) {
-	    nvgImageSize(vg, oldFb->image, &oldW, &oldH);
-	}
+	TkWlTarget *oldTarget = winPtr->privatePtr->target;
+	int oldW = oldTarget ? oldTarget->width : 0;
+	int oldH = oldTarget ? oldTarget->height : 0;
 
 	/*
-	 * Reallocate only if the size really changed.  GLFW can report the
+	 * Reallocate only if the size really changed.  The compositor can report the
 	 * same framebuffer size more than once (scale and configure
 	 * changes), and each needless reallocation used to throw away the
 	 * window contents.
 	 */
-	if (!oldFb || oldW != width || oldH != height) {
-	    NVGLUframebuffer *newFb = nvgluCreateFramebuffer(vg, width, height, 0);
-
-	    if (newFb) {
-		nvgluBindFramebuffer(newFb);
-		if (glCheckFramebufferStatus(GL_FRAMEBUFFER)
-			!= GL_FRAMEBUFFER_COMPLETE) {
-		    DEBUG_LOG("FBO incomplete, keeping the old one");
-		    nvgluDeleteFramebuffer(newFb);
-		    newFb = NULL;
-		}
-	    }
-
-	    if (newFb) {
-		GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
-
-		if (scissor) {
-		    glDisable(GL_SCISSOR_TEST);
-		}
-		glViewport(0, 0, width, height);
-
+	if (!oldTarget || oldW != width || oldH != height) {
+	    TkWlTarget *newTarget = TkWlRCreateTarget(r, width, height);
+	    if (newTarget) {
 		/*
-		 * A new color attachment holds raw GPU memory.  Fill it with
-		 * the background so a newly exposed strip is never garbage ...
+		 * A new target holds raw memory.  Fill it with the
+		 * background so a newly exposed strip is never garbage ...
 		 */
-		glClearColor(0.831f, 0.815f, 0.784f, 1.0f);
-		glClear(GL_COLOR_BUFFER_BIT);
-
+		TkWlRClearTarget(r, newTarget, TkWlRGB(212, 208, 200));
 		/*
-		 * ... then copy the old contents back over it.  Both buffers
-		 * are drawn top-left origin (nvgBeginFrame uses y-down), which
-		 * in GL's bottom-left coordinates means the content is
-		 * anchored at the top: align the copy on the top edges.  The
-		 * copy is queued behind the clear in the same GL stream, so
-		 * no intermediate state can reach the screen.
+		 * ... then copy the old contents back over it, anchored at
+		 * the top left.
 		 */
-		if (oldFb && oldW > 0 && oldH > 0) {
+		if (oldTarget && oldW > 0 && oldH > 0) {
 		    int cw = oldW < width ? oldW : width;
 		    int ch = oldH < height ? oldH : height;
-
-		    glBindFramebuffer(GL_READ_FRAMEBUFFER, oldFb->fbo);
-		    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, newFb->fbo);
-		    glBlitFramebuffer(0, oldH - ch, cw, oldH,
-			    0, height - ch, cw, height,
-			    GL_COLOR_BUFFER_BIT, GL_NEAREST);
-		    nvgluBindFramebuffer(newFb);
+		    TkWlRCopyTarget(r, oldTarget, 0, 0, cw, ch,
+			    newTarget, 0, 0);
 		}
-		if (scissor) {
-		    glEnable(GL_SCISSOR_TEST);
+		if (oldTarget) {
+		    TkWlRDeleteTarget(r, oldTarget);
 		}
-
-		if (oldFb) {
-		    nvgluDeleteFramebuffer(oldFb);
-		}
-		winPtr->privatePtr->fb = newFb;
+		winPtr->privatePtr->target = newTarget;
 		DEBUG_LOG("TkWaylandFramebufferSizeCallback: "
-			"FBO resized %dx%d -> %dx%d", oldW, oldH, width, height);
+			"backing store resized %dx%d -> %dx%d", oldW, oldH, width, height);
 	    } else {
 		DEBUG_LOG("TkWaylandFramebufferSizeCallback: "
-			"FBO resize failed; keeping old FBO");
+			"resize failed; keeping the old backing store");
 	    }
 	}
     }
@@ -953,11 +985,11 @@ TkWaylandFramebufferSizeCallback(
     TkWaylandMenubarResize(winPtr);
 
     /*
-     * Update Tk's geometry from the GLFW window size and generate the
+     * Update Tk's geometry from the Wayland window size and generate the
      * configure notification.  The actual repaint will happen through the
      * normal Tk event/display cycle.
      */
-    glfwGetWindowSize(window, &(winPtr->changes.width),
+    TkWlGetWindowSize(window, &(winPtr->changes.width),
 		      &(winPtr->changes.height));
 
     DEBUG_LOG("TkWaylandFramebufferSizeCallback: configuring %s",
@@ -969,7 +1001,7 @@ TkWaylandFramebufferSizeCallback(
      * had been drawn in it is gone.  Widgets whose size did not change do
      * not redisplay on ConfigureNotify, so expose the whole mapped subtree.
      */
-    if (winPtr->privatePtr->fb) {
+    if (winPtr->privatePtr->target) {
 	tkWaylandInvalidateClipRectsForTree(winPtr);
 	ExposeSubtree(winPtr);
     }
@@ -1014,15 +1046,12 @@ GenerateConfigureNotify(
 
 static void
 TkWaylandWindowFocusCallback(
-    GLFWwindow *window,
+    TkWlWindow *window,
     int focused)
 {
-    glfwTkInfo *infoPtr = glfwGetWindowUserPointer(window);
+    TkWlInfo *infoPtr = TkWlGetWindowUserPointer(window);
     TkWindow *winPtr = TkWaylandGetTkWindow(window);
 
-    if (!focused) {
-	keyRepeatPossible = 0;	/* GLFW stops repeating on keyboard leave. */
-    }
     DEBUG_LOG("TkWaylandWindowFocusCallback: %s for %s",
 	      focused ? "focus" : "unfocus",
 	      Tk_PathName(winPtr));
@@ -1050,6 +1079,7 @@ TkWaylandWindowFocusCallback(
     } else {
         TkWaylandIbusFocusOut((Tk_Window)winPtr);
     }
+    TkWaylandTextInputFocus((Tk_Window)winPtr, focused);
 
     memset(&event, 0, sizeof(XEvent));
     event.type = focused ? FocusIn : FocusOut;
@@ -1089,7 +1119,7 @@ TkWaylandWindowFocusCallback(
 
 static void
 TkWaylandWindowIconifyCallback(
-			       GLFWwindow *window,
+			       TkWlWindow *window,
 			       int iconified)
 {
     TkWindow *winPtr = TkWaylandGetTkWindow(window);
@@ -1146,7 +1176,7 @@ TkWaylandWindowIconifyCallback(
 
 static void
 TkWaylandWindowMaximizeCallback(
-				GLFWwindow *window,
+				TkWlWindow *window,
 				int maximized)
 {
 
@@ -1171,7 +1201,7 @@ TkWaylandWindowMaximizeCallback(
  *
  * TkWaylandCursorEnterCallback --
  *
- *      Called by GLFW when the cursor enters or leaves the GLFW window
+ *      Called by the Wayland client when the cursor enters or leaves the Wayland window
  *      client area.  Feeds the transition to the generic pointer module
  *      (tkPointer.c), which generates the proper Enter/Leave event chains
  *      and, on leave.
@@ -1179,8 +1209,8 @@ TkWaylandWindowMaximizeCallback(
  *      This is distinct from the widget-level crossing logic in
  *      Tk_UpdatePointer (called by TkWaylandCursorPosCallback), which tracks
  *      transitions between child widgets while the pointer is already inside
- *      the GLFW window.  This callback handles the coarser, compositor-level
- *      event that GLFW delivers when the pointer crosses the window border.
+ *      the Wayland window.  This callback handles the coarser, compositor-level
+ *      event that the compositor delivers when the pointer crosses the window border.
  *
  *
  * Results:
@@ -1195,8 +1225,8 @@ TkWaylandWindowMaximizeCallback(
 
 static void
 TkWaylandCursorEnterCallback(
-			     GLFWwindow *window,
-			     int entered)		/* GLFW_TRUE if entered, GLFW_FALSE if left */
+			     TkWlWindow *window,
+			     int entered)		/* 1 if entered, 0 if left */
 {
     TkWindow *winPtr = TkWaylandGetTkWindow(window);
     double xpos, ypos;
@@ -1208,7 +1238,7 @@ TkWaylandCursorEnterCallback(
         return;
     }
 
-    glfwGetCursorPos(window, &xpos, &ypos);
+    TkWlGetCursorPos(window, &xpos, &ypos);
 
     /*
      * Menubar intercept: the always-visible menubar strip is not part of
@@ -1221,7 +1251,7 @@ TkWaylandCursorEnterCallback(
     /*
      * Menu intercept: while a popup menu stack is active, cursor enter/leave
      * events are forwarded to the menu hit-test logic. This ensures that
-     * menu highlights update even if the cursor briefly leaves the GLFW
+     * menu highlights update even if the cursor briefly leaves the Wayland
      * window and re-enters.
      */
     if (TkWaylandMenuPopupActive()) {
@@ -1231,7 +1261,7 @@ TkWaylandCursorEnterCallback(
     }
 
     /*
-     * Tell the cursor module which GLFW window (if any) contains the
+     * Tell the cursor module which Wayland window (if any) contains the
      * pointer, so TkpSetCursor applies cursors to the right surface.
      */
     TkWaylandCursorPointerWindow(entered ? window : NULL);
@@ -1248,7 +1278,7 @@ TkWaylandCursorEnterCallback(
     event.xcrossing.window      = Tk_WindowId((Tk_Window)winPtr);
     event.xcrossing.root        = RootWindow(winPtr->display, winPtr->screenNum);
     event.xcrossing.subwindow   = None;
-    event.xcrossing.time        = (Time)(glfwGetTime() * 1000.0);
+    event.xcrossing.time        = (Time)(TkWlGetTime() * 1000.0);
     event.xcrossing.x           = (int)xpos;
     event.xcrossing.y           = (int)ypos;
     event.xcrossing.x_root      = winX + (int)xpos;
@@ -1257,7 +1287,7 @@ TkWaylandCursorEnterCallback(
     event.xcrossing.detail      = NotifyAncestor;
     event.xcrossing.same_screen = True;
     event.xcrossing.focus       = True;
-    event.xcrossing.state       = glfwButtonState | glfwModifierState;
+    event.xcrossing.state       = tkWlButtonState | tkWlModifierState;
 
     Tk_QueueWindowEvent(&event, TCL_QUEUE_TAIL);
 
@@ -1268,7 +1298,7 @@ TkWaylandCursorEnterCallback(
      * matches the stale target from before the pointer left.
      */
     Tk_UpdatePointer(target, (int) xpos, (int) ypos,
-		     glfwButtonState | glfwModifierState);
+		     tkWlButtonState | tkWlModifierState);
 }
 
 /*
@@ -1292,7 +1322,7 @@ TkWaylandCursorEnterCallback(
 
 static void
 TkWaylandCursorPosCallback(
-			   GLFWwindow *window,
+			   TkWlWindow *window,
 			   double xpos,
 			   double ypos)
 {
@@ -1312,7 +1342,7 @@ TkWaylandCursorPosCallback(
     /*
      * Menu intercept: while a popup menu stack is active all pointer motion
      * is forwarded to the menu hit-test logic.  The menu subsurfaces have no
-     * GLFW window and receive no direct input, so this callback is their sole
+     * Wayland window and receive no direct input, so this callback is their sole
      * source of motion events.
      */
     if (TkWaylandMenuPopupActive()) {
@@ -1334,7 +1364,7 @@ TkWaylandCursorPosCallback(
      */
     Tk_UpdatePointer(TkWaylandPointerTarget((int) xpos, (int) ypos,
 				       (Tk_Window) winPtr), (int) xpos, (int) ypos,
-		     glfwButtonState | glfwModifierState);
+		     tkWlButtonState | tkWlModifierState);
 }
 
 /*
@@ -1358,7 +1388,7 @@ TkWaylandCursorPosCallback(
 
 static void
 TkWaylandMouseButtonCallback(
-			     GLFWwindow *window,
+			     TkWlWindow *window,
 			     int button,
 			     int action,
 			     int mods)
@@ -1372,7 +1402,7 @@ TkWaylandMouseButtonCallback(
     }
 
     /* Get cursor position. */
-    glfwGetCursorPos(window, &xpos, &ypos);
+    TkWlGetCursorPos(window, &xpos, &ypos);
 
     /*
      * Menubar intercept: a click on the menubar strip itself is handled
@@ -1385,7 +1415,7 @@ TkWaylandMouseButtonCallback(
      * delivered as an ordinary click to whatever widget is underneath the
      * menubar, and no cascade would ever post.
      */
-    if (action == GLFW_PRESS &&
+    if (action == TKWL_PRESS &&
         TkWaylandMenubarHandleClick(winPtr, (int)xpos, (int)ypos, 1)) {
         return;
     }
@@ -1398,12 +1428,12 @@ TkWaylandMouseButtonCallback(
      * the now-dismissed stack.
      *
      * evdev button codes: left=0x110, right=0x111, middle=0x112.
-     * wl_pointer delivers these directly; we map from GLFW here.
+     * wl_pointer delivers these directly; the client maps them.
      */
     if (TkWaylandMenuPopupActive()) {
-        if (action == GLFW_PRESS) {
-            int evdevBtn = (button == GLFW_MOUSE_BUTTON_LEFT)   ? 0x110 :
-		(button == GLFW_MOUSE_BUTTON_RIGHT)  ? 0x111 : 0x112;
+        if (action == TKWL_PRESS) {
+            int evdevBtn = (button == TKWL_BUTTON_LEFT)   ? 0x110 :
+		(button == TKWL_BUTTON_RIGHT)  ? 0x111 : 0x112;
             TkWaylandMenuHandlePointerButton(
 					     (int)xpos, (int)ypos,
 					     evdevBtn,
@@ -1418,44 +1448,44 @@ TkWaylandMouseButtonCallback(
 					 (Tk_Window) winPtr);
 
     /* Update modifier state. */
-    glfwModifierState = 0;
-    if (mods & GLFW_MOD_SHIFT)
-        glfwModifierState |= ShiftMask;
-    if (mods & GLFW_MOD_CONTROL)
-        glfwModifierState |= ControlMask;
-    if (mods & GLFW_MOD_ALT)
-        glfwModifierState |= Mod1Mask;
-    if (mods & GLFW_MOD_SUPER)
-        glfwModifierState |= Mod4Mask;
+    tkWlModifierState = 0;
+    if (mods & TKWL_MOD_SHIFT)
+        tkWlModifierState |= ShiftMask;
+    if (mods & TKWL_MOD_CONTROL)
+        tkWlModifierState |= ControlMask;
+    if (mods & TKWL_MOD_ALT)
+        tkWlModifierState |= Mod1Mask;
+    if (mods & TKWL_MOD_SUPER)
+        tkWlModifierState |= Mod4Mask;
 
 
     /*
-     * Map GLFW button to an X11 button mask. X buttons 4-7 are the wheel
+     * Map button to an X11 button mask. X buttons 4-7 are the wheel
      * axes and arrive via TkWaylandScrollCallback instead, so back/forward
      * are X buttons 8/9, which Tk 9 carries as Button4Mask/Button5Mask in
      * the state (see Tk_GetButtonMask and the win port's XBUTTON mapping);
      * tkPointer.c's Button1..Button9 diff loop then delivers them as
-     * <Button-8>/<Button-9>. GLFW buttons 6-8 have no Tk mask or button
+     * <Button-8>/<Button-9>. Buttons 6-8 have no Tk mask or button
      * number and are dropped, matching the other ports' five-button limit.
      */
     switch (button) {
-    case GLFW_MOUSE_BUTTON_LEFT:
+    case TKWL_BUTTON_LEFT:
 	buttonMask = Button1Mask;
 	break;
 
-    case GLFW_MOUSE_BUTTON_MIDDLE:
+    case TKWL_BUTTON_MIDDLE:
 	buttonMask = Button2Mask;
 	break;
 
-    case GLFW_MOUSE_BUTTON_RIGHT:
+    case TKWL_BUTTON_RIGHT:
 	buttonMask = Button3Mask;
 	break;
 
-    case GLFW_MOUSE_BUTTON_4:	/* back -> X button 8 */
+    case TKWL_BUTTON_4:	/* back -> X button 8 */
 	buttonMask = Button4Mask;
 	break;
 
-    case GLFW_MOUSE_BUTTON_5:	/* forward -> X button 9 */
+    case TKWL_BUTTON_5:	/* forward -> X button 9 */
 	buttonMask = Button5Mask;
 	break;
 
@@ -1464,14 +1494,14 @@ TkWaylandMouseButtonCallback(
     }
 
     /* Update button state. */
-    if (action == GLFW_PRESS) {
-        glfwButtonState |= buttonMask;
+    if (action == TKWL_PRESS) {
+        tkWlButtonState |= buttonMask;
 	/* Clicking on a widget should give it focus. */
 	if (target) {
 	    TkSetFocusWin((TkWindow *)target, 0);
 	}
     } else {
-        glfwButtonState &= ~buttonMask;
+        tkWlButtonState &= ~buttonMask;
     }
 
     /*
@@ -1480,7 +1510,7 @@ TkWaylandMouseButtonCallback(
      * implicit-grab (restrict window) routing.
      */
     Tk_UpdatePointer(target, (int) xpos, (int) ypos,
-		     glfwButtonState | glfwModifierState);
+		     tkWlButtonState | tkWlModifierState);
 }
 
 
@@ -1505,7 +1535,7 @@ TkWaylandMouseButtonCallback(
 
 static void
 TkWaylandScrollCallback(
-            GLFWwindow *window,
+            TkWlWindow *window,
             double xoffset,
             double yoffset)
 {
@@ -1515,7 +1545,7 @@ TkWaylandScrollCallback(
     }
 
     double xpos, ypos;
-    glfwGetCursorPos(window, &xpos, &ypos);
+    TkWlGetCursorPos(window, &xpos, &ypos);
 
     if (TkWaylandMenuPopupActive()) {
         /* Let menu handle scroll if active - could dismiss or scroll. */
@@ -1531,7 +1561,7 @@ TkWaylandScrollCallback(
     int tgtRootX = 0, tgtRootY = 0;
     Tk_GetRootCoords(target, &tgtRootX, &tgtRootY);
 
-    /* GLFW gives fractional offsets for high-res touchpads.
+    /* The client gives fractional offsets for high-res touchpads.
      * Accumulate remainder so small deltas aren't lost.
      * Use thread-local static for simplicity - one pointer per thread.
      */
@@ -1560,12 +1590,12 @@ TkWaylandScrollCallback(
         event.xbutton.window = Tk_WindowId(targetPtr);
         event.xbutton.root = RootWindow(targetPtr->display, targetPtr->screenNum);
         event.xbutton.subwindow = None;
-        event.xbutton.time = (Time)(glfwGetTime() * 1000.0);
+        event.xbutton.time = (Time)(TkWlGetTime() * 1000.0);
         event.xbutton.x = (int)xpos - tgtRootX;
         event.xbutton.y = (int)ypos - tgtRootY;
         event.xbutton.x_root = (int)xpos;
         event.xbutton.y_root = (int)ypos;
-        event.xbutton.state = glfwButtonState | glfwModifierState;
+        event.xbutton.state = tkWlButtonState | tkWlModifierState;
         event.xbutton.button = delta;
         event.xbutton.same_screen = True;
         Tk_QueueWindowEvent(&event, TCL_QUEUE_TAIL);
@@ -1580,12 +1610,12 @@ TkWaylandScrollCallback(
         bevent.xbutton.window = Tk_WindowId(targetPtr);
         bevent.xbutton.root = RootWindow(targetPtr->display, targetPtr->screenNum);
         bevent.xbutton.subwindow = None;
-        bevent.xbutton.time = (Time)(glfwGetTime() * 1000.0);
+        bevent.xbutton.time = (Time)(TkWlGetTime() * 1000.0);
         bevent.xbutton.x = (int)xpos - tgtRootX;
         bevent.xbutton.y = (int)ypos - tgtRootY;
         bevent.xbutton.x_root = (int)xpos;
         bevent.xbutton.y_root = (int)ypos;
-        bevent.xbutton.state = glfwButtonState | glfwModifierState;
+        bevent.xbutton.state = tkWlButtonState | tkWlModifierState;
         bevent.xbutton.button = (delta > 0 ? 4 : 5);
         bevent.xbutton.same_screen = True;
         Tk_QueueWindowEvent(&bevent, TCL_QUEUE_TAIL);
@@ -1619,7 +1649,7 @@ TkWaylandScrollCallback(
         event.xbutton.window = Tk_WindowId(targetPtr);
         event.xbutton.root = RootWindow(targetPtr->display, targetPtr->screenNum);
         event.xbutton.subwindow = None;
-        event.xbutton.time = (Time)(glfwGetTime() * 1000.0);
+        event.xbutton.time = (Time)(TkWlGetTime() * 1000.0);
         event.xbutton.x = (int)xpos - tgtRootX;
         event.xbutton.y = (int)ypos - tgtRootY;
         event.xbutton.x_root = (int)xpos;
@@ -1630,7 +1660,7 @@ TkWaylandScrollCallback(
          * pure horizontal we queue with Button 6/7 compat and MouseWheel with
          * horizontal flag in state. Use bit 1 for horizontal (matching X11).
          */
-        event.xbutton.state = glfwButtonState | glfwModifierState;
+        event.xbutton.state = tkWlButtonState | tkWlModifierState;
         event.xbutton.button = delta;
         event.xbutton.same_screen = True;
         /*
@@ -1650,7 +1680,7 @@ TkWaylandScrollCallback(
         bevent.xbutton.y = (int)ypos - tgtRootY;
         bevent.xbutton.x_root = (int)xpos;
         bevent.xbutton.y_root = (int)ypos;
-        bevent.xbutton.state = glfwButtonState | glfwModifierState;
+        bevent.xbutton.state = tkWlButtonState | tkWlModifierState;
         bevent.xbutton.button = (delta > 0 ? 6 : 7);
         bevent.xbutton.same_screen = True;
         Tk_QueueWindowEvent(&bevent, TCL_QUEUE_TAIL);
@@ -1681,7 +1711,7 @@ TkWaylandScrollCallback(
  */
 
 static void
-TkWaylandKeyCallback(GLFWwindow *window,
+TkWaylandKeyCallback(TkWlWindow *window,
                      int key,
                      int scancode,
                      int action,
@@ -1689,13 +1719,6 @@ TkWaylandKeyCallback(GLFWwindow *window,
 {
     TkWindow *winPtr = TkWaylandGetTkWindow(window);
 
-    /*
-     * GLFW repeats the last pressed key while it is held, if the keymap
-     * says it repeats; any other key event stops the repeat.
-     */
-    keyRepeatPossible = action != GLFW_RELEASE && (xkbState.state == NULL
-	    || xkb_keymap_key_repeats(xkb_state_get_keymap(xkbState.state),
-		    scancode + 8));
     if (!winPtr) return;
 
     /*
@@ -1715,10 +1738,10 @@ TkWaylandKeyCallback(GLFWwindow *window,
      * settings top out well above that), so genuine held-key repeat for
      * navigation/deletion keys is unaffected.
      */
-    if (action == GLFW_PRESS || action == GLFW_REPEAT) {
+    if (action == TKWL_PRESS || action == TKWL_REPEAT) {
         static int    lastScancode = -1;
         static double lastTime     = -1.0;
-        double now = glfwGetTime();
+        double now = TkWlGetTime();
 
         if (scancode == lastScancode &&
             lastTime >= 0.0 && (now - lastTime) < 0.012) {
@@ -1736,13 +1759,13 @@ TkWaylandKeyCallback(GLFWwindow *window,
     KeySym keysym = xkb_state_key_get_one_sym(xkbState.state, xkb_keycode);
 
     int isFunctionKey = (keysym >= XKB_KEY_F1 && keysym <= XKB_KEY_F35);
-    int isAccelChord  = (mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT |
-                                 GLFW_MOD_SUPER)) != 0;
+    int isAccelChord  = (mods & (TKWL_MOD_CONTROL | TKWL_MOD_ALT |
+                                 TKWL_MOD_SUPER)) != 0;
 
-    if (isAccelChord && action != GLFW_RELEASE) {
+    if (isAccelChord && action != TKWL_RELEASE) {
         DEBUG_LOG("TkWaylandKeyCallback: "
 	  "AccelChord: scancode=%d action=%d mods=0x%x keysym=0x%lx time=%f",
-	  scancode, action, mods, (unsigned long)keysym, glfwGetTime());
+	  scancode, action, mods, (unsigned long)keysym, TkWlGetTime());
     }
 
     bool imeHandled = false;
@@ -1755,16 +1778,16 @@ TkWaylandKeyCallback(GLFWwindow *window,
      * - If IME handles the key, stop.
      * - Otherwise ALWAYS fall through to Tk/menu.
      */
-    if (action == GLFW_PRESS) {
+    if (action == TKWL_PRESS) {
         uint32_t keyval = (uint32_t)keysym;
 
         uint32_t state = 0;
-        if (mods & GLFW_MOD_SHIFT)     state |= ShiftMask;
-        if (mods & GLFW_MOD_CONTROL)   state |= ControlMask;
-        if (mods & GLFW_MOD_ALT)       state |= Mod1Mask;
-        if (mods & GLFW_MOD_SUPER)     state |= Mod4Mask;
-        if (mods & GLFW_MOD_CAPS_LOCK) state |= LockMask;
-        if (mods & GLFW_MOD_NUM_LOCK)  state |= Mod2Mask;
+        if (mods & TKWL_MOD_SHIFT)     state |= ShiftMask;
+        if (mods & TKWL_MOD_CONTROL)   state |= ControlMask;
+        if (mods & TKWL_MOD_ALT)       state |= Mod1Mask;
+        if (mods & TKWL_MOD_SUPER)     state |= Mod4Mask;
+        if (mods & TKWL_MOD_CAPS_LOCK) state |= LockMask;
+        if (mods & TKWL_MOD_NUM_LOCK)  state |= Mod2Mask;
 
         if (!isFunctionKey && !isAccelChord) {
             imeHandled = TkWaylandIbusProcessKey((Tk_Window)winPtr,
@@ -1776,10 +1799,10 @@ TkWaylandKeyCallback(GLFWwindow *window,
         if (imeHandled) {
             return;
         }
-    } else if (action == GLFW_RELEASE) {
+    } else if (action == TKWL_RELEASE) {
         /*
          * A release can't be IME-consumed under this gating (only
-         * GLFW_PRESS is forwarded to IBus above), and clearing the
+         * TKWL_PRESS is forwarded to IBus above), and clearing the
          * flag here ensures a stray release never leaves a stale
          * "suppress the next char" state hanging around.
          */
@@ -1787,7 +1810,7 @@ TkWaylandKeyCallback(GLFWwindow *window,
     }
 
     /* F10 toggles menubar. */
-    if (action == GLFW_PRESS && keysym == XKB_KEY_F10) {
+    if (action == TKWL_PRESS && keysym == XKB_KEY_F10) {
         if (!TkWaylandMenuActive()) {
             TkWaylandMenubarActivateFirst(winPtr);
         } else {
@@ -1808,7 +1831,7 @@ TkWaylandKeyCallback(GLFWwindow *window,
         int stackDepth = TkWaylandMenuGetDepth();
         bool isMenubar = (menuPtr->menuType == MENUBAR);
 
-        if (action == GLFW_PRESS || action == GLFW_REPEAT) {
+        if (action == TKWL_PRESS || action == TKWL_REPEAT) {
 
             if (keysym == XKB_KEY_Escape) {
                 TkWaylandMenuHandleEscape();
@@ -1914,7 +1937,7 @@ TkWaylandKeyCallback(GLFWwindow *window,
                 event.xkey.window = Tk_WindowId(menuWin);
                 event.xkey.root = RootWindow(winPtr->display, winPtr->screenNum);
                 event.xkey.time = CurrentTime;
-                event.xkey.state = glfwModifierState;
+                event.xkey.state = tkWlModifierState;
                 event.xkey.keycode = (KeyCode)scancode;
                 event.xkey.same_screen = True;
 
@@ -1927,7 +1950,7 @@ TkWaylandKeyCallback(GLFWwindow *window,
     }
 
     /* Normal Tk keypress. */
-    if (action == GLFW_PRESS || action == GLFW_REPEAT) {
+    if (action == TKWL_PRESS || action == TKWL_REPEAT) {
         TkWindow *focusWin = winPtr->dispPtr ? winPtr->dispPtr->focusPtr : winPtr;
         if (!focusWin) focusWin = winPtr;
 
@@ -1942,12 +1965,12 @@ TkWaylandKeyCallback(GLFWwindow *window,
         event.xkey.time        = CurrentTime;
 
         double xpos, ypos;
-        glfwGetCursorPos(window, &xpos, &ypos);
+        TkWlGetCursorPos(window, &xpos, &ypos);
         event.xkey.x           = (int)xpos;
         event.xkey.y           = (int)ypos;
         event.xkey.x_root      = winPtr->changes.x + (int)xpos;
         event.xkey.y_root      = winPtr->changes.y + (int)ypos;
-        event.xkey.state       = glfwModifierState;
+        event.xkey.state       = tkWlModifierState;
         event.xkey.keycode     = (KeyCode)scancode;
         event.xkey.same_screen = True;
 
@@ -1955,7 +1978,7 @@ TkWaylandKeyCallback(GLFWwindow *window,
     }
 
     /* Normal Tk keyrelease. */
-    if (action == GLFW_RELEASE) {
+    if (action == TKWL_RELEASE) {
         TkWindow *focusWin = winPtr->dispPtr ? winPtr->dispPtr->focusPtr : winPtr;
         if (!focusWin) focusWin = winPtr;
 
@@ -1970,12 +1993,12 @@ TkWaylandKeyCallback(GLFWwindow *window,
         event.xkey.time        = CurrentTime;
 
         double xpos, ypos;
-        glfwGetCursorPos(window, &xpos, &ypos);
+        TkWlGetCursorPos(window, &xpos, &ypos);
         event.xkey.x           = (int)xpos;
         event.xkey.y           = (int)ypos;
         event.xkey.x_root      = winPtr->changes.x + (int)xpos;
         event.xkey.y_root      = winPtr->changes.y + (int)ypos;
-        event.xkey.state       = glfwModifierState;
+        event.xkey.state       = tkWlModifierState;
         event.xkey.keycode     = (KeyCode)scancode;
         event.xkey.same_screen = True;
 
@@ -2006,7 +2029,7 @@ TkWaylandKeyCallback(GLFWwindow *window,
  */
 
 static void
-TkWaylandCharCallback(GLFWwindow *window, unsigned int codepoint)
+TkWaylandCharCallback(TkWlWindow *window, unsigned int codepoint)
 {
     TkWindow *winPtr = TkWaylandGetTkWindow(window);
     if (!winPtr) return;
@@ -2045,7 +2068,7 @@ TkWaylandCharCallback(GLFWwindow *window, unsigned int codepoint)
  *
  *      Queues an Expose event for a window and all of its mapped
  *      non-toplevel descendants.  Child toplevels are skipped: they have
- *      their own GLFW window and backing store.
+ *      their own Wayland window and backing store.
  *
  * Results:
  *      None.
@@ -2086,7 +2109,7 @@ ExposeSubtree(TkWindow *winPtr)
  *
  * TkWaylandWindowRefreshCallback --
  *
- *      Called by GLFW when window needs redraw. Generates Expose events
+ *      Called by the Wayland client when window needs redraw. Generates Expose events
  *      for the window and all of its mapped children.
  *
  * Results:
@@ -2099,7 +2122,7 @@ ExposeSubtree(TkWindow *winPtr)
  */
 
 static void
-TkWaylandWindowRefreshCallback(GLFWwindow *window)
+TkWaylandWindowRefreshCallback(TkWlWindow *window)
 {
     TkWindow *winPtr = TkWaylandGetTkWindow(window);
     if (!winPtr) {
