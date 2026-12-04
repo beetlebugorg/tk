@@ -777,6 +777,7 @@ MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
  */
 
 extern DLLEXPORT int	TkWlTestFdReuse(void);
+extern DLLEXPORT int	TkWlTestKey(Tk_Window tkwin, int code, int mods);
 MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
 MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
 MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int keyMods);
@@ -894,6 +895,7 @@ MODULE_SCOPE void TkWaylandPopupGetPosition(TkWaylandPopup *popup, int *xOut, in
 
 MODULE_SCOPE void TkWaylandMenuInit(void);
 MODULE_SCOPE void TkWaylandMenubarForget(TkWindow *winPtr);
+MODULE_SCOPE void TkWaylandMenubarMapped(TkWindow *winPtr);
 
 /* Non-zero if one or more menu popups are currently posted. */
 MODULE_SCOPE int  TkWaylandMenuPopupActive(void);
