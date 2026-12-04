@@ -335,8 +335,6 @@ ATK_CFLAGS		= @ATK_CFLAGS@
 ATK_LIBS		= @ATK_LIBS@
 
 # support for libspeechd (Speech Dispatcher)
-SPEECHD_CFLAGS		= @SPEECHD_CFLAGS@
-SPEECHD_LIBS		= @SPEECHD_LIBS@
 
 # Accessibility support (ATK + Atk-bridge AND libspeechd).
 # Controlled by configure --enable-accessibility / --disable-accessibility.
@@ -378,9 +376,7 @@ WAYLAND_CFLAGS		= $(WAYLAND_CLIENT_CFLAGS) $(WAYLAND_EGL_CFLAGS) $(XKBCOMMON_CFL
 WAYLAND_LIBS		= $(WAYLAND_CLIENT_LIBS) $(WAYLAND_EGL_LIBS) $(XKBCOMMON_LIBS) $(EGL_LIBS) \
 			  $(GLES_LIBS) $(LIBDECOR_LIBS) $(SDBUSD_LIBS) \
 			  $(FONTCONFIG_LIBS) $(HB_LIBS)
-# NOTE: libspeechd is NOT listed here. It is added by configure to LIBS
-# (below, via @LIBS@) only when accessibility is enabled, so it never
-# leaks into Aqua/macOS or --disable-accessibility builds.
+# libspeechd is not linked: tkUnixSpeechd.c loads it at run time.
 
 # Font system token (core | xft | wayland) — set by configure
 FONTSYSTEM		= @FONTSYSTEM@
@@ -433,7 +429,7 @@ CC_SWITCHES_NO_STUBS = -I${UNIX_DIR} -I${GENERIC_DIR} -I${BMAP_DIR} \
 	${WAYLAND_CLIENT_CFLAGS} ${WAYLAND_EGL_CFLAGS} ${XKBCOMMON_CFLAGS} ${EGL_CFLAGS} ${GLES_CFLAGS} \
 	${LIBDECOR_CFLAGS} ${SDBUSD_CFLAGS} ${FONTCONFIG_CFLAGS} \
 	@EXTRA_CC_SWITCHES@ $(XRENDER_CFLAGS) $(BIDI_CFLAGS) \
-	$(SPEECHD_CFLAGS) $(HB_CFLAGS)
+	$(HB_CFLAGS)
 CC_SWITCHES = $(CC_SWITCHES_NO_STUBS) @TCL_STUB_FLAGS@
 
 APP_CC_SWITCHES = $(CC_SWITCHES_NO_STUBS) @EXTRA_APP_CC_SWITCHES@
@@ -444,7 +440,7 @@ DEPEND_SWITCHES = -I${UNIX_DIR} -I${GENERIC_DIR} -I${BMAP_DIR} \
 	${WAYLAND_CLIENT_CFLAGS} ${WAYLAND_EGL_CFLAGS} ${XKBCOMMON_CFLAGS} ${EGL_CFLAGS} ${GLES_CFLAGS} \
 	${LIBDECOR_CFLAGS} ${SDBUSD_CFLAGS} ${FONTCONFIG_CFLAGS} \
 	@EXTRA_CC_SWITCHES@ $(XRENDER_CFLAGS) $(BIDI_CFLAGS) \
-	$(SPEECHD_CFLAGS) $(HB_CFLAGS)
+	$(HB_CFLAGS)
 
 WISH_OBJS = tkAppInit.o
 
@@ -499,8 +495,8 @@ X11_OBJS = tkUnix.o tkUnixAccessibility.o tkUnix3d.o tkUnixButton.o\
 	tkUnixCursor.o tkUnixDraw.o tkUnixEmbed.o tkUnixEvent.o \
 	tkUnixFocus.o  $(FONT_OBJS) tkUnixInit.o tkUnixKey.o tkUnixMenu.o \
 	tkUnixMenubu.o tkUnixScale.o tkUnixScrlbr.o tkUnixSelect.o \
-	tkUnixSend.o tkUnixSysNotify.o tkUnixSysTray.o tkUnixWm.o tkUnixXId.o \
-	tkUnixPrint.o
+	tkUnixSend.o tkUnixSpeechd.o tkUnixSysNotify.o tkUnixSysTray.o tkUnixWm.o \
+	tkUnixXId.o tkUnixPrint.o
 
 AQUA_OBJS = tkMacOSXAccessibility.o tkMacOSXBitmap.o tkMacOSXButton.o tkMacOSXClipboard.o \
 	tkMacOSXColor.o tkMacOSXConfig.o tkMacOSXCursor.o tkMacOSXDebug.o \
@@ -553,7 +549,7 @@ WAYLAND_PROTOCOL_OBJS = xdg-shell-protocol.o \
 	tablet-unstable-v2-protocol.o
 
 WAYLAND_UNIX_OBJS       = \
-    tkUnixPrint.o  tkUnixSysNotify.o
+    tkUnixPrint.o  tkUnixSpeechd.o  tkUnixSysNotify.o
 
 OBJS =  $(GENERIC_OBJS) $(WIDG_OBJS) $(CANV_OBJS) $(IMAGE_OBJS) $(TEXT_OBJS) \
 	$(STUB_OBJS) $(TTK_OBJS) \
@@ -662,6 +658,7 @@ X11_SRCS = \
 	$(UNIX_DIR)/tkUnixMenu.c $(UNIX_DIR)/tkUnixMenubu.c \
 	$(UNIX_DIR)/tkUnixScale.c $(UNIX_DIR)/tkUnixScrlbr.c \
 	$(UNIX_DIR)/tkUnixSelect.c $(UNIX_DIR)/tkUnixSend.c \
+	$(UNIX_DIR)/tkUnixSpeechd.c \
 	$(UNIX_DIR)/tkUnixSysNotify.c $(UNIX_DIR)/tkUnixSysTray.c \
 	$(UNIX_DIR)/tkUnixWm.c $(UNIX_DIR)/tkUnixXId.c \
 	$(UNIX_DIR)/tkUnixPrint.c \
@@ -721,7 +718,8 @@ WAYLAND_PRIVATE_HDRS = \
     $(WAYLAND_DIR)/$(TEXT_INPUT_CLIENT_HEADER)
 
 WAYLAND_UNIX_SRCS = \
-    $(UNIX_DIR)/tkUnixPrint.c   $(UNIX_DIR)/tkUnixSysNotify.c
+    $(UNIX_DIR)/tkUnixPrint.c   $(UNIX_DIR)/tkUnixSpeechd.c \
+    $(UNIX_DIR)/tkUnixSysNotify.c
 
 SRCS = $(GENERIC_SRCS) $(@TK_WINDOWINGSYSTEM@_SRCS) @PLAT_SRCS@
 
@@ -1552,7 +1550,7 @@ tkUnix3d.o: $(UNIX_DIR)/tkUnix3d.c
 	$(CC) -c $(CC_SWITCHES) $(UNIX_DIR)/tkUnix3d.c
 
 tkUnixAccessibility.o: $(UNIX_DIR)/tkUnixAccessibility.c
-	$(CC) -c $(CC_SWITCHES) $(ATK_CFLAGS) $(SPEECHD_CFLAGS) $(UNIX_DIR)/tkUnixAccessibility.c
+	$(CC) -c $(CC_SWITCHES) $(ATK_CFLAGS) $(UNIX_DIR)/tkUnixAccessibility.c
 
 tkUnixButton.o: $(UNIX_DIR)/tkUnixButton.c
 	$(CC) -c $(CC_SWITCHES) $(UNIX_DIR)/tkUnixButton.c
@@ -1616,6 +1614,9 @@ tkUnixSelect.o: $(UNIX_DIR)/tkUnixSelect.c
 
 tkUnixSend.o: $(UNIX_DIR)/tkUnixSend.c
 	$(CC) -c $(CC_SWITCHES) $(UNIX_DIR)/tkUnixSend.c
+
+tkUnixSpeechd.o: $(UNIX_DIR)/tkUnixSpeechd.c
+	$(CC) -c $(CC_SWITCHES) $(UNIX_DIR)/tkUnixSpeechd.c
 
 tkUnixSysNotify.o: $(UNIX_DIR)/tkUnixSysNotify.c
 	$(CC) -c $(CC_SWITCHES) $(UNIX_DIR)/tkUnixSysNotify.c
