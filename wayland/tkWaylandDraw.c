@@ -57,7 +57,7 @@ struct _XRegion {
 /*
  *----------------------------------------------------------------------
  *
- * GetNVGFont --
+ * GetFont --
  *
  *	Resolve a GC's font to an NVGcontext font id and pixel size.
  *	Falls back to the "sans" font registered during TkWaylandInitialize.
@@ -73,9 +73,9 @@ struct _XRegion {
  */
 
 static void
-GetNVGFont(NVGcontext *vg, GC gc, int *fontIdOut, float *fontSizeOut)
+GetFont(TkWlRenderer *rd, GC gc, int *fontIdOut, float *fontSizeOut)
 {
-    int   fid   = nvgFindFont(vg, "sans");
+    int   fid   = TkWlRFindFont(rd, "sans");
     float fsize = 12.0f;
 
     if (gc) {
@@ -91,12 +91,12 @@ GetNVGFont(NVGcontext *vg, GC gc, int *fontIdOut, float *fontSizeOut)
                 const char *fname = Tk_NameOfFont(tkfont);
                 if (fname) {
                     if (strstr(fname, "bold") || strstr(fname, "Bold")) {
-                        int bid = nvgFindFont(vg, "sans-bold");
+                        int bid = TkWlRFindFont(rd, "sans-bold");
                         if (bid >= 0) fid = bid;
                     } else if (strstr(fname, "mono")   ||
                                strstr(fname, "Courier") ||
                                strstr(fname, "Fixed")) {
-                        int mid = nvgFindFont(vg, "mono");
+                        int mid = TkWlRFindFont(rd, "mono");
                         if (mid >= 0) fid = mid;
                     }
                 }
@@ -126,11 +126,11 @@ GetNVGFont(NVGcontext *vg, GC gc, int *fontIdOut, float *fontSizeOut)
  *----------------------------------------------------------------------
  */
 
-static NVGcolor
+static TkWlColor
 StippleTextColor(
     GC gc)
 {
-    NVGcolor c = TkWaylandPixelToNVG(((TkWaylandGC *)gc)->foreground);
+    TkWlColor c = TkWaylandPixelToColor(((TkWaylandGC *)gc)->foreground);
 
     c.a *= TkWaylandStippleDensity(gc);
     return c;
@@ -178,16 +178,16 @@ XDrawString(
     memcpy(buf, string, length);
     buf[length] = '\0';
 
-    GetNVGFont(dc.vg, gc, &fontId, &fontSize);
-    nvgFontFaceId(dc.vg, fontId);
-    nvgFontSize(dc.vg, fontSize);
-    nvgTextAlign(dc.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
+    GetFont(dc.r, gc, &fontId, &fontSize);
+    TkWlRFontFace(dc.r, fontId);
+    TkWlRFontSize(dc.r, fontSize);
+    TkWlRTextAlign(dc.r, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
 
     /* Foreground color is already set by TkWaylandBeginDraw via TkWaylandApplyGC. */
     if (TkWaylandStippleDensity(gc) < 1.0f) {
-	nvgFillColor(dc.vg, StippleTextColor(gc));
+	TkWlRFillColor(dc.r, StippleTextColor(gc));
     }
-    nvgText(dc.vg, (float)x, (float)y, buf, NULL);
+    TkWlRText(dc.r, (float)x, (float)y, buf, NULL);
 
     ckfree(buf);
     TkWaylandEndDraw(&dc);
@@ -238,36 +238,36 @@ XDrawImageString(
     memcpy(buf, string, length);
     buf[length] = '\0';
 
-    GetNVGFont(dc.vg, gc, &fontId, &fontSize);
-    nvgFontFaceId(dc.vg, fontId);
-    nvgFontSize(dc.vg, fontSize);
-    nvgTextAlign(dc.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
+    GetFont(dc.r, gc, &fontId, &fontSize);
+    TkWlRFontFace(dc.r, fontId);
+    TkWlRFontSize(dc.r, fontSize);
+    TkWlRTextAlign(dc.r, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
 
     /* Measure text extent so we can fill the background. */
-    nvgTextBounds(dc.vg, (float)x, (float)y, buf, NULL, bounds);
+    TkWlRTextBounds(dc.r, (float)x, (float)y, buf, NULL, bounds);
 
     /* Fill background with GC background color. */
     {
         XGCValues v;
         if (TkWaylandGetGCValues(gc, GCBackground, &v)) {
-            NVGcolor bg = TkWaylandPixelToNVG(v.background);
-            nvgBeginPath(dc.vg);
-            nvgRect(dc.vg, bounds[0], bounds[1],
+            TkWlColor bg = TkWaylandPixelToColor(v.background);
+            TkWlRBeginPath(dc.r);
+            TkWlRRect(dc.r, bounds[0], bounds[1],
                     bounds[2] - bounds[0], bounds[3] - bounds[1]);
-            nvgFillColor(dc.vg, bg);
-            nvgFill(dc.vg);
+            TkWlRFillColor(dc.r, bg);
+            TkWlRFill(dc.r);
         }
     }
 
     /* Draw text in foreground color (restored by ApplyGC). */
-    TkWaylandApplyGC(dc.vg, gc);
-    nvgFontFaceId(dc.vg, fontId);
-    nvgFontSize(dc.vg, fontSize);
-    nvgTextAlign(dc.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
+    TkWaylandRApplyGC(dc.r, gc);
+    TkWlRFontFace(dc.r, fontId);
+    TkWlRFontSize(dc.r, fontSize);
+    TkWlRTextAlign(dc.r, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
     if (TkWaylandStippleDensity(gc) < 1.0f) {
-	nvgFillColor(dc.vg, StippleTextColor(gc));
+	TkWlRFillColor(dc.r, StippleTextColor(gc));
     }
-    nvgText(dc.vg, (float)x, (float)y, buf, NULL);
+    TkWlRText(dc.r, (float)x, (float)y, buf, NULL);
 
     ckfree(buf);
     TkWaylandEndDraw(&dc);
@@ -296,7 +296,7 @@ XDrawImageString(
 
 static void
 AlignStroke(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC gc)
 {
     XGCValues v;
@@ -306,7 +306,7 @@ AlignStroke(
 	lineWidth = v.line_width;
     }
     if (lineWidth <= 1 || (lineWidth & 1)) {
-	nvgTranslate(vg, 0.5f, 0.5f);
+	TkWlRTranslate(rd, 0.5f, 0.5f);
     }
 }
 
@@ -372,23 +372,22 @@ StrokeBias(
  *	and opaquePtr are filled in), else 0 and the caller draws solid.
  *
  * Side effects:
- *	Fills the caller-supplied NVGpaint, NVGcolor, and int slots.
+ *	Fills the caller-supplied TkWlPattern, TkWlColor, and int slots.
  *
  *----------------------------------------------------------------------
  */
 
 static int
 SetupStipple(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc,
     float       bias,
-    NVGpaint   *paintPtr,
-    NVGcolor   *bgPtr,
+    TkWlPattern *paintPtr,
+    TkWlColor   *bgPtr,
     int        *opaquePtr)
 {
     TkWaylandGC *gcPtr = (TkWaylandGC *)gc;
     TkWaylandPixmap *pm;
-    NVGcolor fg;
     int image;
 
     if (gcPtr == NULL || (gcPtr->fill_style != FillStippled
@@ -398,19 +397,19 @@ SetupStipple(
 	return 0;
     }
     pm = TkWaylandPixmapFromPixmap(gcPtr->stipple);
-    image = TkWaylandGetStippleImage(vg, pm);
+    image = TkWaylandGetStippleImage(TkWlNVGContext(rd), pm);
     if (image <= 0) {
 	return 0;
     }
 
-    *paintPtr = nvgImagePattern(vg,
-	    (float)gcPtr->ts_x_origin - bias,
-	    (float)gcPtr->ts_y_origin - bias,
-	    (float)pm->width, (float)pm->height, 0.0f, image, 1.0f);
-    fg = TkWaylandPixelToNVG(gcPtr->foreground);
-    paintPtr->innerColor = fg;	/* Tint the white mask with the foreground. */
-    paintPtr->outerColor = fg;
-    *bgPtr = TkWaylandPixelToNVG(gcPtr->background);
+    paintPtr->x = (float)gcPtr->ts_x_origin - bias;
+    paintPtr->y = (float)gcPtr->ts_y_origin - bias;
+    paintPtr->width = (float)pm->width;
+    paintPtr->height = (float)pm->height;
+    paintPtr->image = image;
+    /* Tint the white mask with the foreground. */
+    paintPtr->color = TkWaylandPixelToColor(gcPtr->foreground);
+    *bgPtr = TkWaylandPixelToColor(gcPtr->background);
     *opaquePtr = (gcPtr->fill_style == FillOpaqueStippled);
     return 1;
 }
@@ -436,47 +435,47 @@ SetupStipple(
 
 static int
 StippleFill(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc)
 {
-    NVGpaint paint;
-    NVGcolor bg;
+    TkWlPattern paint;
+    TkWlColor bg;
     int opaque;
 
-    if (!SetupStipple(vg, gc, 0.0f, &paint, &bg, &opaque)) {
+    if (!SetupStipple(rd, gc, 0.0f, &paint, &bg, &opaque)) {
 	return 0;
     }
-    nvgSave(vg);
+    TkWlRSave(rd);
     if (opaque) {
-	nvgFillColor(vg, bg);
-	nvgFill(vg);
+	TkWlRFillColor(rd, bg);
+	TkWlRFill(rd);
     }
-    nvgFillPaint(vg, paint);
-    nvgFill(vg);
-    nvgRestore(vg);
+    TkWlRFillPattern(rd, &paint);
+    TkWlRFill(rd);
+    TkWlRRestore(rd);
     return 1;
 }
 
 static int
 StippleStroke(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc)
 {
-    NVGpaint paint;
-    NVGcolor bg;
+    TkWlPattern paint;
+    TkWlColor bg;
     int opaque;
 
-    if (!SetupStipple(vg, gc, StrokeBias(gc), &paint, &bg, &opaque)) {
+    if (!SetupStipple(rd, gc, StrokeBias(gc), &paint, &bg, &opaque)) {
 	return 0;
     }
-    nvgSave(vg);
+    TkWlRSave(rd);
     if (opaque) {
-	nvgStrokeColor(vg, bg);
-	nvgStroke(vg);
+	TkWlRStrokeColor(rd, bg);
+	TkWlRStroke(rd);
     }
-    nvgStrokePaint(vg, paint);
-    nvgStroke(vg);
-    nvgRestore(vg);
+    TkWlRStrokePattern(rd, &paint);
+    TkWlRStroke(rd);
+    TkWlRRestore(rd);
     return 1;
 }
 
@@ -607,7 +606,7 @@ GetDashPattern(
 
 static void
 DashRuns(
-    NVGcontext  *vg,
+    TkWlRenderer *rd,
     const float *pts,
     int          n,
     int          closed,
@@ -642,10 +641,10 @@ DashRuns(
 
 	    if (on == wantOn) {
 		if (!open) {
-		    nvgMoveTo(vg, x0 + dx * pos / len, y0 + dy * pos / len);
+		    TkWlRMoveTo(rd, x0 + dx * pos / len, y0 + dy * pos / len);
 		    open = 1;
 		}
-		nvgLineTo(vg, x0 + dx * (pos + step) / len,
+		TkWlRLineTo(rd, x0 + dx * (pos + step) / len,
 			y0 + dy * (pos + step) / len);
 	    } else {
 		open = 0;
@@ -681,7 +680,7 @@ DashRuns(
 
 static int
 StrokeDashed(
-    NVGcontext  *vg,
+    TkWlRenderer *rd,
     GC           gc,
     const float *pts,
     int          n,
@@ -694,17 +693,17 @@ StrokeDashed(
 	return 0;
     }
     if (((TkWaylandGC *)gc)->line_style == LineDoubleDash) {
-	nvgSave(vg);
-	nvgBeginPath(vg);
-	DashRuns(vg, pts, n, closed, pat, npat, phase, 0);
-	nvgStrokeColor(vg, TkWaylandPixelToNVG(((TkWaylandGC *)gc)->background));
-	nvgStroke(vg);
-	nvgRestore(vg);
+	TkWlRSave(rd);
+	TkWlRBeginPath(rd);
+	DashRuns(rd, pts, n, closed, pat, npat, phase, 0);
+	TkWlRStrokeColor(rd, TkWaylandPixelToColor(((TkWaylandGC *)gc)->background));
+	TkWlRStroke(rd);
+	TkWlRRestore(rd);
     }
-    nvgBeginPath(vg);
-    DashRuns(vg, pts, n, closed, pat, npat, phase, 1);
-    if (!StippleStroke(vg, gc)) {
-	nvgStroke(vg);
+    TkWlRBeginPath(rd);
+    DashRuns(rd, pts, n, closed, pat, npat, phase, 1);
+    if (!StippleStroke(rd, gc)) {
+	TkWlRStroke(rd);
     }
     return 1;
 }
@@ -732,7 +731,7 @@ StrokeDashed(
 
 static int
 DashLines(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc,
     XPoint     *points,
     int         npoints,
@@ -754,7 +753,7 @@ DashLines(
 	fp[2 * i] = (float)px;
 	fp[2 * i + 1] = (float)py;
     }
-    rc = StrokeDashed(vg, gc, fp, npoints, 0);
+    rc = StrokeDashed(rd, gc, fp, npoints, 0);
     ckfree(fp);
     return rc;
 }
@@ -782,7 +781,7 @@ DashLines(
 
 static int
 DashRect(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc,
     float       x,
     float       y,
@@ -792,7 +791,7 @@ DashRect(
     /* X11 draws rectangle outlines starting top-left, clockwise. */
     float p[8] = { x, y, x + w, y, x + w, y + h, x, y + h };
 
-    return StrokeDashed(vg, gc, p, 4, 1);
+    return StrokeDashed(rd, gc, p, 4, 1);
 }
 
 /*
@@ -820,7 +819,7 @@ DashRect(
 
 static int
 DashArc(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc,
     float       cx,
     float       cy,
@@ -850,7 +849,7 @@ DashArc(
 	fp[2 * i] = cx + rx * cosf(a);
 	fp[2 * i + 1] = cy + ry * sinf(a);
     }
-    rc = StrokeDashed(vg, gc, fp, steps + 1, 0);
+    rc = StrokeDashed(rd, gc, fp, steps + 1, 0);
     ckfree(fp);
     return rc;
 }
@@ -883,10 +882,10 @@ XDrawPoint(
     int rc = TkWaylandBeginDraw(drawable, gc, &dc);
     if (rc != TCL_OK)
         return BadDrawable;
-    nvgBeginPath(dc.vg);
-    nvgRect(dc.vg, (float)x, (float)y, 1.0f, 1.0f);
-    if (!StippleFill(dc.vg, gc)) {
-        nvgFill(dc.vg);
+    TkWlRBeginPath(dc.r);
+    TkWlRRect(dc.r, (float)x, (float)y, 1.0f, 1.0f);
+    if (!StippleFill(dc.r, gc)) {
+        TkWlRFill(dc.r);
     }
     TkWaylandEndDraw(&dc);
     return Success;
@@ -932,10 +931,10 @@ XDrawPoints(
             px += points[i-1].x;
             py += points[i-1].y;
         }
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg, px, py, 1.0f, 1.0f);
-        if (!StippleFill(dc.vg, gc)) {
-            nvgFill(dc.vg);
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, px, py, 1.0f, 1.0f);
+        if (!StippleFill(dc.r, gc)) {
+            TkWlRFill(dc.r);
         }
     }
 
@@ -976,14 +975,14 @@ XDrawLines(
     if (rc != TCL_OK)
         return BadDrawable;
 
-    AlignStroke(dc.vg, gc);
-    if (IsDashed(gc) && DashLines(dc.vg, gc, points, npoints, mode)) {
+    AlignStroke(dc.r, gc);
+    if (IsDashed(gc) && DashLines(dc.r, gc, points, npoints, mode)) {
         TkWaylandEndDraw(&dc);
         return Success;
     }
-    nvgBeginPath(dc.vg);
+    TkWlRBeginPath(dc.r);
     int px = points[0].x, py = points[0].y;
-    nvgMoveTo(dc.vg, px, py);
+    TkWlRMoveTo(dc.r, px, py);
 
     for (i = 1; i < npoints; i++) {
         if (mode == CoordModeOrigin) {
@@ -994,10 +993,10 @@ XDrawLines(
             px += points[i].x;
             py += points[i].y;
         }
-        nvgLineTo(dc.vg, px, py);
+        TkWlRLineTo(dc.r, px, py);
     }
-    if (!StippleStroke(dc.vg, gc)) {
-        nvgStroke(dc.vg);
+    if (!StippleStroke(dc.r, gc)) {
+        TkWlRStroke(dc.r);
     }
 
     TkWaylandEndDraw(&dc);
@@ -1035,20 +1034,20 @@ XDrawSegments(
     if (rc != TCL_OK)
         return BadDrawable;
 
-    AlignStroke(dc.vg, gc);
+    AlignStroke(dc.r, gc);
     for (i = 0; i < nsegments; i++) {
         if (IsDashed(gc)) {
             float p[4] = { (float)segments[i].x1, (float)segments[i].y1,
                            (float)segments[i].x2, (float)segments[i].y2 };
-            if (StrokeDashed(dc.vg, gc, p, 2, 0)) {
+            if (StrokeDashed(dc.r, gc, p, 2, 0)) {
                 continue;
             }
         }
-        nvgBeginPath(dc.vg);
-        nvgMoveTo(dc.vg, segments[i].x1, segments[i].y1);
-        nvgLineTo(dc.vg, segments[i].x2, segments[i].y2);
-        if (!StippleStroke(dc.vg, gc)) {
-            nvgStroke(dc.vg);
+        TkWlRBeginPath(dc.r);
+        TkWlRMoveTo(dc.r, segments[i].x1, segments[i].y1);
+        TkWlRLineTo(dc.r, segments[i].x2, segments[i].y2);
+        if (!StippleStroke(dc.r, gc)) {
+            TkWlRStroke(dc.r);
         }
     }
 
@@ -1094,27 +1093,27 @@ XFillPolygon(
     if (!TkWaylandGetGCValues(gc, GCFillRule, &gcValues))
         gcValues.fill_rule = WindingRule;
 
-    nvgBeginPath(dc.vg);
-    nvgMoveTo(dc.vg, points[0].x, points[0].y);
+    TkWlRBeginPath(dc.r);
+    TkWlRMoveTo(dc.r, points[0].x, points[0].y);
 
     for (i = 1; i < npoints; i++) {
         if (mode == CoordModeOrigin) {
-            nvgLineTo(dc.vg, points[i].x, points[i].y);
+            TkWlRLineTo(dc.r, points[i].x, points[i].y);
         } else {
-            nvgLineTo(dc.vg,
+            TkWlRLineTo(dc.r,
                       points[i-1].x + points[i].x,
                       points[i-1].y + points[i].y);
         }
     }
-    nvgClosePath(dc.vg);
+    TkWlRClosePath(dc.r);
 
     if (gcValues.fill_rule == EvenOddRule)
-        nvgPathWinding(dc.vg, NVG_HOLE);
+        TkWlRPathWinding(dc.r, TKWL_CW);
     else
-        nvgPathWinding(dc.vg, NVG_SOLID);
+        TkWlRPathWinding(dc.r, TKWL_CCW);
 
-    if (!StippleFill(dc.vg, gc)) {
-        nvgFill(dc.vg);
+    if (!StippleFill(dc.r, gc)) {
+        TkWlRFill(dc.r);
     }
 
     TkWaylandEndDraw(&dc);
@@ -1153,16 +1152,16 @@ XDrawRectangle(
     if (rc != TCL_OK) {
         return BadDrawable;
     }
-    AlignStroke(dc.vg, gc);
-    if (IsDashed(gc) && DashRect(dc.vg, gc, (float)x, (float)y,
+    AlignStroke(dc.r, gc);
+    if (IsDashed(gc) && DashRect(dc.r, gc, (float)x, (float)y,
             (float)width, (float)height)) {
         TkWaylandEndDraw(&dc);
         return Success;
     }
-    nvgBeginPath(dc.vg);
-    nvgRect(dc.vg, x, y, width, height);
-    if (!StippleStroke(dc.vg, gc)) {
-        nvgStroke(dc.vg);
+    TkWlRBeginPath(dc.r);
+    TkWlRRect(dc.r, x, y, width, height);
+    if (!StippleStroke(dc.r, gc)) {
+        TkWlRStroke(dc.r);
     }
 
     TkWaylandEndDraw(&dc);
@@ -1200,18 +1199,18 @@ XDrawRectangles(
     if (rc != TCL_OK)
         return BadDrawable;
 
-    AlignStroke(dc.vg, gc);
+    AlignStroke(dc.r, gc);
     for (i = 0; i < nRects; i++) {
-        if (IsDashed(gc) && DashRect(dc.vg, gc, (float)rectArr[i].x,
+        if (IsDashed(gc) && DashRect(dc.r, gc, (float)rectArr[i].x,
                 (float)rectArr[i].y, (float)rectArr[i].width,
                 (float)rectArr[i].height)) {
             continue;
         }
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg, rectArr[i].x, rectArr[i].y,
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, rectArr[i].x, rectArr[i].y,
                 rectArr[i].width, rectArr[i].height);
-        if (!StippleStroke(dc.vg, gc)) {
-            nvgStroke(dc.vg);
+        if (!StippleStroke(dc.r, gc)) {
+            TkWlRStroke(dc.r);
         }
     }
 
@@ -1245,31 +1244,31 @@ XFillRectangles(
 {
     TkWaylandDrawingContext dc;
     XGCValues v;
-    NVGcolor color;
+    TkWlColor color;
     int i;
 
     if (nrectangles < 1) return Success;
 
     /* Get color. */
     if (TkWaylandGetGCValues(gc, GCForeground, &v)) {
-        color = TkWaylandPixelToNVG(v.foreground);
+        color = TkWaylandPixelToColor(v.foreground);
     } else {
 	DEBUG_LOG("Failed to get color from gc - using white.\n");
-        color = nvgRGB(255, 255, 255);
+        color = TkWlRGB(255, 255, 255);
     }
     if (TkWaylandBeginDraw(drawable, gc, &dc) != TCL_OK) {
         return BadDrawable;
     }
     for (i = 0; i < nrectangles; i++) {
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg,
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r,
                 (float)rectangles[i].x,
                 (float)rectangles[i].y,
                 (float)rectangles[i].width,
                 (float)rectangles[i].height);
-	nvgFillColor(dc.vg, color);
-	if (!StippleFill(dc.vg, gc)) {
-	    nvgFill(dc.vg);
+	TkWlRFillColor(dc.r, color);
+	if (!StippleFill(dc.r, gc)) {
+	    TkWlRFill(dc.r);
 	}
     }
     TkWaylandEndDraw(&dc);
@@ -1683,7 +1682,7 @@ XDrawArc(
     if (rc != TCL_OK)
         return BadDrawable;
 
-    AlignStroke(dc.vg, gc);
+    AlignStroke(dc.r, gc);
     cx = x + width  / 2.0f;
     cy = y + height / 2.0f;
     rx = width  / 2.0f;
@@ -1691,27 +1690,27 @@ XDrawArc(
     startAngle = -radians(angle1 / 64.0);
     endAngle   = -radians((angle1 + angle2) / 64.0);
 
-    if (IsDashed(gc) && DashArc(dc.vg, gc, cx, cy, rx, ry,
+    if (IsDashed(gc) && DashArc(dc.r, gc, cx, cy, rx, ry,
             startAngle, endAngle)) {
         TkWaylandEndDraw(&dc);
         return Success;
     }
 
-    nvgBeginPath(dc.vg);
+    TkWlRBeginPath(dc.r);
     if (width == height) {
-        nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (angle2 > 0) ? NVG_CCW : NVG_CW);
+        TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (angle2 > 0) ? TKWL_CCW : TKWL_CW);
     } else {
-        nvgSave(dc.vg);
-        nvgTranslate(dc.vg, cx, cy);
-        nvgScale(dc.vg, 1.0f, ry / rx);
-        nvgTranslate(dc.vg, -cx, -cy);
-        nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (angle2 > 0) ? NVG_CCW : NVG_CW);
-        nvgRestore(dc.vg);
+        TkWlRSave(dc.r);
+        TkWlRTranslate(dc.r, cx, cy);
+        TkWlRScale(dc.r, 1.0f, ry / rx);
+        TkWlRTranslate(dc.r, -cx, -cy);
+        TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (angle2 > 0) ? TKWL_CCW : TKWL_CW);
+        TkWlRRestore(dc.r);
     }
-    if (!StippleStroke(dc.vg, gc)) {
-        nvgStroke(dc.vg);
+    if (!StippleStroke(dc.r, gc)) {
+        TkWlRStroke(dc.r);
     }
 
     TkWaylandEndDraw(&dc);
@@ -1749,7 +1748,7 @@ XDrawArcs(
     if (rc != TCL_OK)
         return BadDrawable;
 
-    AlignStroke(dc.vg, gc);
+    AlignStroke(dc.r, gc);
     for (i = 0; i < nArcs; i++) {
         float cx, cy, rx, ry, startAngle, endAngle;
 
@@ -1763,26 +1762,26 @@ XDrawArcs(
         startAngle = -radians(arcArr[i].angle1 / 64.0);
         endAngle   = -radians((arcArr[i].angle1 + arcArr[i].angle2) / 64.0);
 
-        if (IsDashed(gc) && DashArc(dc.vg, gc, cx, cy, rx, ry,
+        if (IsDashed(gc) && DashArc(dc.r, gc, cx, cy, rx, ry,
                 startAngle, endAngle)) {
             continue;
         }
 
-        nvgBeginPath(dc.vg);
+        TkWlRBeginPath(dc.r);
         if (arcArr[i].width == arcArr[i].height) {
-            nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (arcArr[i].angle2 > 0) ? NVG_CCW : NVG_CW);
+            TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (arcArr[i].angle2 > 0) ? TKWL_CCW : TKWL_CW);
         } else {
-            nvgSave(dc.vg);
-            nvgTranslate(dc.vg, cx, cy);
-            nvgScale(dc.vg, 1.0f, ry / rx);
-            nvgTranslate(dc.vg, -cx, -cy);
-            nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (arcArr[i].angle2 > 0) ? NVG_CCW : NVG_CW);
-            nvgRestore(dc.vg);
+            TkWlRSave(dc.r);
+            TkWlRTranslate(dc.r, cx, cy);
+            TkWlRScale(dc.r, 1.0f, ry / rx);
+            TkWlRTranslate(dc.r, -cx, -cy);
+            TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (arcArr[i].angle2 > 0) ? TKWL_CCW : TKWL_CW);
+            TkWlRRestore(dc.r);
         }
-        if (!StippleStroke(dc.vg, gc)) {
-            nvgStroke(dc.vg);
+        if (!StippleStroke(dc.r, gc)) {
+            TkWlRStroke(dc.r);
         }
     }
 
@@ -1836,29 +1835,29 @@ XFillArc(
     startAngle = -radians(angle1 / 64.0);
     endAngle   = -radians((angle1 + angle2) / 64.0);
 
-    nvgBeginPath(dc.vg);
+    TkWlRBeginPath(dc.r);
     if (gcValues.arc_mode == ArcPieSlice)
-        nvgMoveTo(dc.vg, cx, cy);
+        TkWlRMoveTo(dc.r, cx, cy);
 
     if (width == height) {
-        nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (angle2 > 0) ? NVG_CCW : NVG_CW);
+        TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (angle2 > 0) ? TKWL_CCW : TKWL_CW);
     } else {
-        nvgSave(dc.vg);
-        nvgTranslate(dc.vg, cx, cy);
-        nvgScale(dc.vg, 1.0f, ry / rx);
-        nvgTranslate(dc.vg, -cx, -cy);
-        nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (angle2 > 0) ? NVG_CCW : NVG_CW);
-        nvgRestore(dc.vg);
+        TkWlRSave(dc.r);
+        TkWlRTranslate(dc.r, cx, cy);
+        TkWlRScale(dc.r, 1.0f, ry / rx);
+        TkWlRTranslate(dc.r, -cx, -cy);
+        TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (angle2 > 0) ? TKWL_CCW : TKWL_CW);
+        TkWlRRestore(dc.r);
     }
 
     if (gcValues.arc_mode == ArcPieSlice)
-        nvgLineTo(dc.vg, cx, cy);
+        TkWlRLineTo(dc.r, cx, cy);
 
-    nvgClosePath(dc.vg);
-    if (!StippleFill(dc.vg, gc)) {
-        nvgFill(dc.vg);
+    TkWlRClosePath(dc.r);
+    if (!StippleFill(dc.r, gc)) {
+        TkWlRFill(dc.r);
     }
 
     TkWaylandEndDraw(&dc);
@@ -1913,29 +1912,29 @@ XFillArcs(
         startAngle = -radians(arcArr[i].angle1 / 64.0);
         endAngle   = -radians((arcArr[i].angle1 + arcArr[i].angle2) / 64.0);
 
-        nvgBeginPath(dc.vg);
+        TkWlRBeginPath(dc.r);
         if (gcValues.arc_mode == ArcPieSlice)
-            nvgMoveTo(dc.vg, cx, cy);
+            TkWlRMoveTo(dc.r, cx, cy);
 
         if (arcArr[i].width == arcArr[i].height) {
-            nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (arcArr[i].angle2 > 0) ? NVG_CCW : NVG_CW);
+            TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (arcArr[i].angle2 > 0) ? TKWL_CCW : TKWL_CW);
         } else {
-            nvgSave(dc.vg);
-            nvgTranslate(dc.vg, cx, cy);
-            nvgScale(dc.vg, 1.0f, ry / rx);
-            nvgTranslate(dc.vg, -cx, -cy);
-            nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (arcArr[i].angle2 > 0) ? NVG_CCW : NVG_CW);
-            nvgRestore(dc.vg);
+            TkWlRSave(dc.r);
+            TkWlRTranslate(dc.r, cx, cy);
+            TkWlRScale(dc.r, 1.0f, ry / rx);
+            TkWlRTranslate(dc.r, -cx, -cy);
+            TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (arcArr[i].angle2 > 0) ? TKWL_CCW : TKWL_CW);
+            TkWlRRestore(dc.r);
         }
 
         if (gcValues.arc_mode == ArcPieSlice)
-            nvgLineTo(dc.vg, cx, cy);
+            TkWlRLineTo(dc.r, cx, cy);
 
-        nvgClosePath(dc.vg);
-        if (!StippleFill(dc.vg, gc)) {
-            nvgFill(dc.vg);
+        TkWlRClosePath(dc.r);
+        if (!StippleFill(dc.r, gc)) {
+            TkWlRFill(dc.r);
         }
     }
 
