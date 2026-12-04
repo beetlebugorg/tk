@@ -11,6 +11,7 @@ namespace import -force tcltest::*
 tcltest::loadTestedCommands
 
 testConstraint wayland [expr {[tk windowingsystem] eq "wayland"}]
+testConstraint testsnapshot [llength [info commands testsnapshot]]
 
 test waylandTheme-1.1 {modern is the default theme on Wayland} -constraints {
     wayland
@@ -308,7 +309,7 @@ test waylandTheme-4.1 {the focus ring shows after a key moves the focus} -constr
     destroy .b
 } -result {1 0}
 
-test waylandTheme-5.1 {a posted menu: rows of the text height and 8 pixels} -constraints {
+test waylandTheme-5.1 {a posted menu: rows of the text height and 16 pixels} -constraints {
     wayland
 } -body {
     menu .m -tearoff 0
@@ -322,7 +323,7 @@ test waylandTheme-5.1 {a posted menu: rows of the text height and 8 pixels} -con
     expr {$row - [font metrics [.m cget -font] -linespace]}
 } -cleanup {
     destroy .m
-} -result 8
+} -result 16
 
 test waylandTheme-5.2 {the menu of a menubutton is as wide as the button} -constraints {
     wayland
@@ -358,6 +359,304 @@ test waylandTheme-5.3 {menus and option menus take the modern look} -constraints
     destroy .m .mb
     tk::colorscheme $saved
 } -result {{#fffdfa} 1 1}
+
+test waylandTheme-6.1 {a canvas in the dark scheme draws lines and text with the default -fill in the text color} -constraints {
+    wayland testsnapshot
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme dark
+    image create photo wt61
+    proc wt61Shot {} {
+	update
+	after 200 {set ::wt61Done 1}
+	vwait ::wt61Done
+	testsnapshot .wt61 wt61
+	list [wt61 get 30 10] [wt61 get 30 30]
+    }
+} -body {
+    canvas .wt61 -width 60 -height 40 -highlightthickness 0
+    pack .wt61
+    .wt61 create line 0 10 60 10 -width 6
+    .wt61 create line 0 30 60 30 -width 6 -fill red
+    .wt61 create text 10 10 -text -fill
+    set out [list [.wt61 itemcget 1 -fill] [.wt61 itemcget 2 -fill] \
+	    [.wt61 itemcget 3 -fill] [.wt61 itemcget 3 -text]]
+    lappend out {*}[wt61Shot]
+    tk::colorscheme light
+    lappend out {*}[wt61Shot]
+    join $out ,
+} -cleanup {
+    destroy .wt61
+    image delete wt61
+    rename wt61Shot {}
+    tk::colorscheme $saved
+    unset -nocomplain saved out ::wt61Done
+} -result {#000000,red,#000000,-fill,237 235 231,255 0 0,0 0 0,255 0 0}
+
+test waylandTheme-6.2 {a radio button with no indicator is a segment, unless -offrelief is set} -constraints {
+    wayland
+} -setup {
+    set v a
+    # Other test files (unixButton.test) leave sizes and a font for each
+    # radio button in the option database.  Options by name win over them.
+    radiobutton .wt62t
+    foreach o {-borderwidth -highlightthickness -font} {
+	lassign [.wt62t configure $o] - name - def
+	foreach w {wt62a wt62b wt62} {
+	    option add *$w.$name $def interactive
+	}
+    }
+    destroy .wt62t
+} -body {
+    radiobutton .wt62a -text Grid -variable v -value a -indicatoron 0
+    radiobutton .wt62b -text Grid -variable v -value b -indicatoron 0 \
+	    -offrelief flat
+    option add *wt62.offRelief flat interactive
+    radiobutton .wt62 -text Grid -variable v -value c -indicatoron 0
+    list [expr {[winfo reqwidth .wt62a] - [winfo reqwidth .wt62b]}] \
+	    [expr {[winfo reqheight .wt62a] - [winfo reqheight .wt62b]}] \
+	    [expr {[winfo reqwidth .wt62] - [winfo reqwidth .wt62b]}]
+} -cleanup {
+    destroy .wt62a .wt62b .wt62
+} -result {22 10 22}
+
+test waylandTheme-6.3 {a segmented control: the selected segment has the accent, the other the field color} -constraints {
+    wayland testsnapshot
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme light
+    set v a
+    image create photo wt63
+} -body {
+    frame .wt63
+    radiobutton .wt63.a -text One -variable v -value a -indicatoron 0
+    radiobutton .wt63.b -text Two -variable v -value b -indicatoron 0
+    pack .wt63.a .wt63.b -side left
+    pack .wt63
+    update
+    after 200 {set ::wt63Done 1}
+    vwait ::wt63Done
+    testsnapshot .wt63 wt63
+    set h [winfo height .wt63.a]
+    set xb [expr {[winfo x .wt63.b] + 5}]
+    # The middle of the left side of each segment, outside the text.
+    set out {}
+    foreach {x name} [list 5 accentColor $xb fieldColor] {
+	set want [winfo rgb . [option get .wt63.a $name [string totitle $name]]]
+	set got [wt63 get $x [expr {$h / 2}]]
+	set ok 1
+	foreach g $got w $want {
+	    if {abs($g - $w / 257) > 2} {
+		set ok 0
+	    }
+	}
+	lappend out $ok
+    }
+    set out
+} -cleanup {
+    destroy .wt63
+    image delete wt63
+    tk::colorscheme $saved
+    unset -nocomplain saved v h xb out x name want got ok g w ::wt63Done
+} -result {1 1}
+
+test waylandTheme-6.4 {a segmented control: one edge round the group, an inset fill, no divider next to the selection} -constraints {
+    wayland testsnapshot
+} -setup {
+    set saved [list [tk::colorscheme] [ttk::theme::modern::setContrast]]
+    image create photo wt64
+    # Tells if the pixel X Y of wt64 has the color of option NAME of W.
+    proc wt64Is {w x y name} {
+	set want [winfo rgb $w [option get $w $name [string totitle $name]]]
+	foreach g [wt64 get $x $y] c $want {
+	    if {abs($g - $c / 257) > 24} {
+		return 0
+	    }
+	}
+	return 1
+    }
+} -body {
+    set out {}
+    foreach {scheme contrast} {light normal dark normal light high} {
+	tk::colorscheme $scheme
+	ttk::theme::modern::setContrast $contrast
+	foreach sel {a b c} {
+	    set ::v $sel
+	    frame .wt64
+	    foreach s {a b c} {
+		radiobutton .wt64.$s -text "Seg $s" -variable v -value $s \
+		    -indicatoron 0
+		pack .wt64.$s -side left
+	    }
+	    pack .wt64
+	    update
+	    after 200 {set ::wt64Done 1}
+	    vwait ::wt64Done
+	    testsnapshot .wt64 wt64
+	    set h [winfo height .wt64.a]
+	    foreach s {a b c} {
+		set x0 [winfo x .wt64.$s]
+		set xm [expr {$x0 + [winfo width .wt64.$s] / 2}]
+		# The top edge of the group (2 pixels in) over each segment.
+		if {![wt64Is .wt64.$s $xm 2 borderColor]} {
+		    lappend out "$scheme $contrast $sel: no edge over $s"
+		}
+		# The fill of the selected segment starts 2 pixels inside the
+		# edge of the group: the field color shows between them.
+		if {$s eq $sel} {
+		    set x1 [expr {$x0 + ($s eq "a" ? 3 : 1)}]
+		    if {![wt64Is .wt64.$s $x1 [expr {$h / 2}] fieldColor]
+			    || ![wt64Is .wt64.$s $xm 3 fieldColor]
+			    || ![wt64Is .wt64.$s [expr {$x1 + 2}] \
+				[expr {$h / 2}] accentColor]
+			    || ![wt64Is .wt64.$s $xm 5 accentColor]} {
+			lappend out "$scheme $contrast $sel: no inset fill"
+		    }
+		}
+		# A divider on the left of a segment shows only when neither
+		# side is selected.
+		if {$s ne "a"} {
+		    set div [wt64Is .wt64.$s $x0 [expr {$h / 2}] borderColor]
+		    set prev [expr {$s eq "b" ? "a" : "b"}]
+		    set want [expr {$sel ne $s && $sel ne $prev}]
+		    if {$div != $want} {
+			lappend out "$scheme $contrast $sel: divider left of $s $div"
+		    }
+		}
+	    }
+	    destroy .wt64
+	}
+    }
+    set out
+} -cleanup {
+    destroy .wt64
+    image delete wt64
+    rename wt64Is {}
+    lassign $saved s c
+    ttk::theme::modern::setContrast $c
+    tk::colorscheme $s
+    unset -nocomplain saved s c out scheme contrast sel h x0 xm x1 div prev want ::v ::wt64Done
+} -result {}
+
+# The bold face of the default font does not load on Wayland yet (the
+# bold-font issue), so the label of 6.5 is not bold.  The test stays and
+# runs again when the bold face loads.
+testConstraint boldFace 0
+
+test waylandTheme-6.5 {a segmented control in high contrast: a bold label, no check mark} -constraints {
+    wayland testsnapshot boldFace
+} -setup {
+    set saved [list [tk::colorscheme] [ttk::theme::modern::setContrast]]
+    image create photo wt65
+    # The number of pixels of the selected segment that differ from its
+    # accent fill: the ink of its label.
+    proc wt65Ink {} {
+	set accent [winfo rgb .wt65.a [option get .wt65.a accentColor AccentColor]]
+	set w [winfo width .wt65.a]
+	set h [winfo height .wt65.a]
+	set n 0
+	for {set y 5} {$y < $h - 5} {incr y} {
+	    for {set x 5} {$x < $w - 5} {incr x} {
+		set d 0
+		foreach g [wt65 get $x $y] c $accent {
+		    incr d [expr {abs($g - $c / 257)}]
+		}
+		if {$d > 150} {
+		    incr n
+		}
+	    }
+	}
+	return $n
+    }
+} -body {
+    tk::colorscheme light
+    set ::v a
+    set ink {}
+    foreach contrast {normal high} {
+	ttk::theme::modern::setContrast $contrast
+	frame .wt65
+	radiobutton .wt65.a -text Week -variable v -value a -indicatoron 0
+	radiobutton .wt65.b -text Month -variable v -value b -indicatoron 0
+	pack .wt65.a .wt65.b -side left
+	pack .wt65
+	update
+	after 200 {set ::wt65Done 1}
+	vwait ::wt65Done
+	testsnapshot .wt65 wt65
+	lappend ink [wt65Ink]
+	# No mark in the space before the label.
+	set mark 0
+	for {set y 5} {$y < [winfo height .wt65.a] - 5} {incr y} {
+	    for {set x 5} {$x < 12} {incr x} {
+		if {[wt65 get $x $y] ne [wt65 get 5 5]} {
+		    set mark 1
+		}
+	    }
+	}
+	lappend ink $mark
+	destroy .wt65
+    }
+    lassign $ink normal m1 high m2
+    list [expr {$high > $normal * 1.15}] $m1 $m2
+} -cleanup {
+    destroy .wt65
+    image delete wt65
+    rename wt65Ink {}
+    lassign $saved s c
+    ttk::theme::modern::setContrast $c
+    tk::colorscheme $s
+    unset -nocomplain saved s c ink contrast normal high m1 m2 mark x y ::v ::wt65Done
+} -result {1 0 0}
+
+# For each entry of a torn-off menu, finds the pixel inside the entry (not
+# on its edges) that differs most in luma from the background of the entry
+# (the color at its left edge).  Returns "dark" when that pixel is darker
+# than the background, else "light".
+proc entryInk {t} {
+    image create photo wtSnap
+    testsnapshot $t wtSnap
+    set out {}
+    set last [$t index end]
+    for {set i 1} {$i <= $last} {incr i} {
+	set y0 [$t yposition $i]
+	set y1 [expr {$i == $last ? [image height wtSnap]
+		: [$t yposition [expr {$i + 1}]]}]
+	lassign [wtSnap get 2 [expr {($y0 + $y1) / 2}]] r g b
+	set bg [expr {0.299*$r + 0.587*$g + 0.114*$b}]
+	set best 0
+	for {set y [expr {$y0 + 2}]} {$y < $y1 - 2} {incr y} {
+	    for {set x 4} {$x < [image width wtSnap] - 4} {incr x} {
+		lassign [wtSnap get $x $y] r g b
+		set d [expr {0.299*$r + 0.587*$g + 0.114*$b - $bg}]
+		if {abs($d) > abs($best)} {
+		    set best $d
+		}
+	    }
+	}
+	lappend out [expr {$best < 0 ? "dark" : "light"}]
+    }
+    image delete wtSnap
+    return $out
+}
+
+test waylandTheme-7.1 {the text of an entry with its own background shows in the dark scheme} -constraints {
+    wayland
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme dark
+} -body {
+    menu .wt71 -tearoff 1
+    .wt71 add command -label "WWWWWWWW" -background yellow
+    .wt71 add command -label "WWWWWWWW" -background navy
+    set t [tk::TearOffMenu .wt71 10 10]
+    update
+    after 300
+    update
+    entryInk $t
+} -cleanup {
+    destroy .wt71 {*}[lsearch -all -inline [winfo children .] .tearoff*]
+    tk::colorscheme $saved
+} -result {dark light}
 
 # Run BODY in a child process with the variables of the environment in ENV
 # set (a dict; an empty value removes the variable), and give what it
@@ -807,6 +1106,39 @@ proc nearColor {a b {tol 12}} {
     }
     return 1
 }
+
+test waylandTheme-10.8 {the focus ring of a group of toolbuttons goes round the whole group} -constraints {
+    wayland testsnapshot
+} -setup {
+    ttk::frame .tg -padding 10
+    pack .tg
+    set ::tgv b
+    foreach v {a b c} {
+	ttk::radiobutton .tg.$v -text "Item $v" -style Toolbutton \
+	    -variable ::tgv -value $v
+	pack .tg.$v -side left
+    }
+    update
+    focus -force .tg.c
+    event generate .tg.c <<TraverseIn>>
+    update
+    after 100 {set ::wt108 1}
+    vwait ::wt108
+    image create photo tgShot
+} -body {
+    set ring [rgb8 [ttk::style lookup . -focuscolor]]
+    set out {}
+    foreach v {a b c} {
+	testsnapshot .tg.$v tgShot
+	lappend out [nearColor [tgShot get [expr {[image width tgShot] / 2}] 0] $ring]
+    }
+    # No ring between two segments.
+    lappend out [nearColor [tgShot get 0 [expr {[image height tgShot] / 2}]] $ring]
+} -cleanup {
+    image delete tgShot
+    destroy .tg
+    unset -nocomplain ::tgv ::wt108 ring out
+} -result {1 1 1 0}
 
 test waylandTheme-10.9 {a check button has a ring round its box and no dotted focus box; the switch style} -constraints {
     wayland testsnapshot

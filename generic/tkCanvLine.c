@@ -330,6 +330,7 @@ CreateLine(
     if (LineCoords(interp, canvas, itemPtr, i, objv) != TCL_OK) {
 	goto error;
     }
+    itemPtr->redraw_flags |= TK_ITEM_DEFAULT_FILL;
     if (ConfigureLine(interp, canvas, itemPtr, objc-i, objv+i, 0) == TCL_OK) {
 	return TCL_OK;
     }
@@ -488,6 +489,7 @@ ConfigureLine(
 	    objv, linePtr, flags)) {
 	return TCL_ERROR;
     }
+    TkCanvNoteFill(itemPtr, objc, objv);
 
     /*
      * A few of the options require additional processing, such as graphics
@@ -851,6 +853,8 @@ DisplayLine(
     double linewidth;
     Tcl_Size numPoints;
     Tk_State state = itemPtr->state;
+    unsigned long defaultPixel;
+    int defaultFill;
 
     if (!linePtr->numPoints || (linePtr->outline.gc == NULL)) {
 	return;
@@ -908,6 +912,25 @@ DisplayLine(
 	Tk_CanvasSetOffset(canvas, linePtr->arrowGC,
 		&linePtr->outline.tsoffset);
     }
+
+    /*
+     * A line with the default -fill, in its normal color, can get the
+     * default color of the platform.  The GCs are shared: give them their
+     * color again at the end.
+     */
+
+    defaultFill = linePtr->outline.color != NULL
+	    && !((Canvas(canvas)->currentItemPtr == itemPtr
+	    && linePtr->outline.activeColor != NULL)
+	    || (state == TK_STATE_DISABLED
+	    && linePtr->outline.disabledColor != NULL))
+	    && TkCanvDefaultFill(canvas, itemPtr, &defaultPixel);
+    if (defaultFill) {
+	XSetForeground(display, linePtr->outline.gc, defaultPixel);
+	if (linePtr->arrowGC != NULL) {
+	    XSetForeground(display, linePtr->arrowGC, defaultPixel);
+	}
+    }
     if (numPoints > 1) {
 	XDrawLines(display, drawable, linePtr->outline.gc, pointPtr, (int)numPoints,
 		CoordModeOrigin);
@@ -939,6 +962,14 @@ DisplayLine(
     }
     if (Tk_ResetOutlineGC(canvas, itemPtr, &linePtr->outline)) {
 	XSetTSOrigin(display, linePtr->arrowGC, 0, 0);
+    }
+    if (defaultFill) {
+	XSetForeground(display, linePtr->outline.gc,
+		linePtr->outline.color->pixel);
+	if (linePtr->arrowGC != NULL) {
+	    XSetForeground(display, linePtr->arrowGC,
+		    linePtr->outline.color->pixel);
+	}
     }
 }
 

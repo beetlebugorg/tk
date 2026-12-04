@@ -1911,6 +1911,100 @@ TkRotatePoint(
     *yPtr = originY - x * sine + y * cosine;
 }
 
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkCanvNoteFill --
+ *
+ *	Clears the flag TK_ITEM_DEFAULT_FILL of a text or a line item when
+ *	the options OBJV (pairs of a name and a value) set -fill.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Can change the redraw_flags of the item.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkCanvNoteFill(
+    Tk_Item *itemPtr,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tcl_Size i;
+
+    for (i = 0; i < objc; i += 2) {
+	Tcl_Size length;
+	const char *name = Tcl_GetStringFromObj(objv[i], &length);
+
+	if (length >= 2 && strncmp(name, "-fill", length) == 0) {
+	    itemPtr->redraw_flags &= ~TK_ITEM_DEFAULT_FILL;
+	    return;
+	}
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkCanvDefaultFill --
+ *
+ *	Tells if a text or a line item with the default -fill gets the
+ *	default color of the platform, and which.
+ *
+ * Results:
+ *	1 and the pixel in *pixelPtr when the item has the default -fill and
+ *	the platform has a color for it, else 0.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkCanvDefaultFill(
+    Tk_Canvas canvas,
+    Tk_Item *itemPtr,
+    unsigned long *pixelPtr)
+{
+    if (!(itemPtr->redraw_flags & TK_ITEM_DEFAULT_FILL)) {
+	return 0;
+    }
+    return TkpCanvasDefaultFill(canvas, pixelPtr);
+}
+
+#ifndef TK_USE_WAYLAND
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkpCanvasDefaultFill --
+ *
+ *	The default color of a text or a line item with the default -fill.
+ *	This default gives none: the item has the color of its -fill.
+ *
+ * Results:
+ *	0.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkpCanvasDefaultFill(
+    TCL_UNUSED(Tk_Canvas),
+    TCL_UNUSED(unsigned long *))
+{
+    return 0;
+}
+#endif /* not TK_USE_WAYLAND */
+
 /*
  * Local Variables:
  * mode: c
