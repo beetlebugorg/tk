@@ -710,16 +710,23 @@ XGetImage(
  *
  * XCopyArea --
  *
- *      Intercepts Tk's internal double‑buffering presentation sentinels
- *      and handles them without introducing raw OpenGL state mutations.
- *      All other calls are no‑ops; actual drawing is performed through
- *      the NanoVG‑based rendering pipeline.
+ *      Copies a rectangle of pixels from one drawable to another.  The
+ *      source and the destination can be windows or pixmaps, and they can
+ *      share a framebuffer (a scroll inside one toplevel).
+ *
+ *      The pixels of the source go first to a new texture with
+ *      glCopyTexImage2D, in the GL context of the source.  NanoVG then
+ *      draws that texture into the destination, in the GL context of the
+ *      destination, so the copy follows the clipping of the destination
+ *      as any other drawing does.  The texture is shared between the GL
+ *      contexts of all windows.  A fence makes the destination context
+ *      wait until the texture is complete.
  *
  * Results:
  *      Always returns Success.
  *
  * Side effects:
- *      None (the function is a synchronization pass‑through).
+ *      Draws into the destination drawable.
  *
  *----------------------------------------------------------------------
  */
@@ -727,24 +734,140 @@ XGetImage(
 int
 XCopyArea(
           TCL_UNUSED(Display *), /* display */
-          TCL_UNUSED(Drawable), /* src */
-          TCL_UNUSED(Drawable), /* dst */
-          TCL_UNUSED(GC), /* gc */
-          TCL_UNUSED(int), /* src_x */
-          TCL_UNUSED(int), /* src_y */
+          Drawable src,
+          Drawable dst,
+          GC gc,
+          int src_x,
+          int src_y,
           unsigned int width,
           unsigned int height,
-          TCL_UNUSED(int), /* dest_x */
-          TCL_UNUSED(int)) /* dest_y */
+          int dest_x,
+          int dest_y)
 {
+    TkWaylandDrawingContext dc;
+    GLFWwindow *glfwWindow;
+    NVGLUframebuffer *fb;
+    NVGpaint paint;
+    GLuint texture;
+    GLsync sync;
+    int fbW, fbH, srcX, srcY, maxW, maxH, w, h, x0, y0, x1, y1, imageId;
+    float scale;
+
     /*
-     * Safely intercept and isolate Tk's internal presentation sentinels.
-     * Returning Success here maintains stable startup window geometry.
+     * This also returns at once for the calls of Tk with a size of -1.
      */
-    if ((int)width == -1 && (int)height == -1) {
+
+    if (width == 0 || height == 0
+            || width > (unsigned int)INT_MAX
+            || height > (unsigned int)INT_MAX) {
+        return Success;
+    }
+    if (!GetFramebuffer(src, &glfwWindow, &fb, &fbW, &fbH, &scale,
+            &srcX, &srcY)) {
         return Success;
     }
 
+    /*
+     * Clip the source rectangle to the framebuffer, in window coordinates,
+     * and move the destination by the same amount.
+     */
+
+    srcX += src_x;
+    srcY += src_y;
+    w = (int)width;
+    h = (int)height;
+    maxW = (int)(fbW / scale);
+    maxH = (int)(fbH / scale);
+    if (srcX < 0) {
+        dest_x -= srcX;
+        w += srcX;
+        srcX = 0;
+    }
+    if (srcY < 0) {
+        dest_y -= srcY;
+        h += srcY;
+        srcY = 0;
+    }
+    if (w > maxW - srcX) {
+        w = maxW - srcX;
+    }
+    if (h > maxH - srcY) {
+        h = maxH - srcY;
+    }
+    if (w <= 0 || h <= 0) {
+        return Success;
+    }
+
+    /* The rectangle in framebuffer pixels. */
+    x0 = (int)lroundf(srcX * scale);
+    y0 = (int)lroundf(srcY * scale);
+    x1 = (int)lroundf((srcX + w) * scale);
+    y1 = (int)lroundf((srcY + h) * scale);
+    if (x1 > fbW) x1 = fbW;
+    if (y1 > fbH) y1 = fbH;
+    if (x1 <= x0 || y1 <= y0) {
+        return Success;
+    }
+
+    /*
+     * Copy the source pixels to a new texture.  GL rows go from the bottom
+     * up, so the first row of the texture is the bottom row of the
+     * rectangle.
+     */
+
+    glfwMakeContextCurrent(glfwWindow);
+    nvgluBindFramebuffer(fb);
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, x0, fbH - y1, x1 - x0,
+            y1 - y0, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    nvgluBindFramebuffer(NULL);
+    sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    glFlush();
+
+    if (TkWaylandBeginDraw(dst, gc, &dc) != TCL_OK) {
+        glDeleteSync(sync);
+        glDeleteTextures(1, &texture);
+        return Success;
+    }
+    glWaitSync(sync, 0, GL_TIMEOUT_IGNORED);
+    glDeleteSync(sync);
+
+    /*
+     * Draw the texture in place of the destination pixels, as a copy
+     * does: with no blend and with no antialiased edge.  The texture has
+     * the pixels of NanoVG, which have a premultiplied alpha.
+     */
+
+    imageId = nvglCreateImageFromHandleGLES3(dc.vg, texture, x1 - x0,
+            y1 - y0, NVG_IMAGE_FLIPY | NVG_IMAGE_PREMULTIPLIED
+            | NVG_IMAGE_NODELETE);
+    if (imageId > 0) {
+        nvgGlobalCompositeOperation(dc.vg, NVG_COPY);
+        nvgShapeAntiAlias(dc.vg, 0);
+        paint = nvgImagePattern(dc.vg, (float)dest_x, (float)dest_y,
+                (float)w, (float)h, 0.0f, imageId, 1.0f);
+        nvgBeginPath(dc.vg);
+        nvgRect(dc.vg, (float)dest_x, (float)dest_y, (float)w, (float)h);
+        nvgFillPaint(dc.vg, paint);
+        nvgFill(dc.vg);
+    }
+
+    /*
+     * As in TkpPutRGBAImage: NanoVG draws the texture in
+     * TkWaylandEndDraw, so delete it only after that.
+     */
+
+    TkWaylandEndDraw(&dc);
+    if (imageId > 0) {
+        nvgDeleteImage(dc.vg, imageId);
+    }
+    glDeleteTextures(1, &texture);
     return Success;
 }
 
