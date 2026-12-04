@@ -36,8 +36,9 @@ When --enable-wayland is given, configure:
     X11-only. Xft in particular has no role in a Wayland build.
   - builds the sources in ../wayland (WAYLAND_OBJS / WAYLAND_SRCS in
     Makefile.in) instead of the X11 objects, plus the bundled
-    NanoVG renderer (wayland/nanovg.c) and the xdg-shell / xdg-output
-    protocol sources (xdg-shell-protocol.c, xdg-output-protocol.c).
+    NanoVG renderer (wayland/nanovg.c) and the xdg-shell / xdg-output /
+    text-input-v3 protocol sources (xdg-shell-protocol.c,
+    xdg-output-protocol.c, text-input-unstable-v3-protocol.c).
   - links with -Wl,-Bsymbolic-functions (WAYLAND_LDFLAGS).
 
 Rendering, fonts, and text follow the same split. Drawing goes
@@ -55,10 +56,12 @@ Keyboard handling uses xkbcommon. Menus and popups use wl_subsurface
 and wl_shm. Decorations are client-side, via libdecor. The system
 tray / status-notifier support uses sd-bus (libsystemd).
 
-Input methods do NOT use the Wayland text-input protocol. IME /
-preedit support is via IBus over D-Bus (IBus is the default on
-GNOME / RHEL / Fedora / Ubuntu; the Fcitx 5 IBus-compatible
-front-end is only partial compatibility). 
+Input methods use the Wayland text-input protocol (text-input-v3)
+when the compositor has it: the compositor runs the input method
+and sends the preedit and commit strings to Tk. If the compositor
+does not have the protocol, IME / preedit support is via IBus over
+D-Bus (IBus is the default on GNOME / RHEL / Fedora / Ubuntu; the
+Fcitx 5 IBus-compatible front-end is only partial compatibility).
 
 Dependencies
 ------------

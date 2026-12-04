@@ -814,9 +814,8 @@ TkWaylandKeyCleanup() {
  * context for each Tk toplevel, then forwards committed text to the focused
  * text widget via a Tcl command.
  *
- * We use the direct D-Bus connection rather than the Wayland text-input
- * protocols because those would require managing a separate Wayland surface
- * with GLFW, which is complex and fragile.
+ * Tk uses this D-Bus connection only if the compositor does not have the
+ * text-input-v3 protocol.  See the text-input code at the end of this file.
  *
  * IBus D-Bus signal signatures (real wire format):
  *
