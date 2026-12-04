@@ -188,6 +188,9 @@ static Tcl_ObjCmdProc2 TestwrapperObjCmd;
 #if !(defined(_WIN32) || defined(MAC_OSX_TK) || defined(__CYGWIN__) || defined(TK_USE_WAYLAND))
 static Tcl_ObjCmdProc2 TestxfocusObjCmd;
 #endif
+#if defined(TK_USE_WAYLAND)
+static Tcl_ObjCmdProc2 TestwaylandfdObjCmd;
+#endif
 static void		TrivialCmdDeletedProc(void *clientData);
 static Tcl_ObjCmdProc2 TrivialConfigObjCmd;
 static void		TrivialEventProc(void *clientData,
@@ -282,6 +285,9 @@ Tktest_Init(
 	    Tk_MainWindow(interp), NULL);
     Tcl_CreateObjCommand2(interp, "testxfocus", TestxfocusObjCmd,
 	    Tk_MainWindow(interp), NULL);
+#else
+    Tcl_CreateObjCommand2(interp, "testwaylandfd", TestwaylandfdObjCmd,
+	    NULL, NULL);
 #endif
 #endif /* _WIN32 */
 
@@ -2086,6 +2092,39 @@ TestwrapperObjCmd(
     }
     return TCL_OK;
 }
+
+#if defined(TK_USE_WAYLAND)
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandfdObjCmd --
+ *
+ *	Usage: testwaylandfd reuse.  Closes a descriptor that the Tcl
+ *	notifier watches for the Wayland port, puts a regular file on its
+ *	number, drops the watch, and runs the event loop.
+ *
+ * Results:
+ *	1 if the run ended, 0 if the file could not take the number.  A
+ *	crash is the failure.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandfdObjCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    if (objc != 2 || strcmp(Tcl_GetString(objv[1]), "reuse") != 0) {
+	Tcl_WrongNumArgs(interp, 1, objv, "reuse");
+	return TCL_ERROR;
+    }
+    Tcl_SetObjResult(interp, Tcl_NewIntObj(TkWlTestFdReuse()));
+    return TCL_OK;
+}
+#endif
 
 /*
  *----------------------------------------------------------------------
