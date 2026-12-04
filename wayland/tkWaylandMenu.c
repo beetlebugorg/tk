@@ -4395,6 +4395,30 @@ TkpDisplayMenu(
 /*
  *----------------------------------------------------------------------
  *
+ * TkWaylandMenuEventuallyRedraw --
+ *
+ *     Called by TkEventuallyRedrawMenu for a menu with no mapped window:
+ *     if the menu is posted in a popup, redraw the popup when idle.  So
+ *     a change by a script, such as "$m activate 1" from the keys of
+ *     tk.tcl, shows in the popup.
+ *
+ *----------------------------------------------------------------------
+ */
+
+MODULE_SCOPE void
+TkWaylandMenuEventuallyRedraw(
+    TkMenu *menuPtr)
+{
+    if (MenuStackFindLevel(menuPtr) < 0) {
+        return;
+    }
+    Tcl_CancelIdleCall((Tcl_IdleProc *)TkpDisplayMenu, menuPtr);
+    Tcl_DoWhenIdle((Tcl_IdleProc *)TkpDisplayMenu, menuPtr);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * TkWaylandMenuRedrawActive --
  *
  *     Force a redraw of the currently active menu popup.
