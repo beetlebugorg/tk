@@ -52,9 +52,35 @@ extern TkWlWindow *mainWlWindow;
  *                        label.
  */
 #define MENU_PAD_LEFT           8
-#define MENU_INDICATOR_GAP      6
+#define MENU_INDICATOR_GAP      8
 #define MENU_ACCEL_GAP          16
 #define MENU_PAD_RIGHT          8
+
+/*
+ * The look of a posted menu (a MAIN_MENU in a popup).  The values come
+ * from one spacing scale: 2, 4, 8, 12, and 16 pixels.
+ *   MENU_INSET      - space between the edge of the popup and the
+ *                     menu, on each side.  The fill of the active entry
+ *                     stays inside it, clear of the round corners.  The
+ *                     popup has this space; the geometry of the menu,
+ *                     which scripts read, does not.
+ *   MENU_ITEM_PAD   - more space above and below the label of an entry.
+ *   MENU_ACTIVE_RADIUS - radius of the fill of the active entry.
+ *   MENU_RADIUS     - radius of the box of a check entry.
+ *   MENU_SEP_INSET  - space at each end of a separator line.
+ *   MENU_SEP_HEIGHT - height of a separator entry: the line with space
+ *                     above and below it.
+ */
+#define MENU_INSET              4
+#define MENU_ITEM_PAD           4
+#define MENU_RADIUS             4
+#define MENU_ACTIVE_RADIUS      5
+#define MENU_SEP_INSET          8
+#define MENU_SEP_HEIGHT         9
+#define MenuIsPosted(menuPtr)   ((menuPtr)->menuType == MAIN_MENU)
+#define MenuPad(menuPtr)        (MenuIsPosted(menuPtr) ? MENU_INSET : 0)
+#define MenuPopupWidth(menuPtr) ((menuPtr)->totalWidth + 2 * MenuPad(menuPtr))
+#define MenuPopupHeight(menuPtr) ((menuPtr)->totalHeight + 2 * MenuPad(menuPtr))
 
 /*
  * Size of the check/radio indicator for an entry of the given total height.
@@ -67,7 +93,7 @@ MenuIndicatorSize(int isCheck, int entryHeight)
     int size = ((isCheck ? 65 : 75) * entryHeight) / 100;
 
     if (size < 10) size = 10;
-    if (size > 22) size = 22;
+    if (size > 16) size = 16;
     return size;
 }
 
@@ -127,6 +153,7 @@ MODULE_SCOPE int TkWaylandLoadNamedFontIntoContext(TkWlRenderer *rd, const char 
 MODULE_SCOPE void TkWaylandDrawMenuText(TkWlRenderer *rd, Tk_Font tkfont,
                 float x, float y, const char *text, int len, TkWlColor color);
 MODULE_SCOPE void TkWaylandPopupDrawBorderWithShadow(TkWaylandPopup *popup);
+MODULE_SCOPE int TkWaylandPopupDrawFrame(TkWaylandPopup *popup, TkWlColor bg);
 MODULE_SCOPE int TkWaylandMenubarActivateFirst(TkWindow *winPtr);
 MODULE_SCOPE void TkWaylandMenubarMove(TkWindow *winPtr, int direction);
 MODULE_SCOPE TkWaylandPixmap* TkWaylandPixmapFromPixmap(Pixmap pixmap);
@@ -901,6 +928,9 @@ TkpComputeStandardMenuGeometry(TkMenu *menuPtr)
         if (mePtr->type == SEPARATOR_ENTRY) {
             GetMenuSeparatorGeometry(menuPtr, mePtr, tkfont, fmPtr,
                                      &width, &height);
+            if (MenuIsPosted(menuPtr)) {
+                height = MENU_SEP_HEIGHT;
+            }
             mePtr->height = height;
         } else if (mePtr->type == TEAROFF_ENTRY) {
             GetTearoffEntryGeometry(menuPtr, mePtr, tkfont, fmPtr,
@@ -923,6 +953,9 @@ TkpComputeStandardMenuGeometry(TkMenu *menuPtr)
                 accelWidth = width;
             }
             mePtr->height += 2 * activeBorderWidth + MENU_DIVIDER_HEIGHT;
+            if (MenuIsPosted(menuPtr)) {
+                mePtr->height += 2 * MENU_ITEM_PAD;
+            }
         }
         mePtr->y = y;
         y += mePtr->height;
@@ -2022,6 +2055,22 @@ DrawMenuEntryBackground(
         fillColor = border ? TkWaylandXColorToColor(Tk_3DBorderColor(border)) : defaultBg;
     }
 
+    /*
+     * In a posted menu, the popup has the fill of the menu already.  An
+     * entry fills its place only when it is active (a fill with round
+     * corners, inside the inset of the menu), or when it has its own
+     * -background.
+     */
+    if (MenuIsPosted(menuPtr)) {
+        if (mePtr->state == ENTRY_ACTIVE || mePtr->borderPtr != NULL) {
+            TkWlRBeginPath(rd);
+            TkWlRRoundedRect(rd, x, y, width, height, MENU_ACTIVE_RADIUS);
+            TkWlRFillColor(rd, fillColor);
+            TkWlRFill(rd);
+        }
+        return;
+    }
+
     /* Fill background. */
     TkWlRBeginPath(rd);
     TkWlRRect(rd, x, y, width, height);
@@ -2108,6 +2157,27 @@ DrawMenuEntryAccelerator(
             - MENU_PAD_RIGHT;
         py = y + (height - arrowH)/2;
 
+        if (MenuIsPosted(menuPtr)) {
+            /*
+             * A chevron: two strokes with round ends that meet at a
+             * point, 4 pixels wide and 8 pixels high.
+             */
+            float cx = px + arrowW / 2.0f, cy = y + height / 2.0f;
+
+            TkWlRBeginPath(rd);
+            TkWlRMoveTo(rd, cx - 2.0f, cy - 4.0f);
+            TkWlRLineTo(rd, cx + 2.0f, cy);
+            TkWlRLineTo(rd, cx - 2.0f, cy + 4.0f);
+            TkWlRLineCap(rd, TKWL_ROUND);
+            TkWlRLineJoin(rd, TKWL_ROUND);
+            TkWlRStrokeWidth(rd, 1.5f);
+            TkWlRStrokeColor(rd, textColor);
+            TkWlRStroke(rd);
+            TkWlRLineCap(rd, TKWL_BUTT);
+            TkWlRLineJoin(rd, TKWL_MITER);
+            return;
+        }
+
         /* Draw cascade arrow as filled triangle using NanoVG. */
         TkWlRBeginPath(rd);
         TkWlRMoveTo(rd, px, py);
@@ -2138,6 +2208,14 @@ DrawMenuEntryAccelerator(
         }
 
         ty = y + (height + fmPtr->ascent - fmPtr->descent) / 2;
+
+        /*
+         * In a posted menu, the accelerator is dimmer than the label, so
+         * that the label reads first.
+         */
+        if (MenuIsPosted(menuPtr) && mePtr->state != ENTRY_DISABLED) {
+            textColor.a *= 0.6f;
+        }
 
         /* Always use NVG directly. */
         WaylandFont *fontPtr = (WaylandFont *)tkfont;
@@ -2255,6 +2333,50 @@ DrawMenuEntryIndicator(
     TkWlColor edgeColor = markColor;
 
     edgeColor.a *= 0.6f;
+    if (MenuIsPosted(menuPtr)) {
+        /*
+         * A posted menu: the box has round corners and sits on whole
+         * pixels.  The mark is a stroke with round ends, and the dot of
+         * a radio entry is half the size of its circle.
+         */
+        float bx = floorf(left - size / 2.0f);
+        float by = floorf(top - size / 2.0f);
+        float fs = (float) size;
+
+        edgeColor.a = markColor.a * 0.5f;
+        TkWlRBeginPath(rd);
+        if (isCheck) {
+            TkWlRRoundedRect(rd, bx + 0.5f, by + 0.5f, fs - 1.0f, fs - 1.0f,
+                    MENU_RADIUS - 0.5f);
+        } else {
+            TkWlRCircle(rd, bx + fs / 2.0f, by + fs / 2.0f, fs / 2.0f - 0.5f);
+        }
+        TkWlRFillColor(rd, bgColor);
+        TkWlRFill(rd);
+        TkWlRStrokeWidth(rd, 1.0f);
+        TkWlRStrokeColor(rd, edgeColor);
+        TkWlRStroke(rd);
+        if (mePtr->entryFlags & ENTRY_SELECTED) {
+            TkWlRBeginPath(rd);
+            if (isCheck) {
+                TkWlRMoveTo(rd, bx + fs * 0.25f, by + fs * 0.52f);
+                TkWlRLineTo(rd, bx + fs * 0.43f, by + fs * 0.70f);
+                TkWlRLineTo(rd, bx + fs * 0.76f, by + fs * 0.32f);
+                TkWlRLineCap(rd, TKWL_ROUND);
+                TkWlRLineJoin(rd, TKWL_ROUND);
+                TkWlRStrokeWidth(rd, 2.0f);
+                TkWlRStrokeColor(rd, markColor);
+                TkWlRStroke(rd);
+                TkWlRLineCap(rd, TKWL_BUTT);
+                TkWlRLineJoin(rd, TKWL_MITER);
+            } else {
+                TkWlRCircle(rd, bx + fs / 2.0f, by + fs / 2.0f, fs / 4.0f);
+                TkWlRFillColor(rd, markColor);
+                TkWlRFill(rd);
+            }
+        }
+        return;
+    }
     if (isCheck) {
         TkWlRBeginPath(rd);
         TkWlRRect(rd,
@@ -2342,6 +2464,28 @@ DrawMenuSeparator(
     int height)
 {
     if (menuPtr->menuType == MENUBAR) {
+        return;
+    }
+
+    if (MenuIsPosted(menuPtr)) {
+        /*
+         * A hairline in the color of the text at a low alpha, on the
+         * half pixel so that it covers one row, with space at each end.
+         */
+        TkWlColor lineColor = TkWlRGBA(0, 0, 0, 255);
+        float ly = floorf(y + height / 2.0f) + 0.5f;
+
+        if (menuPtr->fgPtr) {
+            lineColor = TkWaylandXColorToColor(
+                    Tk_GetColorFromObj(menuPtr->tkwin, menuPtr->fgPtr));
+        }
+        lineColor.a *= 0.16f;
+        TkWlRBeginPath(rd);
+        TkWlRMoveTo(rd, x + MENU_SEP_INSET, ly);
+        TkWlRLineTo(rd, x + width - MENU_SEP_INSET, ly);
+        TkWlRStrokeWidth(rd, 1.0f);
+        TkWlRStrokeColor(rd, lineColor);
+        TkWlRStroke(rd);
         return;
     }
 
@@ -2719,8 +2863,11 @@ DrawMenuEntryLabel(
         }
     }
 
-    /* Disabled overlay. */
-    if (mePtr->state == ENTRY_DISABLED) {
+    /*
+     * Disabled overlay.  A posted menu shows a disabled entry by the
+     * color of its text only.
+     */
+    if (mePtr->state == ENTRY_DISABLED && !MenuIsPosted(menuPtr)) {
         TkWlRBeginPath(rd);
         TkWlRRect(rd, (float)x, (float)y, (float)width, (float)height);
         TkWlRFillColor(rd, TkWlRGBA(200, 200, 200, 128));
@@ -2914,11 +3061,11 @@ TkpPostMenu(
         index = menuPtr->numEntries - 1;
     }
     if (index >= 0 && index < menuPtr->numEntries && menuPtr->entries[index]) {
-        y -= menuPtr->entries[index]->y;
+        y -= menuPtr->entries[index]->y + MenuPad(menuPtr);
     }
 
-    popupW = menuPtr->totalWidth;
-    popupH = menuPtr->totalHeight;
+    popupW = MenuPopupWidth(menuPtr);
+    popupH = MenuPopupHeight(menuPtr);
     if (popupW <= 0) popupW = 1;
     if (popupH <= 0) popupH = 1;
 
@@ -3057,8 +3204,8 @@ TkpMenuButtonPostMenu(
     btnH = Tk_Height((Tk_Window)buttonWin);
 
     TkRecomputeMenu(menuPtr);
-    popupW = menuPtr->totalWidth;
-    popupH = menuPtr->totalHeight;
+    popupW = MenuPopupWidth(menuPtr);
+    popupH = MenuPopupHeight(menuPtr);
     if (popupW <= 0) popupW = 1;
     if (popupH <= 0) popupH = 1;
 
@@ -3303,11 +3450,14 @@ MenuEnsureActiveVisible(
         return;
     }
 
+    /* The entries show in the popup less the inset at the top and bottom. */
+    int viewH = entry->viewportH - 2 * MenuPad(menuPtr);
+
     if (mePtr->y < entry->scrollOffset) {
         MenuScrollBy(level, mePtr->y - entry->scrollOffset);
-    } else if (mePtr->y + mePtr->height > entry->scrollOffset + entry->viewportH) {
+    } else if (mePtr->y + mePtr->height > entry->scrollOffset + viewH) {
         MenuScrollBy(level,
-            (mePtr->y + mePtr->height) - (entry->scrollOffset + entry->viewportH));
+            (mePtr->y + mePtr->height) - (entry->scrollOffset + viewH));
     }
 }
 
@@ -3340,7 +3490,7 @@ MenuTranslateYForHitTest(
     if (!entry) {
         return y;
     }
-    return y + entry->scrollOffset;
+    return y + entry->scrollOffset - MenuPad(entry->menuPtr);
 }
 
 /*
@@ -4103,11 +4253,8 @@ MenuDrawIntoPopup(
         bgColor = TkWaylandXColorToColor(bgColorX);
     }
 
-    /* Draw background. */
-    TkWlRBeginPath(rd);
-    TkWlRRect(rd, 0, 0, (float)menuW, (float)menuH);
-    TkWlRFillColor(rd, bgColor);
-    TkWlRFill(rd);
+    /* Draw the background: round, with a shadow, for a posted menu. */
+    TkWaylandPopupDrawFrame(popup, bgColor);
 
     /*
      * Look up this menu's scroll state (if any) on the menu stack. Entries
@@ -4121,8 +4268,16 @@ MenuDrawIntoPopup(
     MenuStackEntry *stackEntry = (menuLevel >= 0) ? &menuStack[menuLevel] : NULL;
     int scrollOffset = stackEntry ? stackEntry->scrollOffset : 0;
 
+    int pad = MenuPad(menuPtr);
+
     TkWlRSave(rd);
-    TkWlRScissor(rd, 0, 0, (float)menuW, (float)menuH);
+    if (scrollOffset != 0) {
+        TkWlRScissor(rd, 0, (float)pad, (float)menuW,
+                (float)(menuH - 2 * pad));
+    } else {
+        TkWlRScissor(rd, 0, 0, (float)menuW, (float)menuH);
+    }
+    TkWlRTranslate(rd, (float)pad, (float)pad);
     if (scrollOffset != 0) {
         TkWlRTranslate(rd, 0, (float)-scrollOffset);
     }
@@ -4836,8 +4991,8 @@ MenuMouseClick(
                         MenuStackPop(level + 1);
 
                         TkRecomputeMenu(cascadePtr);
-                        cascadeW = cascadePtr->totalWidth;
-                        cascadeH = cascadePtr->totalHeight;
+                        cascadeW = MenuPopupWidth(cascadePtr);
+                        cascadeH = MenuPopupHeight(cascadePtr);
                         if (cascadeW <= 0) cascadeW = 1;
                         if (cascadeH <= 0) cascadeH = 1;
 
@@ -5029,8 +5184,8 @@ MenuMouseMotion(
                      * case flip to the left, aligned with the entry.
                      */
                     TkRecomputeMenu(cascadePtr);
-                    cascadeW = cascadePtr->totalWidth;
-                    cascadeH = cascadePtr->totalHeight;
+                    cascadeW = MenuPopupWidth(cascadePtr);
+                    cascadeH = MenuPopupHeight(cascadePtr);
                     if (cascadeW <= 0) cascadeW = 1;
                     if (cascadeH <= 0) cascadeH = 1;
 
@@ -5265,8 +5420,8 @@ TkWaylandMenubarHandleClick(
                 int cascadeW, cascadeH;
 
                 TkRecomputeMenu(cascadePtr);
-                cascadeW = cascadePtr->totalWidth;
-                cascadeH = cascadePtr->totalHeight;
+                cascadeW = MenuPopupWidth(cascadePtr);
+                cascadeH = MenuPopupHeight(cascadePtr);
                 if (cascadeW <= 0) cascadeW = 1;
                 if (cascadeH <= 0) cascadeH = 1;
 
@@ -5417,7 +5572,7 @@ TkWaylandMenuHandlePointerMotion(
         MenuStackEntry *entry = &menuStack[i];
         if (x >= entry->x && x < entry->x + entry->w &&
             y >= entry->y && y < entry->y + entry->h) {
-            int localX = x - entry->x;
+            int localX = x - entry->x - MenuPad(entry->menuPtr);
             int localY = y - entry->y;
 
             DEBUG_LOG("TkWaylandMenuHandlePointerMotion: hit stack entry %d at (%d,%d) size %dx%d",
@@ -5491,7 +5646,7 @@ TkWaylandMenuHandlePointerButton(
         MenuStackEntry *entry = &menuStack[i];
         if (x >= entry->x && x < entry->x + entry->w &&
             y >= entry->y && y < entry->y + entry->h) {
-            int localX = x - entry->x;
+            int localX = x - entry->x - MenuPad(entry->menuPtr);
             int localY = y - entry->y;
             int tkButton = (button == BTN_LEFT) ? 1 : 3;
 
@@ -5729,8 +5884,8 @@ TkWaylandMenuOpenCascade(
 
     /* Compute cascade position. */
     TkRecomputeMenu(cascadePtr);
-    cascadeW = cascadePtr->totalWidth;
-    cascadeH = cascadePtr->totalHeight;
+    cascadeW = MenuPopupWidth(cascadePtr);
+    cascadeH = MenuPopupHeight(cascadePtr);
     if (cascadeW <= 0) cascadeW = 1;
     if (cascadeH <= 0) cascadeH = 1;
 
@@ -6127,8 +6282,8 @@ MenubarPostCascadeAtEntry(
     cascadePtr = menuRefPtr->menuPtr;
 
     TkRecomputeMenu(cascadePtr);
-    cascadeW = cascadePtr->totalWidth;
-    cascadeH = cascadePtr->totalHeight;
+    cascadeW = MenuPopupWidth(cascadePtr);
+    cascadeH = MenuPopupHeight(cascadePtr);
     if (cascadeW <= 0) cascadeW = 1;
     if (cascadeH <= 0) cascadeH = 1;
 
