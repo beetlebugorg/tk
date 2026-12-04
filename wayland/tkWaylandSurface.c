@@ -181,6 +181,12 @@ static const struct wl_surface_listener surfaceListener = {
  *	outputs that it is on, and resizes its framebuffer when the scale
  *	changes.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sets the buffer scale of the surface and resizes the framebuffer.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -222,6 +228,12 @@ UpdateScale(
  *	The listener of wp_fractional_scale_v1: the compositor tells the
  *	scale that it wants for the buffer of a window, in 1/120.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Changes the scale of the window and resizes its framebuffer.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -255,6 +267,13 @@ static const struct wp_fractional_scale_v1_listener fractionalScaleListener = {
  *	Called when the scale of an output changes, or when an output goes
  *	away.  Updates the scale of each window.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Forgets the outputs that went away and updates the scale of each
+ *	window.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -282,6 +301,14 @@ TkWlOutputScaleChanged(void)
  *
  *	Apply a new size or scale to the framebuffer and to the opaque
  *	region of a window, and tell Tk the size of the framebuffer.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Changes the size of the framebuffer, the destination of the
+ *	viewport, and the opaque region of the surface, and calls the
+ *	callback of the framebuffer size.
  *
  *----------------------------------------------------------------------
  */
@@ -347,6 +374,12 @@ SetOpaqueRegion(
  *	Sends the size limits of a window to the compositor.  A window that
  *	is not resizable has its current size as both limits.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sends the minimum and the maximum size to the xdg_toplevel.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -388,6 +421,13 @@ UpdateSizeLimits(
  *	Applies the state and the size of a configure event.  A size of 0
  *	lets Tk keep its size.  Outside the maximized and the fullscreen
  *	states, the size keeps the aspect ratio of the window.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Changes the state and the size of the window, marks it visible, and
+ *	calls its callbacks for the maximized state and for a redraw.
  *
  *----------------------------------------------------------------------
  */
@@ -522,6 +562,13 @@ static const struct xdg_surface_listener xdgSurfaceListener = {
  *	Give the surface of a window the role of an xdg_toplevel with the
  *	title, the application id, the size limits and the state of the
  *	window; take the role away again.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Makes or destroys the xdg_surface, the xdg_toplevel, and the
+ *	decoration object of the window.
  *
  *----------------------------------------------------------------------
  */
@@ -723,6 +770,10 @@ DestroyScaleObjects(
  * Results:
  *	The window, or NULL on failure.
  *
+ * Side effects:
+ *	Makes the surface of the window and adds the window to the list of
+ *	windows.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -810,6 +861,12 @@ TkWlCreateWindow(
  *
  *	Destroys a window, its role, its EGL objects and its surface.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Removes the window from the list of windows and frees it.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -857,6 +914,14 @@ TkWlDestroyWindow(
  *	Give a window its role and wait for the first configure event; take
  *	the role and the buffer away.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	TkWlShowWindow makes the role of the window and dispatches events
+ *	until the first configure.  TkWlHideWindow destroys the role and
+ *	detaches the buffer.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -900,6 +965,13 @@ TkWlHideWindow(
  *
  *	Asks the compositor to activate a window, with a token of
  *	xdg_activation_v1.  The compositor may refuse.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Asks for a token of xdg_activation_v1.  When the token comes, asks
+ *	the compositor to activate the window.
  *
  *----------------------------------------------------------------------
  */
@@ -1235,6 +1307,13 @@ TkWlSetWindowOpacity(
  *	The state of a window.  TKWL_ATTR_FLOATING has no effect: Wayland
  *	has no stacking request for a toplevel.
  *
+ * Results:
+ *	TkWlGetWindowAttrib gives the value of the attribute.
+ *
+ * Side effects:
+ *	TkWlSetWindowAttrib changes the attribute, and sends the new size
+ *	limits or decoration mode to the compositor.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -1301,6 +1380,38 @@ TkWlWindowShouldClose(
     TkWlWindow *win)
 {
     return win->shouldClose;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlWindowIsLive --
+ *
+ *	Tells whether win is a window that TkWlDestroyWindow has not freed.
+ *	A pixmap keeps the window of its drawing, and the window can go
+ *	away first, for example when all the windows are destroyed at exit.
+ *
+ * Results:
+ *	1 if the window is in the list of windows, else 0.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkWlWindowIsLive(
+    TkWlWindow *win)
+{
+    TkWlWindow *w;
+
+    for (w = windowList; w != NULL; w = w->nextPtr) {
+	if (w == win) {
+	    return 1;
+	}
+    }
+    return 0;
 }
 
 void
@@ -1444,6 +1555,12 @@ TkWlGetEGLSurface(
  *
  *	Destroys the windows that are left, and closes EGL.  Called by
  *	TkWlTerminate before the connection closes.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Destroys each window and closes the device.
  *
  *----------------------------------------------------------------------
  */

@@ -1155,7 +1155,7 @@ Tk_FreePixmap(
          * already gone (or will be destroyed with the context).
          */
         int canDelete = 0;
-        if (win && !TkWlWindowShouldClose(win)) {
+        if (win && TkWlWindowIsLive(win) && !TkWlWindowShouldClose(win)) {
             TkWlMakeContextCurrent(win);
             TkWlInfo *info = TkWlGetWindowUserPointer(win);
             if (info && info->vg &&

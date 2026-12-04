@@ -300,6 +300,7 @@ MODULE_SCOPE int	TkWlGetWindowAttrib(TkWlWindow *window, int attrib);
 MODULE_SCOPE void	TkWlSetWindowAttrib(TkWlWindow *window, int attrib,
 			    int value);
 MODULE_SCOPE int	TkWlWindowShouldClose(TkWlWindow *window);
+MODULE_SCOPE int	TkWlWindowIsLive(TkWlWindow *window);
 MODULE_SCOPE void	TkWlSetWindowShouldClose(TkWlWindow *window,
 			    int value);
 MODULE_SCOPE void	TkWlSetWindowUserPointer(TkWlWindow *window,

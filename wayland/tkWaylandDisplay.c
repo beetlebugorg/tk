@@ -75,6 +75,12 @@ static void	FreeOutput(TkWlOutput *output);
  *	Answers the ping of xdg_wm_base.  A client that does not answer is
  *	marked as not responding by the compositor.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sends the pong.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -99,6 +105,12 @@ static const struct xdg_wm_base_listener wmBaseListener = {
  *	Binds the globals that Tk uses.  The version of each bind is the
  *	lowest of the version of the compositor and the version for which
  *	Tk has listeners.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Binds the global, adds its listener, and sets the field of tkWl.
  *
  *----------------------------------------------------------------------
  */
@@ -170,6 +182,13 @@ RegistryGlobal(
  *
  *	Forgets an output that the compositor removed.  Tk does not expect
  *	the other globals to go away.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Removes the output from the list of outputs, frees it, and updates
+ *	the scale of each window.
  *
  *----------------------------------------------------------------------
  */
@@ -320,6 +339,13 @@ static const struct wl_output_listener outputListener = {
  *
  *	Bind a wl_output global and append it to the list of outputs; free
  *	one.  The first output in the list is the primary output.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	AddOutput binds the wl_output and adds it to the list of outputs.
+ *	FreeOutput destroys the proxy and frees the record.
  *
  *----------------------------------------------------------------------
  */
@@ -563,6 +589,13 @@ TkWlInit(void)
  *	Destroys the bound globals and closes the connection.  All windows
  *	must be destroyed before.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Destroys the windows, the seat, the outputs, and the globals, and
+ *	disconnects from the compositor.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -637,6 +670,12 @@ TkWlTerminate(void)
  *	The connection (NULL before TkWlInit), and the seconds since
  *	TkWlInit on the monotonic clock.
  *
+ * Results:
+ *	The connection, or the time in seconds.
+ *
+ * Side effects:
+ *	None.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -667,6 +706,9 @@ TkWlGetTime(void)
  *	0 if the socket was full and some requests are still in the buffer,
  *	1 otherwise.
  *
+ * Side effects:
+ *	Writes requests to the socket.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -695,6 +737,9 @@ TkWlFlush(void)
  * Side effects:
  *	Any listener can run.  A fatal error of the connection ends the
  *	process, as the loss of the X server does on X11.
+ *
+ * Results:
+ *	None.
  *
  *----------------------------------------------------------------------
  */
@@ -778,6 +823,12 @@ static void	CursorsTerminate(void);
  *
  *	The modifiers of the XKB state of Tk as TKWL_MOD_* bits.
  *
+ * Results:
+ *	The TKWL_MOD_* bits, or 0 with no XKB state.
+ *
+ * Side effects:
+ *	None.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -826,6 +877,12 @@ CurrentMods(void)
  *	sequences of the locale.  0 for none: a dead key, a key of a
  *	compose sequence that is not complete, a control character, or a
  *	key with Control or Alt.
+ *
+ * Results:
+ *	The Unicode code point, or 0.
+ *
+ * Side effects:
+ *	Feeds the key to the compose state of the locale.
  *
  *----------------------------------------------------------------------
  */
@@ -878,6 +935,12 @@ KeyText(
  *	Calls the key callback and, for a press or a repeat, the character
  *	callback of the window with the keyboard focus.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Calls the callbacks of the window, which queue X events.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -910,6 +973,13 @@ DeliverKey(
  * RepeatProc, StopRepeat --
  *
  *	The timer of the key repeat.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	RepeatProc sends one repeat of the held key and starts the timer
+ *	again. StopRepeat stops the timer.
  *
  *----------------------------------------------------------------------
  */
@@ -1364,6 +1434,13 @@ TkWlSeatTerminate(void)
  *	Called when a window is destroyed: the seat no longer sends events
  *	to it.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Clears each reference of the seat to the window, and stops the key
+ *	repeat when the window had the keyboard focus.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -1387,6 +1464,12 @@ TkWlSeatForgetWindow(
  *
  *	The serial of the last key or button event, for requests that need
  *	one.  The last position of the pointer on a window.
+ *
+ * Results:
+ *	The serial.  TkWlGetCursorPos gives the position in *xPtr and *yPtr.
+ *
+ * Side effects:
+ *	None.
  *
  *----------------------------------------------------------------------
  */
@@ -1483,6 +1566,9 @@ TkWlCreateStandardCursor(
  * Results:
  *	The file descriptor, or -1.
  *
+ * Side effects:
+ *	Makes an anonymous file of the given size.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -1522,6 +1608,9 @@ CreateShmFile(
  * Results:
  *	The cursor, or NULL if the compositor has no wl_shm or the buffer
  *	cannot be created.
+ *
+ * Side effects:
+ *	Makes a wl_shm pool and a buffer with the pixels of the image.
  *
  *----------------------------------------------------------------------
  */
@@ -1605,6 +1694,13 @@ TkWlDestroyCursor(
  *	Sets the cursor of a window.  NULL is the default arrow.  The
  *	cursor shows at once if the pointer is on the window.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Changes the cursor of the window, and of the pointer when it is on
+ *	the window.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -1625,6 +1721,13 @@ TkWlSetCursor(
  * SetSurfaceCursor --
  *
  *	Shows a buffer on the cursor surface as the cursor of the pointer.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Makes the cursor surface if it is not there, attaches the buffer,
+ *	and sets the cursor of the pointer.
  *
  *----------------------------------------------------------------------
  */
@@ -1657,6 +1760,13 @@ SetSurfaceCursor(
  *
  *	Shows a standard cursor from the cursor theme of the user, at the
  *	scale of the window.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Loads the cursor theme again when the scale changes, and shows the
+ *	cursor on the cursor surface.
  *
  *----------------------------------------------------------------------
  */
@@ -1720,6 +1830,13 @@ SetThemeCursor(
  *
  *	Shows the cursor of a window, which has the pointer.
  *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sets the cursor of the pointer: the image of the window, a shape of
+ *	wp_cursor_shape_v1, or a cursor of the theme.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -1757,6 +1874,12 @@ TkWlApplyCursor(
  *
  *	Free the objects of the cursors that belong to the pointer, and the
  *	others at the end.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Destroys the objects of the cursors.
  *
  *----------------------------------------------------------------------
  */

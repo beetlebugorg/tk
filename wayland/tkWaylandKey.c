@@ -772,6 +772,13 @@ TkWaylandKeySetKeymap(
  * TkWaylandKeyGetState, TkWaylandKeyGetComposeState --
  *
  *         The XKB state and the compose state of Tk, or NULL.
+ *
+ * Results:
+ *         The state, or NULL before the first keymap.
+ *
+ * Side effects:
+ *         None.
+ *
  * ----------------------------------------------------------------------------
  */
 
@@ -3340,6 +3347,38 @@ TextInputInit(void)
     zwp_text_input_v3_add_listener(textInput.textInput,
 	    &textInputListener, NULL);
     return 1;
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TkWaylandTextInputCleanup --
+ *
+ *         Destroys the text input and frees its strings.  The shutdown calls
+ *         it before the connection to the compositor closes.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         Destroys the zwp_text_input_v3 object, removes the event handler
+ *         on the focus toplevel, and clears textInput.
+ * ----------------------------------------------------------------------------
+ */
+
+void
+TkWaylandTextInputCleanup(void)
+{
+    if (textInput.toplevel) {
+	Tk_DeleteEventHandler(textInput.toplevel, StructureNotifyMask,
+		TextInputDestroyProc, textInput.toplevel);
+    }
+    if (textInput.textInput) {
+	zwp_text_input_v3_destroy(textInput.textInput);
+    }
+    free(textInput.preedit);
+    free(textInput.pendingPreedit);
+    free(textInput.pendingCommit);
+    memset(&textInput, 0, sizeof(textInput));
 }
 
 /*

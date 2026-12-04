@@ -1022,6 +1022,7 @@ TkWaylandInitialize(Tcl_Interp *interp)
     if (!mainWlWindow) {
         DEBUG_LOG("TkWaylandInitialize: failed to create root window");
         TkWaylandClipboardCleanup();
+    TkWaylandTextInputCleanup();
         TkWlTerminate();
         return TCL_ERROR;
     }
@@ -1104,6 +1105,39 @@ TkWaylandInitialize(Tcl_Interp *interp)
 /*
  *----------------------------------------------------------------------
  *
+ * ForgetWlWindows --
+ *
+ *	Clears the Wayland window of winPtr and of its descendants.  The
+ *	shutdown of the port calls it before it destroys the Wayland
+ *	windows.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sets privatePtr->wlWindow to NULL.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+ForgetWlWindows(
+    TkWindow *winPtr)
+{
+    TkWindow *childPtr;
+
+    if (winPtr->privatePtr != NULL) {
+	winPtr->privatePtr->wlWindow = NULL;
+    }
+    for (childPtr = winPtr->childList; childPtr != NULL;
+	    childPtr = childPtr->nextPtr) {
+	ForgetWlWindows(childPtr);
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * TkWaylandShutdown --
  *
  *	Orderly cleanup of the Wayland resources on app shutdown.
@@ -1138,6 +1172,21 @@ TkWaylandShutdown(TCL_UNUSED(void *))
     if (ibus_bus) {
         sd_bus_unref(ibus_bus);
         ibus_bus = NULL;
+    }
+
+    /*
+     * Tk destroys its windows after this exit handler (TkFinalizeThread),
+     * when the Wayland windows are gone.  The Tk windows forget them now.
+     */
+    {
+	TkMainInfo *mainPtr;
+
+	for (mainPtr = TkGetMainInfoList(); mainPtr != NULL;
+		mainPtr = mainPtr->nextPtr) {
+	    if (mainPtr->winPtr != NULL) {
+		ForgetWlWindows(mainPtr->winPtr);
+	    }
+	}
     }
 
     /*

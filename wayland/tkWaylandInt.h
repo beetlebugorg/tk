@@ -762,6 +762,7 @@ MODULE_SCOPE bool  TkWaylandKeyInit();
 MODULE_SCOPE void  TkWaylandKeyCleanup();
 MODULE_SCOPE void  TkWaylandIbusFdClose(void);
 MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
+MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
 MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int keyMods);
 MODULE_SCOPE void  TkWaylandStoreText(TkWindow *winPtr, unsigned int codepoint);
 char* TkWaylandGetStoredText(TkWindow *winPtr);
