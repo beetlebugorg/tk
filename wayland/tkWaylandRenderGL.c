@@ -33,6 +33,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <wayland-egl.h>
+#include <pthread.h>
 #include "nanovg.h"
 #include "nanovg_gl.h"
 #include "nanovg_gl_utils.h"
@@ -80,6 +81,16 @@ static EGLDisplay eglDpy = EGL_NO_DISPLAY;
 static EGLConfig eglCfg = NULL;
 
 /*
+ * The start of EGL in the background (GLPrepare): the thread, and a
+ * context that it made.  The first window takes that context.
+ */
+
+static pthread_t startThread;
+static int startState = 0;	/* 0: none, 1: running, 2: joined. */
+static int startResult = 0;
+static EGLContext startContext = EGL_NO_CONTEXT;
+
+/*
  *----------------------------------------------------------------------
  *
  * GLInit, GLTerminate --
@@ -91,7 +102,7 @@ static EGLConfig eglCfg = NULL;
  */
 
 static int
-GLInit(void)
+GLStart(void)
 {
     static const EGLint configAttribs[] = {
 	EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
@@ -110,6 +121,7 @@ GLInit(void)
     if (eglDpy != EGL_NO_DISPLAY) {
 	return 1;
     }
+    TkWlTimeMark("egl: start");
     getPlatformDisplay = (PFNEGLGETPLATFORMDISPLAYEXTPROC)
 	    eglGetProcAddress("eglGetPlatformDisplayEXT");
     if (getPlatformDisplay) {
@@ -129,15 +141,94 @@ GLInit(void)
 	eglDpy = EGL_NO_DISPLAY;
 	return 0;
     }
+    TkWlTimeMark("egl");
     return 1;
+}
+
+/*
+ * The thread of GLPrepare.  It opens the EGL display, and makes a context
+ * current once with no surface: the first context of a process loads the
+ * most of the driver.  Then it releases the context for the main thread.
+ */
+
+static void *
+GLStartThread(
+    void *arg)
+{
+    static const EGLint contextAttribs[] = {
+	EGL_CONTEXT_CLIENT_VERSION, 2,
+	EGL_NONE
+    };
+    const char *ext;
+
+    (void) arg;
+    startResult = GLStart();
+    if (!startResult) {
+	return NULL;
+    }
+    startContext = eglCreateContext(eglDpy, eglCfg, EGL_NO_CONTEXT,
+	    contextAttribs);
+    ext = eglQueryString(eglDpy, EGL_EXTENSIONS);
+    if (startContext != EGL_NO_CONTEXT && ext
+	    && strstr(ext, "EGL_KHR_surfaceless_context")) {
+	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE, startContext);
+	glGetString(GL_VERSION);
+	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
+		EGL_NO_CONTEXT);
+    }
+    if (startContext != EGL_NO_CONTEXT) {
+	eglDestroyContext(eglDpy, startContext);
+	startContext = EGL_NO_CONTEXT;
+    }
+    eglReleaseThread();
+    return NULL;
+}
+
+/*
+ * GLPrepare starts EGL in a thread while Tk loads its library.  EGL uses
+ * its own event queue of the connection, so the main thread can use the
+ * connection at the same time.
+ */
+
+static void
+GLPrepare(void)
+{
+    if (startState == 0 && eglDpy == EGL_NO_DISPLAY) {
+	if (pthread_create(&startThread, NULL, GLStartThread, NULL) == 0) {
+	    startState = 1;
+	}
+    }
+}
+
+static int
+GLInit(void)
+{
+    if (startState == 1) {
+	pthread_join(startThread, NULL);
+	startState = 2;
+	TkWlTimeMark("egl: joined");
+	if (startResult) {
+	    eglBindAPI(EGL_OPENGL_ES_API);
+	}
+	return startResult;
+    }
+    return GLStart();
 }
 
 static void
 GLTerminate(void)
 {
+    if (startState == 1) {
+	pthread_join(startThread, NULL);
+	startState = 2;
+    }
     if (eglDpy != EGL_NO_DISPLAY) {
 	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
 		EGL_NO_CONTEXT);
+	if (startContext != EGL_NO_CONTEXT) {
+	    eglDestroyContext(eglDpy, startContext);
+	    startContext = EGL_NO_CONTEXT;
+	}
 	eglTerminate(eglDpy);
 	eglDpy = EGL_NO_DISPLAY;
     }
@@ -185,9 +276,14 @@ GLAttachWindow(
     out->intervalSet = 0;
     out->eglWindow = wl_egl_window_create(win->surface, win->fbWidth,
 	    win->fbHeight);
-    out->eglContext = eglCreateContext(eglDpy, eglCfg,
-	    (share && share->output) ? OUTPUT(share)->eglContext
-	    : EGL_NO_CONTEXT, contextAttribs);
+    if (startContext != EGL_NO_CONTEXT && !(share && share->output)) {
+	out->eglContext = startContext;
+	startContext = EGL_NO_CONTEXT;
+    } else {
+	out->eglContext = eglCreateContext(eglDpy, eglCfg,
+		(share && share->output) ? OUTPUT(share)->eglContext
+		: EGL_NO_CONTEXT, contextAttribs);
+    }
     if (out->eglWindow && out->eglContext != EGL_NO_CONTEXT) {
 	out->eglSurface = eglCreateWindowSurface(eglDpy, eglCfg,
 		(EGLNativeWindowType) out->eglWindow, NULL);
@@ -941,6 +1037,7 @@ GLPresent(
 
 const TkWlDevice tkWlGLDevice = {
     .name = "gl",
+    .prepare = GLPrepare,
     .init = GLInit,
     .terminate = GLTerminate,
     .attachWindow = GLAttachWindow,

@@ -321,6 +321,23 @@ TkWlDeleteRenderer(
 
 const TkWlDevice *tkWlDevice = NULL;
 
+/*
+ * TkWlDevicePrepare starts the slow part of the start of the device that
+ * TkWlDeviceInit will choose, when the device can do it in the
+ * background.  TkWlInit calls it once it has the globals.
+ */
+
+MODULE_SCOPE void
+TkWlDevicePrepare(void)
+{
+    const char *name = getenv("TK_WAYLAND_RENDERER");
+
+    if (tkWlDevice == NULL && (name == NULL || strcmp(name, "cpu") != 0)
+	    && tkWlGLDevice.prepare != NULL) {
+	tkWlGLDevice.prepare();
+    }
+}
+
 MODULE_SCOPE int
 TkWlDeviceInit(void)
 {
