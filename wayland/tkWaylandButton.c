@@ -203,11 +203,11 @@ DrawButtonBitmap(
     }
 
 fallback_rect:
-    NVGcontext *vg = TkWaylandGetNVGContext(d);
-    nvgBeginPath(vg);
-    nvgRect(vg, x, y, width, height);
-    nvgFillColor(vg, nvgRGBA(192, 192, 192, 255));
-    nvgFill(vg);
+    TkWlRenderer *rd = TkWlNVGRenderer(TkWaylandGetNVGContext(d));
+    TkWlRBeginPath(rd);
+    TkWlRRect(rd, x, y, width, height);
+    TkWlRFillColor(rd, TkWlRGBA(192, 192, 192, 255));
+    TkWlRFill(rd);
     return;
 }
 
@@ -885,46 +885,46 @@ TkpDrawCheckIndicator(
     int size = indicatorSize;
 
     /* Background square/circle. */
-    nvgBeginPath(dc.vg);
+    TkWlRBeginPath(dc.r);
     if (mode == RADIO_BUTTON || mode == RADIO_MENU) {
-        nvgCircle(dc.vg, x + size/2, y + size/2, size/2);
+        TkWlRCircle(dc.r, x + size/2, y + size/2, size/2);
     } else {
-        nvgRect(dc.vg, x, y, size, size);
+        TkWlRRect(dc.r, x, y, size, size);
     }
 
     if (disabled && disColor) {
-        nvgFillColor(dc.vg, TkWaylandXColorToNVG(disColor));
+        TkWlRFillColor(dc.r, TkWaylandXColorToColor(disColor));
     } else {
-        nvgFillColor(dc.vg, TkWaylandXColorToNVG(indicatorColor));
+        TkWlRFillColor(dc.r, TkWaylandXColorToColor(indicatorColor));
     }
-    nvgFill(dc.vg);
-    nvgStrokeColor(dc.vg, TkWaylandXColorToNVG(selectColor));
-    nvgStrokeWidth(dc.vg, 1.0f);
-    nvgStroke(dc.vg);
+    TkWlRFill(dc.r);
+    TkWlRStrokeColor(dc.r, TkWaylandXColorToColor(selectColor));
+    TkWlRStrokeWidth(dc.r, 1.0f);
+    TkWlRStroke(dc.r);
 
     /* Draw check / radio dot / tristate. */
     if (on == 1) {
         if (mode == CHECK_BUTTON || mode == CHECK_MENU) {
-            nvgBeginPath(dc.vg);
-            nvgMoveTo(dc.vg, x + size/4, y + size/2);
-            nvgLineTo(dc.vg, x + size/2, y + 3*size/4);
-            nvgLineTo(dc.vg, x + 3*size/4, y + size/4);
-            nvgStrokeColor(dc.vg, TkWaylandXColorToNVG(selectColor));
-            nvgStrokeWidth(dc.vg, 2.0f);
-            nvgStroke(dc.vg);
+            TkWlRBeginPath(dc.r);
+            TkWlRMoveTo(dc.r, x + size/4, y + size/2);
+            TkWlRLineTo(dc.r, x + size/2, y + 3*size/4);
+            TkWlRLineTo(dc.r, x + 3*size/4, y + size/4);
+            TkWlRStrokeColor(dc.r, TkWaylandXColorToColor(selectColor));
+            TkWlRStrokeWidth(dc.r, 2.0f);
+            TkWlRStroke(dc.r);
         } else {
-            nvgBeginPath(dc.vg);
-            nvgCircle(dc.vg, x + size/2, y + size/2, size/4);
-            nvgFillColor(dc.vg, TkWaylandXColorToNVG(selectColor));
-            nvgFill(dc.vg);
+            TkWlRBeginPath(dc.r);
+            TkWlRCircle(dc.r, x + size/2, y + size/2, size/4);
+            TkWlRFillColor(dc.r, TkWaylandXColorToColor(selectColor));
+            TkWlRFill(dc.r);
         }
     } else if (on == 2) {  /* tristate */
-        nvgBeginPath(dc.vg);
-        nvgMoveTo(dc.vg, x + size/4, y + size/2);
-        nvgLineTo(dc.vg, x + 3*size/4, y + size/2);
-        nvgStrokeColor(dc.vg, TkWaylandXColorToNVG(selectColor));
-        nvgStrokeWidth(dc.vg, 2.0f);
-        nvgStroke(dc.vg);
+        TkWlRBeginPath(dc.r);
+        TkWlRMoveTo(dc.r, x + size/4, y + size/2);
+        TkWlRLineTo(dc.r, x + 3*size/4, y + size/2);
+        TkWlRStrokeColor(dc.r, TkWaylandXColorToColor(selectColor));
+        TkWlRStrokeWidth(dc.r, 2.0f);
+        TkWlRStroke(dc.r);
     }
     TkWaylandEndDraw(&dc);
 }
