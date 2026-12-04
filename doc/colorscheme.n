@@ -125,6 +125,12 @@ the window after it.
 .
 Writes the request and the place of each popup window.
 .TP
+\fBTK_WAYLAND_DEBUG_SCALE120\fR
+.
+For the tests: a fixed fractional scale of each window, in 120ths (for
+example 180 for 1.5), from 120 to 480. Tk uses it only when the compositor
+has wp_viewporter.
+.TP
 \fBTK_WAYLAND_DEBUG_SHADOW\fR
 .
 With the CPU device, compares each frame with a copy that has only the

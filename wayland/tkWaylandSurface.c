@@ -24,6 +24,9 @@
  *	scale of the compositor, and a viewport maps the buffer to the size
  *	of the window.  Without them, it is the largest integer scale of the
  *	outputs that the surface is on, as the buffer scale of the surface.
+ *	For tests, TK_WAYLAND_DEBUG_SCALE120 (for example 180 for 1.5) gives
+ *	a fixed fractional scale through a viewport alone, with a compositor
+ *	that has no wp_fractional_scale_v1.
  *
  * Copyright © 2026 Kevin Walzer
  * Copyright © 2026 Marc Culler
@@ -129,7 +132,7 @@ UpdateScale(
 {
     int i, scale = 1;
 
-    if (win->fractionalScale) {
+    if (win->viewport && (win->fractionalScale || win->scale120 > 0)) {
 	return;
     }
     for (i = 0; i < win->numOutputs; i++) {
@@ -142,11 +145,14 @@ UpdateScale(
     if (scale == win->bufferScale) {
 	return;
     }
+    /*
+     * The surface gets the new buffer scale with the next buffer
+     * (TkWlSwapBuffers).  A commit of the old buffer with the new scale
+     * is a protocol error when the size of the buffer is not a multiple
+     * of the scale.
+     */
+
     win->bufferScale = scale;
-    if (wl_proxy_get_version((struct wl_proxy *) win->surface)
-	    >= WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION) {
-	wl_surface_set_buffer_scale(win->surface, scale);
-    }
     ResizeFramebuffer(win);
     if (win->visible && CALLBACK(win, refresh)) {
 	win->callbacks->refresh(win);
@@ -250,7 +256,7 @@ static void
 ResizeFramebuffer(
     TkWlWindow *win)
 {
-    if (win->fractionalScale && win->scale120 > 0) {
+    if (win->viewport && win->scale120 > 0) {
 	win->fbWidth = (win->width * win->scale120 + 60) / 120;
 	win->fbHeight = (win->height * win->scale120 + 60) / 120;
 	wp_viewport_set_destination(win->viewport, win->width, win->height);
@@ -730,6 +736,7 @@ TkWlCreateWindow(
     win->width = width > 0 ? width : 1;
     win->height = height > 0 ? height : 1;
     win->bufferScale = 1;
+    win->bufferScaleSent = 1;
     win->fbWidth = win->width;
     win->fbHeight = win->height;
     win->minWidth = win->minHeight = TKWL_DONT_CARE;
@@ -756,6 +763,24 @@ TkWlCreateWindow(
 		tkWl.fractionalScaleManager, win->surface);
 	wp_fractional_scale_v1_add_listener(win->fractionalScale,
 		&fractionalScaleListener, win);
+    }
+    if (tkWl.viewporter && getenv("TK_WAYLAND_DEBUG_SCALE120")) {
+	int scale120 = atoi(getenv("TK_WAYLAND_DEBUG_SCALE120"));
+
+	if (scale120 > 480) {
+	    scale120 = 480;		/* Scale 4, as testwaylandscale. */
+	}
+	if (scale120 >= 120) {
+	    if (win->viewport == NULL) {
+		win->viewport = wp_viewporter_get_viewport(tkWl.viewporter,
+			win->surface);
+	    }
+	    if (win->fractionalScale) {
+		wp_fractional_scale_v1_destroy(win->fractionalScale);
+		win->fractionalScale = NULL;
+	    }
+	    win->scale120 = scale120;
+	}
     }
 
     if (!tkWlDevice->attachWindow(win, share)) {
@@ -1172,7 +1197,7 @@ TkWlGetWindowContentScale(
     float *xscale,
     float *yscale)
 {
-    float scale = (win->fractionalScale && win->scale120 > 0)
+    float scale = (win->viewport && win->scale120 > 0)
 	    ? win->scale120 / 120.0f : (float) win->bufferScale;
 
     if (xscale) {
@@ -1484,8 +1509,39 @@ TkWlSwapBuffers(
     TkWlWindow *win)
 {
     TkWlRequestFrame(win);
+    TkWlApplyBufferScale(win);
     tkWlDevice->swapWindow(win);
     TkWlNoteCommit(win);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlApplyBufferScale --
+ *
+ *	Gives the surface the buffer scale of the window.  A device calls
+ *	it before it attaches a new buffer, so that the scale and a buffer
+ *	of the new size go in the same commit.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	May set the buffer scale of the surface.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlApplyBufferScale(
+    TkWlWindow *win)
+{
+    if (win->bufferScaleSent != win->bufferScale
+	    && wl_proxy_get_version((struct wl_proxy *) win->surface)
+	    >= WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION) {
+	wl_surface_set_buffer_scale(win->surface, win->bufferScale);
+	win->bufferScaleSent = win->bufferScale;
+    }
 }
 
 /*
