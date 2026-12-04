@@ -24,10 +24,10 @@
 
 typedef struct {
     TkBorder info;
-    NVGcolor solidColor;	/* Used to draw solid relief. */
-    NVGcolor lightColor;        /* Cached light shadow color */
-    NVGcolor darkColor;         /* Cached dark shadow color */
-    NVGcolor bgColor;           /* Cached background color */
+    TkWlColor solidColor;	/* Used to draw solid relief. */
+    TkWlColor lightColor;        /* Cached light shadow color */
+    TkWlColor darkColor;         /* Cached dark shadow color */
+    TkWlColor bgColor;           /* Cached background color */
 } WaylandBorder;
 
 /*
@@ -52,10 +52,10 @@ TkpGetBorder(void)
     WaylandBorder *borderPtr = (WaylandBorder *)Tcl_Alloc(sizeof(WaylandBorder));
 
     /* Initialize colors to black/white defaults. */
-    borderPtr->solidColor = nvgRGB(0, 0, 0);
-    borderPtr->lightColor = nvgRGB(255, 255, 255);
-    borderPtr->darkColor  = nvgRGB(128, 128, 128);
-    borderPtr->bgColor    = nvgRGB(192, 192, 192);
+    borderPtr->solidColor = TkWlRGB(0, 0, 0);
+    borderPtr->lightColor = TkWlRGB(255, 255, 255);
+    borderPtr->darkColor  = TkWlRGB(128, 128, 128);
+    borderPtr->bgColor    = TkWlRGB(192, 192, 192);
 
     return (TkBorder *) borderPtr;
 }
@@ -115,7 +115,7 @@ Tk_3DVerticalBevel(
     TkBorder               *borderPtr      = (TkBorder *) border;
     WaylandBorder          *waylandBorderPtr = (WaylandBorder *) borderPtr;
     TkWaylandDrawingContext dc;
-    NVGcolor                leftColor, rightColor;
+    TkWlColor                leftColor, rightColor;
 
     /* Guard against invalid dimensions. */
     if (width <= 0 || height <= 0) return;
@@ -126,13 +126,13 @@ Tk_3DVerticalBevel(
 
     /* Sync cached NVG colors from XColor pointers. */
     if (borderPtr->bgColorPtr) {
-        waylandBorderPtr->bgColor = TkWaylandXColorToNVG(borderPtr->bgColorPtr);
+        waylandBorderPtr->bgColor = TkWaylandXColorToColor(borderPtr->bgColorPtr);
     }
     if (borderPtr->lightColorPtr) {
-        waylandBorderPtr->lightColor = TkWaylandXColorToNVG(borderPtr->lightColorPtr);
+        waylandBorderPtr->lightColor = TkWaylandXColorToColor(borderPtr->lightColorPtr);
     }
     if (borderPtr->darkColorPtr) {
-        waylandBorderPtr->darkColor = TkWaylandXColorToNVG(borderPtr->darkColorPtr);
+        waylandBorderPtr->darkColor = TkWaylandXColorToColor(borderPtr->darkColorPtr);
     }
 
     int rc = TkWaylandBeginDraw(drawable, borderPtr->bgGC, &dc);
@@ -143,19 +143,19 @@ Tk_3DVerticalBevel(
 
     switch (relief) {
     case TK_RELIEF_RAISED:
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg, (float)x, (float)y, (float)width, (float)height);
-        nvgFillColor(dc.vg, leftBevel ? waylandBorderPtr->lightColor :
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
+        TkWlRFillColor(dc.r, leftBevel ? waylandBorderPtr->lightColor :
                      waylandBorderPtr->darkColor);
-        nvgFill(dc.vg);
+        TkWlRFill(dc.r);
         break;
 
     case TK_RELIEF_SUNKEN:
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg, (float)x, (float)y, (float)width, (float)height);
-        nvgFillColor(dc.vg, leftBevel ? waylandBorderPtr->darkColor :
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
+        TkWlRFillColor(dc.r, leftBevel ? waylandBorderPtr->darkColor :
                      waylandBorderPtr->lightColor);
-        nvgFill(dc.vg);
+        TkWlRFill(dc.r);
         break;
 
     case TK_RELIEF_RIDGE:
@@ -171,31 +171,31 @@ Tk_3DVerticalBevel(
             if (!leftBevel && (width & 1)) {
                 half++;
             }
-            nvgBeginPath(dc.vg);
-            nvgRect(dc.vg, (float)x, (float)y, (float)half, (float)height);
-            nvgFillColor(dc.vg, leftColor);
-            nvgFill(dc.vg);
+            TkWlRBeginPath(dc.r);
+            TkWlRRect(dc.r, (float)x, (float)y, (float)half, (float)height);
+            TkWlRFillColor(dc.r, leftColor);
+            TkWlRFill(dc.r);
 
-            nvgBeginPath(dc.vg);
-            nvgRect(dc.vg, (float)(x + half), (float)y,
+            TkWlRBeginPath(dc.r);
+            TkWlRRect(dc.r, (float)(x + half), (float)y,
                     (float)(width - half), (float)height);
-            nvgFillColor(dc.vg, rightColor);
-            nvgFill(dc.vg);
+            TkWlRFillColor(dc.r, rightColor);
+            TkWlRFill(dc.r);
             break;
         }
 
     case TK_RELIEF_FLAT:
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg, (float)x, (float)y, (float)width, (float)height);
-        nvgFillColor(dc.vg, waylandBorderPtr->bgColor);
-        nvgFill(dc.vg);
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
+        TkWlRFillColor(dc.r, waylandBorderPtr->bgColor);
+        TkWlRFill(dc.r);
         break;
 
     case TK_RELIEF_SOLID:
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg, (float)x, (float)y, (float)width, (float)height);
-        nvgFillColor(dc.vg, waylandBorderPtr->solidColor);
-        nvgFill(dc.vg);
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
+        TkWlRFillColor(dc.r, waylandBorderPtr->solidColor);
+        TkWlRFill(dc.r);
         break;
     }
 
@@ -232,7 +232,7 @@ Tk_3DHorizontalBevel(
     TkBorder               *borderPtr       = (TkBorder *) border;
     WaylandBorder          *waylandBorderPtr = (WaylandBorder *) borderPtr;
     TkWaylandDrawingContext dc;
-    NVGcolor                topColor, bottomColor;
+    TkWlColor                topColor, bottomColor;
     int                     bottom, halfway, x1, x2, x1Delta, x2Delta;
 
     /* Guard against invalid dimensions. */
@@ -245,13 +245,13 @@ Tk_3DHorizontalBevel(
 
     /* Sync cached NVG colors from XColor pointers. */
     if (borderPtr->bgColorPtr) {
-        waylandBorderPtr->bgColor = TkWaylandXColorToNVG(borderPtr->bgColorPtr);
+        waylandBorderPtr->bgColor = TkWaylandXColorToColor(borderPtr->bgColorPtr);
     }
     if (borderPtr->lightColorPtr) {
-        waylandBorderPtr->lightColor = TkWaylandXColorToNVG(borderPtr->lightColorPtr);
+        waylandBorderPtr->lightColor = TkWaylandXColorToColor(borderPtr->lightColorPtr);
     }
     if (borderPtr->darkColorPtr) {
-        waylandBorderPtr->darkColor = TkWaylandXColorToNVG(borderPtr->darkColorPtr);
+        waylandBorderPtr->darkColor = TkWaylandXColorToColor(borderPtr->darkColorPtr);
     }
 
     int rc = TkWaylandBeginDraw(drawable, borderPtr->bgGC, &dc);
@@ -278,10 +278,10 @@ Tk_3DHorizontalBevel(
         bottomColor = waylandBorderPtr->darkColor;
         break;
     case TK_RELIEF_SOLID:
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg, (float)x, (float)y, (float)width, (float)height);
-        nvgFillColor(dc.vg, waylandBorderPtr->solidColor);
-        nvgFill(dc.vg);
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
+        TkWlRFillColor(dc.r, waylandBorderPtr->solidColor);
+        TkWlRFill(dc.r);
         TkWaylandEndDraw(&dc);
         return;
     case TK_RELIEF_SUNKEN:
@@ -312,12 +312,12 @@ Tk_3DHorizontalBevel(
 
     /* Draw one scanline per y coordinate. */
     for ( ; y < bottom; y++) {
-        NVGcolor currentColor = (y < halfway) ? topColor : bottomColor;
+        TkWlColor currentColor = (y < halfway) ? topColor : bottomColor;
 
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg, (float)x1, (float)y, (float)(x2 - x1), 1.0f);
-        nvgFillColor(dc.vg, currentColor);
-        nvgFill(dc.vg);
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, (float)x1, (float)y, (float)(x2 - x1), 1.0f);
+        TkWlRFillColor(dc.r, currentColor);
+        TkWlRFill(dc.r);
 
         x1 += x1Delta;
         x2 += x2Delta;
@@ -430,13 +430,13 @@ TkpGetShadows(
 
     /* Cache NVG colors. */
     if (borderPtr->bgColorPtr) {
-        waylandBorderPtr->bgColor = TkWaylandXColorToNVG(borderPtr->bgColorPtr);
+        waylandBorderPtr->bgColor = TkWaylandXColorToColor(borderPtr->bgColorPtr);
     }
     if (borderPtr->lightColorPtr) {
-        waylandBorderPtr->lightColor = TkWaylandXColorToNVG(borderPtr->lightColorPtr);
+        waylandBorderPtr->lightColor = TkWaylandXColorToColor(borderPtr->lightColorPtr);
     }
     if (borderPtr->darkColorPtr) {
-        waylandBorderPtr->darkColor = TkWaylandXColorToNVG(borderPtr->darkColorPtr);
+        waylandBorderPtr->darkColor = TkWaylandXColorToColor(borderPtr->darkColorPtr);
     }
 
     if (stressed && borderPtr->shadow == None) {
