@@ -1108,6 +1108,12 @@ TkWaylandShutdown(TCL_UNUSED(void *))
      */
     TkWaylandClipboardCleanup();
 
+    /*
+     * Posted menus and other popups: their objects go before the
+     * connection closes.
+     */
+    TkWaylandPopupDestroyAll();
+
     if (wlIsInitialized) {
         TkWlTerminate();
         wlIsInitialized = 0;
