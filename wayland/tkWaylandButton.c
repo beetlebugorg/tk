@@ -17,6 +17,7 @@
 
 #include "tkInt.h"
 #include "tkButton.h"
+#include "default.h"
 #include "tk3d.h"
 #include "tkWaylandInt.h"
 #include <X11/Xlib.h>
@@ -304,6 +305,133 @@ DrawButtonText(
 
 /*
  * -------------------------------------------------------------------------
+ * ButtonModern --
+ *
+ *      Tells if a button, a check button, or a radio button draws the
+ *      modern look: the option database asks for it, and the script did
+ *      not set -relief, -borderwidth, or -background.  A push button is
+ *      sunken while the pointer presses it: that is the pressed look, and
+ *      *pressedPtr is set.  A label, and a check or radio button with no
+ *      indicator, draw the classic way.
+ *
+ * -------------------------------------------------------------------------
+ */
+
+static int
+ButtonModern(
+    TkButton *butPtr,
+    int *pressedPtr)
+{
+    Tk_Window tkwin = butPtr->tkwin;
+    const char *relief = Tk_NameOfRelief(butPtr->relief);
+    const char *dRelief = (butPtr->type == TYPE_BUTTON)
+	    ? DEF_BUTTON_RELIEF : DEF_LABCHKRAD_RELIEF;
+
+    *pressedPtr = 0;
+    if (butPtr->type == TYPE_LABEL || !TkWlModernLook(tkwin)
+	    || (butPtr->type != TYPE_BUTTON && !butPtr->indicatorOn)) {
+	return 0;
+    }
+    if (butPtr->type == TYPE_BUTTON && butPtr->relief == TK_RELIEF_SUNKEN) {
+	const char *w = Tcl_GetVar2(butPtr->interp, "::tk::Priv",
+		"buttonWindow", TCL_GLOBAL_ONLY);
+	const char *was = Tcl_GetVar2(butPtr->interp, "::tk::Priv",
+		"relief", TCL_GLOBAL_ONLY);
+
+	if (w == NULL || strcmp(w, Tk_PathName(tkwin)) != 0
+		|| was == NULL) {
+	    return 0;
+	}
+	relief = was;
+	*pressedPtr = 1;
+    }
+    return TkWlModernIsDefault(tkwin, relief, "relief", "Relief", dRelief)
+	    && TkWlModernIsDefault(tkwin,
+		    Tcl_GetString(butPtr->borderWidthObj), "borderWidth",
+		    "BorderWidth", DEF_BUTTON_BORDER_WIDTH)
+	    && TkWlModernIsDefault(tkwin,
+		    Tk_NameOf3DBorder(butPtr->normalBorder), "background",
+		    "Background", NULL);
+}
+
+/*
+ * -------------------------------------------------------------------------
+ * DrawModernIndicator --
+ *
+ *      Draws the indicator of a check or radio button with the modern
+ *      look: a round box or a circle in the field color with an edge, in
+ *      the accent color with a white mark when selected, and a focus ring
+ *      when the button has the focus.
+ *
+ * -------------------------------------------------------------------------
+ */
+
+static void
+DrawModernIndicator(
+    TkButton *butPtr,
+    Drawable d,
+    int x, int y, int size)
+{
+    Tk_Window tkwin = butPtr->tkwin;
+    int radio = (butPtr->type == TYPE_RADIO_BUTTON);
+    int on = (butPtr->flags & SELECTED) != 0;
+    int tri = (butPtr->flags & TRISTATED) != 0;
+    float r = radio ? -1.0f : 4.0f;
+    TkWlColor fill, edge, mark, ring;
+    int hasFill, hasEdge;
+
+    if (on || tri) {
+	hasFill = TkWlModernColor(tkwin, "accentColor", "AccentColor", &fill);
+	edge = fill;
+	hasEdge = hasFill;
+    } else {
+	hasFill = TkWlModernColor(tkwin, "fieldColor", "FieldColor", &fill);
+	hasEdge = TkWlModernColor(tkwin,
+		butPtr->state == STATE_ACTIVE ? "accentColor" : "borderColor",
+		butPtr->state == STATE_ACTIVE ? "AccentColor" : "BorderColor",
+		&edge);
+    }
+    if (butPtr->state == STATE_DISABLED) {
+	fill.a *= 0.5f;
+	edge.a *= 0.5f;
+    }
+    TkWlModernFill(d, (float) x, (float) y, (float) size, (float) size, r,
+	    hasFill ? &fill : NULL, hasEdge ? &edge : NULL);
+    if ((on || tri) && TkWlModernColor(tkwin, "accentForeground",
+	    "AccentForeground", &mark)) {
+	if (radio && on) {
+	    float dot = size * 0.4f;
+
+	    TkWlModernFill(d, x + (size - dot) / 2, y + (size - dot) / 2,
+		    dot, dot, -1.0f, &mark, NULL);
+	} else {
+	    TkWlModernMark(d, (float) x, (float) y, (float) size,
+		    tri ? 1 : 0, mark);
+	}
+    }
+    if ((butPtr->flags & GOT_FOCUS)
+	    && TkWlModernColor(tkwin, "ringColor", "RingColor", &ring)) {
+	TkWaylandDrawingContext dc;
+
+	if (TkWaylandBeginDraw(d, NULL, &dc) == TCL_OK) {
+	    TkWlRBeginPath(dc.r);
+	    if (radio) {
+		TkWlRCircle(dc.r, x + size / 2.0f, y + size / 2.0f,
+			size / 2.0f + 2.0f);
+	    } else {
+		TkWlRRoundedRect(dc.r, x - 2.0f, y - 2.0f, size + 4.0f,
+			size + 4.0f, 6.0f);
+	    }
+	    TkWlRStrokeWidth(dc.r, 2.0f);
+	    TkWlRStrokeColor(dc.r, ring);
+	    TkWlRStroke(dc.r);
+	    TkWaylandEndDraw(&dc);
+	}
+    }
+}
+
+/*
+ * -------------------------------------------------------------------------
  * TkpDisplayButton --
  *
  *      Main drawing routine for Wayland buttons and labels using NanoVG.
@@ -335,6 +463,7 @@ TkpDisplayButton(void *clientData)
     int imageXOffset = 0, imageYOffset = 0;
     int padX, padY, bd, hl;
     int winWidth, winHeight;
+    int modern, pressed;
     Drawable drawable = TkWaylandDrawableForTkWindow((TkWindow *)tkwin);
     winWidth = Tk_Width(tkwin);
     winHeight = Tk_Height(tkwin);
@@ -357,6 +486,30 @@ TkpDisplayButton(void *clientData)
     /* Background fill - using 3D border drawing. */
     Tk_Fill3DRectangle(tkwin, drawable, butPtr->normalBorder, 0, 0,
 		       winWidth, winHeight, 0, TK_RELIEF_FLAT);
+    modern = ButtonModern(butPtr, &pressed);
+    if (modern && butPtr->type == TYPE_BUTTON) {
+	/*
+	 * The modern push button: a round fill with an edge.  The edge is in
+	 * the accent color under the pointer and while pressed, and the fill
+	 * is the hover color while pressed.
+	 */
+	TkWlColor fill, edge, ring;
+	int hasEdge, hasRing = 0, hot;
+
+	hot = pressed || butPtr->state == STATE_ACTIVE;
+	fill = TkWaylandXColorToColor(Tk_3DBorderColor(butPtr->normalBorder));
+	if (pressed) {
+	    TkWlModernColor(tkwin, "hoverColor", "HoverColor", &fill);
+	}
+	hasEdge = TkWlModernColor(tkwin,
+		hot ? "accentColor" : "borderColor",
+		hot ? "AccentColor" : "BorderColor", &edge);
+	if (butPtr->flags & GOT_FOCUS) {
+	    hasRing = TkWlModernColor(tkwin, "ringColor", "RingColor", &ring);
+	}
+	TkWlModernBox(tkwin, drawable, 0, 0, winWidth, winHeight, 2, 6.0f, 1,
+		&fill, hasEdge ? &edge : NULL, hasRing ? &ring : NULL);
+    }
     /* Determine image/bitmap size. */
     if (butPtr->image) {
         Tk_SizeOfImage(butPtr->image, &width, &height);
@@ -470,6 +623,11 @@ TkpDisplayButton(void *clientData)
 		  height, fullHeight, winHeight, butPtr->indicatorDiameter,
 		  padY, ind_y);
 
+	if (modern) {
+	    DrawModernIndicator(butPtr, drawable, ind_x, ind_y,
+		    butPtr->indicatorDiameter);
+	    goto indicatorDone;
+	}
 	XColor checkBG, checkFG, checkDisBG;
 	TkParseColor(Tk_Display(butPtr->tkwin), None, "white", &checkBG);
 	TkParseColor(Tk_Display(butPtr->tkwin), None, "black", &checkFG);
@@ -485,6 +643,12 @@ TkpDisplayButton(void *clientData)
 	    (butPtr->flags & TRISTATED) ? 2 : 0,
 	    butPtr->state == STATE_DISABLED,
 	    indType);
+    }
+
+  indicatorDone:
+    if (modern) {
+	/* The modern look drew the border and the focus. */
+	return;
     }
 
     /* Draw border with 3D effects. */

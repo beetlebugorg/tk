@@ -1565,6 +1565,13 @@ DisplayFrame(
 	 * Draw border
 	 */
 
+#ifdef TK_USE_WAYLAND
+	if (!TkWaylandDrawModernFrame(tkwin, pixmap,
+		Tk_NameOfRelief(framePtr->relief), DEF_LABELFRAME_RELIEF,
+		Tcl_GetString(framePtr->borderWidthObj),
+		DEF_LABELFRAME_BORDER_WIDTH, bdX1, bdY1, bdX2 - bdX1,
+		bdY2 - bdY1))
+#endif
 	Tk_Draw3DRectangle(tkwin, pixmap, framePtr->border, bdX1, bdY1,
 		bdX2 - bdX1, bdY2 - bdY1, borderWidth,
 		framePtr->relief);

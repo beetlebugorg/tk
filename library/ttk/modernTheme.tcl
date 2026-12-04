@@ -290,7 +290,7 @@ ttk::theme::modern::BindFocus
 
 proc ttk::theme::modern::Classic {} {
     foreach name {bg fg muted accent accentfg border field ring track
-	    hover thumb thumbhover} {
+	    hover thumb thumbhover knob} {
 	set c($name) [color $name]
     }
     foreach {pattern value} [list \
@@ -319,10 +319,19 @@ proc ttk::theme::modern::Classic {} {
 	    *Menu.background $c(field) \
 	    *Menu.activeBackground $c(accent) \
 	    *Menu.activeForeground #ffffff \
-	    *Menubutton.modernLook 1 \
-	    *Menubutton.surroundColor $c(bg) \
-	    *Menubutton.borderColor $c(border) \
-	    *Menubutton.chevronColor $c(muted) \
+	    *modernLook 1 \
+	    *surroundColor $c(bg) \
+	    *borderColor $c(border) \
+	    *accentColor $c(accent) \
+	    *accentForeground #ffffff \
+	    *ringColor $c(ring) \
+	    *hoverColor $c(hover) \
+	    *fieldColor $c(field) \
+	    *chevronColor $c(muted) \
+	    *thumbColor $c(thumb) \
+	    *thumbHoverColor $c(thumbhover) \
+	    *trackColor $c(track) \
+	    *knobColor $c(knob) \
 	    *Menu.selectColor $c(fg) \
 	    *Scrollbar.background $c(thumb) \
 	    *Scrollbar.activeBackground $c(thumbhover) \

@@ -16,6 +16,9 @@
 #include "tkInt.h"
 #include "tkText.h"
 #include "tk3d.h"
+#ifdef TK_USE_WAYLAND
+#include "default.h"
+#endif
 #include <mojibake.h>
 
 #ifdef _WIN32
@@ -5728,6 +5731,7 @@ DisplayText(
     Tcl_Interp *interp;
     int padX, padY;
     int borderWidth, highlightWidth;
+    int modernBorder;		/* The modern look drew the border. */
 
 
     if ((textPtr->tkwin == NULL) || (textPtr->flags & DESTROYED)) {
@@ -5956,13 +5960,24 @@ DisplayText(
 
 	Tk_GetPixelsFromObj(NULL, textPtr->tkwin, textPtr->borderWidthObj, &borderWidth);
 	Tk_GetPixelsFromObj(NULL, textPtr->tkwin, textPtr->highlightWidthObj, &highlightWidth);
-	Tk_Draw3DRectangle(textPtr->tkwin, Tk_WindowId(textPtr->tkwin),
-		textPtr->border, highlightWidth,
-		highlightWidth,
-		Tk_Width(textPtr->tkwin) - 2 * highlightWidth,
-		Tk_Height(textPtr->tkwin) - 2 * highlightWidth,
-		borderWidth, textPtr->relief);
-	if (highlightWidth > 0) {
+	modernBorder = 0;
+#ifdef TK_USE_WAYLAND
+	modernBorder = TkWaylandDrawModernField(textPtr->tkwin,
+		Tk_WindowId(textPtr->tkwin),
+		Tk_NameOfRelief(textPtr->relief), DEF_TEXT_RELIEF,
+		Tcl_GetString(textPtr->borderWidthObj), DEF_TEXT_BORDER_WIDTH,
+		Tk_NameOf3DBorder(textPtr->border),
+		(textPtr->flags & GOT_FOCUS) != 0);
+#endif
+	if (!modernBorder) {
+	    Tk_Draw3DRectangle(textPtr->tkwin, Tk_WindowId(textPtr->tkwin),
+		    textPtr->border, highlightWidth,
+		    highlightWidth,
+		    Tk_Width(textPtr->tkwin) - 2 * highlightWidth,
+		    Tk_Height(textPtr->tkwin) - 2 * highlightWidth,
+		    borderWidth, textPtr->relief);
+	}
+	if (highlightWidth > 0 && !modernBorder) {
 	    GC fgGC, bgGC;
 
 	    bgGC = Tk_GCForColor(textPtr->highlightBgColorPtr,
