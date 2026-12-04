@@ -38,9 +38,9 @@
  *   default queue. If there is data available, it calls
  *   Tcl_SetMaxBlockTime({0,0}) to prevent Tcl_WaitForEvent from blocking.
  *   Otherwise Tcl blocks until the Wayland or IBus socket becomes readable,
- *   except that it wakes up after one display frame cycle (~16.7ms) while
- *   a window display was throttled or a key may be auto-repeating (the
- *   key repeat timer is not visible to Tcl).
+ *   or a timer is due.  A window that waits for its frame callback before
+ *   its next present needs no wakeup: the callback arrives on the Wayland
+ *   socket.
  *
  * Popup Window events
  *   Since these are not processed by gflwPollEvents, the CheckProc processes

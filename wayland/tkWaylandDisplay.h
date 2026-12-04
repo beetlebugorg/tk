@@ -79,6 +79,11 @@ struct TkWlWindow {
     TkWlCursor *cursor;		/* Cursor of the window, or NULL. */
     void *userPointer;
     const struct TkWlCallbacks *callbacks;
+    struct wl_callback *frameCallback;
+				/* wl_surface.frame of the last present,
+				 * until the compositor says that it is a
+				 * good time to draw the next frame. */
+    double frameTime;		/* TkWlGetTime of the frame request. */
     struct TkWlWindow *nextPtr;
 };
 
@@ -333,6 +338,8 @@ MODULE_SCOPE void	TkWlOutputScaleChanged(void);
  */
 
 MODULE_SCOPE void	TkWlMakeContextCurrent(TkWlWindow *window);
+MODULE_SCOPE void	TkWlRequestFrame(TkWlWindow *window);
+MODULE_SCOPE int	TkWlFramePending(TkWlWindow *window);
 MODULE_SCOPE TkWlWindow *TkWlGetCurrentContext(void);
 MODULE_SCOPE void	TkWlSwapBuffers(TkWlWindow *window);
 MODULE_SCOPE void	TkWlSwapInterval(int interval);

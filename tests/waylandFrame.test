@@ -111,15 +111,19 @@ proc frameCounts {} {
     return $result
 }
 
+# The compositor of the CI shows 60 frames per second.  With frame pacing,
+# a window that redraws as fast as it can presents at most one frame for
+# each frame of the compositor.
 test waylandFrame-1.1 {presents and processor time of an idle, a blinking, a busy, and a hidden window} -constraints {
     wayland
 } -body {
     set counts [frameCounts]
     puts "waylandFrame-1.1: $counts"
-    dict get $counts hidden swaps
+    list [dict get $counts hidden swaps] \
+	[expr {[dict get $counts busy perSecond] <= 75}]
 } -cleanup {
     unset -nocomplain counts
-} -result 0
+} -result {0 1}
 
 #
 # CLEANUP
