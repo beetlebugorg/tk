@@ -172,6 +172,9 @@ static Tcl_ObjCmdProc2 TestmetricsObjCmd;
 #endif
 static Tcl_ObjCmdProc2 TestobjconfigObjCmd;
 static Tcl_ObjCmdProc2 TestpixelObjCmd;
+#ifndef MAC_OSX_TK
+static Tcl_ObjCmdProc2 TestsnapshotObjCmd;
+#endif
 static Tk_CustomOptionSetProc CustomOptionSet;
 static Tk_CustomOptionGetProc CustomOptionGet;
 static Tk_CustomOptionRestoreProc CustomOptionRestore;
@@ -256,6 +259,10 @@ Tktest_Init(
     Tcl_CreateObjCommand2(interp, "testprintf", TestprintfObjCmd, NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testsetlocale", TestsetlocaleObjCmd, NULL,
 	    NULL);
+#ifndef MAC_OSX_TK
+    Tcl_CreateObjCommand2(interp, "testsnapshot", TestsnapshotObjCmd,
+	    Tk_MainWindow(interp), NULL);
+#endif
     Tcl_CreateObjCommand2(interp, "testtext", TkpTesttextCmd,
 	    Tk_MainWindow(interp), NULL);
     Tcl_CreateObjCommand2(interp, "testphotostringmatch",
@@ -2478,6 +2485,123 @@ TestpixelObjCmd(
     Tcl_SetObjResult(interp, Tcl_ObjPrintf("#%02x%02x%02x", r, g, b));
     return TCL_OK;
 }
+
+#ifndef MAC_OSX_TK
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestsnapshotObjCmd --
+ *
+ *	This function implements the "testsnapshot" command, which reads all
+ *	the pixels of a mapped window back with XGetImage and stores them in
+ *	a photo image.  The photo gets the size of the window.  Tests compare
+ *	the pixels of the photo, so they can check the rendered output of a
+ *	whole widget with one read.
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	Replaces the contents of the photo image.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestsnapshotObjCmd(
+    void *clientData,	/* Main window for application. */
+    Tcl_Interp *interp,		/* Current interpreter. */
+    Tcl_Size objc,		/* Number of arguments. */
+    Tcl_Obj *const objv[])	/* Argument strings. */
+{
+    Tk_Window tkwin;
+    Tk_PhotoHandle photo;
+    Tk_PhotoImageBlock block;
+    Visual *visual;
+    XImage *image;
+    Tk_ErrorHandler handler;
+    unsigned char *pixels, *p;
+    unsigned long pixel;
+    int x, y, width, height, result;
+
+    if (objc != 3) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window photo");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    (Tk_Window) clientData);
+    if (tkwin == NULL) {
+	return TCL_ERROR;
+    }
+    photo = Tk_FindPhoto(interp, Tcl_GetString(objv[2]));
+    if (photo == NULL) {
+	Tcl_SetObjResult(interp, Tcl_ObjPrintf(
+		"image \"%s\" doesn't exist or is not a photo image",
+		Tcl_GetString(objv[2])));
+	return TCL_ERROR;
+    }
+    if (Tk_WindowId(tkwin) == None || !Tk_IsMapped(tkwin)) {
+	Tcl_SetObjResult(interp, Tcl_ObjPrintf(
+		"window \"%s\" is not mapped", Tk_PathName(tkwin)));
+	return TCL_ERROR;
+    }
+    visual = Tk_Visual(tkwin);
+    if (visual->red_mask == 0) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj(
+		"testsnapshot requires a TrueColor visual", -1));
+	return TCL_ERROR;
+    }
+    width = Tk_Width(tkwin);
+    height = Tk_Height(tkwin);
+
+    /*
+     * As in testpixel: report an X error (a part of the window is not on
+     * the screen) as a Tcl error.
+     */
+
+    handler = Tk_CreateErrorHandler(Tk_Display(tkwin), -1, -1, -1, NULL,
+	    NULL);
+    image = XGetImage(Tk_Display(tkwin), Tk_WindowId(tkwin), 0, 0,
+	    (unsigned) width, (unsigned) height, AllPlanes, ZPixmap);
+    Tk_DeleteErrorHandler(handler);
+    if (image == NULL) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj(
+		"could not read the pixels of the window", -1));
+	return TCL_ERROR;
+    }
+
+    pixels = (unsigned char *)Tcl_Alloc((size_t)width * height * 4);
+    p = pixels;
+    for (y = 0; y < height; y++) {
+	for (x = 0; x < width; x++) {
+	    pixel = XGetPixel(image, x, y);
+	    *p++ = (unsigned char) PixelChannel(pixel, visual->red_mask);
+	    *p++ = (unsigned char) PixelChannel(pixel, visual->green_mask);
+	    *p++ = (unsigned char) PixelChannel(pixel, visual->blue_mask);
+	    *p++ = 255;
+	}
+    }
+    XDestroyImage(image);
+
+    block.pixelPtr = pixels;
+    block.width = width;
+    block.height = height;
+    block.pitch = width * 4;
+    block.pixelSize = 4;
+    block.offset[0] = 0;
+    block.offset[1] = 1;
+    block.offset[2] = 2;
+    block.offset[3] = 3;
+    Tk_PhotoBlank(photo);
+    result = Tk_PhotoSetSize(interp, photo, width, height);
+    if (result == TCL_OK) {
+	result = Tk_PhotoPutBlock(interp, photo, &block, 0, 0, width,
+		height, TK_PHOTO_COMPOSITE_SET);
+    }
+    Tcl_Free(pixels);
+    return result;
+}
+#endif /* !MAC_OSX_TK */
 
 
 
