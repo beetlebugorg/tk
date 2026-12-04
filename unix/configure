@@ -680,8 +680,6 @@ MACHER_PROG
 EXEEXT_FOR_BUILD
 CC_FOR_BUILD
 enable_accessibility
-SPEECHD_LIBS
-SPEECHD_CFLAGS
 CUPS_LIBS
 CUPS_CFLAGS
 XRENDER_LIBS
@@ -865,9 +863,7 @@ XFT_LIBS
 XRENDER_CFLAGS
 XRENDER_LIBS
 ATK_CFLAGS
-ATK_LIBS
-SPEECHD_CFLAGS
-SPEECHD_LIBS'
+ATK_LIBS'
 
 
 # Initialize some variables set by options.
@@ -1519,7 +1515,7 @@ Optional Features:
                           (default: yes)
   --enable-libcups        use libcups (default: on)
   --enable-accessibility  enable accessibility support using ATK/Atk-bridge
-                          and libspeechd (default: yes)
+                          (default: yes)
   --enable-xss            use XScreenSaver for activity timer (default: on)
   --enable-xrandr         use XRandR to track screen size changes (default:
                           on)
@@ -1560,10 +1556,6 @@ Some influential environment variables:
               linker flags for XRENDER, overriding pkg-config
   ATK_CFLAGS  C compiler flags for ATK, overriding pkg-config
   ATK_LIBS    linker flags for ATK, overriding pkg-config
-  SPEECHD_CFLAGS
-              C compiler flags for SPEECHD, overriding pkg-config
-  SPEECHD_LIBS
-              linker flags for SPEECHD, overriding pkg-config
 
 Use these variables to override the choices made by 'configure' or to help
 it to find libraries and programs with nonstandard names/locations.
@@ -4455,7 +4447,7 @@ esac
 
 
 #------------------------------------------------------------------------
-# pkg-config is used to find HarfBuzz, Xft, Xrender, ATK and libspeechd.
+# pkg-config is used to find HarfBuzz, Xft, Xrender, and ATK.
 # When cross-compiling, PKG_PROG_PKG_CONFIG looks for the pkg-config of the
 # host first (e.g. aarch64-linux-gnu-pkg-config). The macros come from
 # pkg.m4, included by aclocal.m4.
@@ -8773,8 +8765,7 @@ printf '%s\n' "$as_me: NanoVG will be built from bundled sources in wayland/nano
 
             WAYLAND_CFLAGS="$WAYLAND_CLIENT_CFLAGS $WAYLAND_EGL_CFLAGS $XKBCOMMON_CFLAGS $EGL_CFLAGS $LIBDECOR_CFLAGS $GLES_CFLAGS $FONTCONFIG_CFLAGS $SDBUSD_CFLAGS $HB_CFLAGS $ATK_CFLAGS"
             WAYLAND_LIBS="$WAYLAND_CLIENT_LIBS $WAYLAND_EGL_LIBS $EGL_LIBS $LIBDECOR_LIBS $HB_LIBS $ATK_LIBS"
-            # NOTE: libspeechd is NOT added here.  It is added to LIBS
-            # after the accessibility check below, only if enabled.
+            # Tk loads libspeechd at run time (tkUnixSpeechd.c).
 
 printf '%s\n' "#define TK_USE_WAYLAND 1" >>confdefs.h
 
@@ -10515,11 +10506,12 @@ fi
 fi
 
 #--------------------------------------------------------------------
-#	Check for accessibility support (ATK + Atk-bridge AND libspeechd)
+#	Check for accessibility support (ATK + Atk-bridge)
 #
 #	On X11, accessibility support is enabled by default.  When enabled,
-#	BOTH ATK/Atk-bridge AND libspeechd are required.  If either of
-#	them is missing, configure emits a warning, sets
+#	ATK/Atk-bridge is required.  Tk loads libspeechd at run time and
+#	needs nothing of it at build time.  If ATK is missing, configure
+#	emits a warning, sets
 #	enable_accessibility=no (equivalent to --disable-accessibility),
 #	and the build continues without accessibility support.
 #
@@ -10528,8 +10520,6 @@ fi
 
 ATK_CFLAGS=""
 ATK_LIBS=""
-SPEECHD_CFLAGS=""
-SPEECHD_LIBS=""
 
 if test "$tk_aqua" = no
 then :
@@ -10664,135 +10654,12 @@ fi
 
 fi
 
-  #------------------------------------------------------------------
-  # libspeechd (Speech Dispatcher) — required for accessibility
-  #------------------------------------------------------------------
-  if test "$enable_accessibility" = "yes"
-then :
-
-
-pkg_failed=no
-{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for speech-dispatcher" >&5
-printf %s "checking for speech-dispatcher... " >&6; }
-
-if test -n "$SPEECHD_CFLAGS"; then
-    pkg_cv_SPEECHD_CFLAGS="$SPEECHD_CFLAGS"
- elif test -n "$PKG_CONFIG"; then
-    if test -n "$PKG_CONFIG" && \
-    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"speech-dispatcher\""; } >&5
-  ($PKG_CONFIG --exists --print-errors "speech-dispatcher") 2>&5
-  ac_status=$?
-  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
-  test $ac_status = 0; }; then
-  pkg_cv_SPEECHD_CFLAGS=`$PKG_CONFIG --cflags "speech-dispatcher" 2>/dev/null`
-		      test "x$?" != "x0" && pkg_failed=yes
-else
-  pkg_failed=yes
-fi
- else
-    pkg_failed=untried
-fi
-if test -n "$SPEECHD_LIBS"; then
-    pkg_cv_SPEECHD_LIBS="$SPEECHD_LIBS"
- elif test -n "$PKG_CONFIG"; then
-    if test -n "$PKG_CONFIG" && \
-    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"speech-dispatcher\""; } >&5
-  ($PKG_CONFIG --exists --print-errors "speech-dispatcher") 2>&5
-  ac_status=$?
-  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
-  test $ac_status = 0; }; then
-  pkg_cv_SPEECHD_LIBS=`$PKG_CONFIG --libs "speech-dispatcher" 2>/dev/null`
-		      test "x$?" != "x0" && pkg_failed=yes
-else
-  pkg_failed=yes
-fi
- else
-    pkg_failed=untried
-fi
-
-
-
-if test $pkg_failed = yes; then
-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
-printf '%s\n' "no" >&6; }
-
-if $PKG_CONFIG --atleast-pkgconfig-version 0.20; then
-        _pkg_short_errors_supported=yes
-else
-        _pkg_short_errors_supported=no
-fi
-        if test $_pkg_short_errors_supported = yes; then
-                SPEECHD_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "speech-dispatcher" 2>&1`
-        else
-                SPEECHD_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "speech-dispatcher" 2>&1`
-        fi
-        # Put the nasty error message in config.log where it belongs
-        echo "$SPEECHD_PKG_ERRORS" >&5
-
-
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: libspeechd (Speech Dispatcher) was not found." >&5
-printf '%s\n' "$as_me: WARNING: libspeechd (Speech Dispatcher) was not found." >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: Disabling accessibility support (--disable-accessibility)." >&5
-printf '%s\n' "$as_me: WARNING: Disabling accessibility support (--disable-accessibility)." >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&5
-printf '%s\n' "$as_me: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&5
-printf '%s\n' "$as_me: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&5
-printf '%s\n' "$as_me: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&5
-printf '%s\n' "$as_me: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&5
-printf '%s\n' "$as_me: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&2;}
-      enable_accessibility=no
-      ATK_CFLAGS=""
-      ATK_LIBS=""
-      SPEECHD_CFLAGS=""
-      SPEECHD_LIBS=""
-
-elif test $pkg_failed = untried; then
-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
-printf '%s\n' "no" >&6; }
-
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: libspeechd (Speech Dispatcher) was not found." >&5
-printf '%s\n' "$as_me: WARNING: libspeechd (Speech Dispatcher) was not found." >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: Disabling accessibility support (--disable-accessibility)." >&5
-printf '%s\n' "$as_me: WARNING: Disabling accessibility support (--disable-accessibility)." >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&5
-printf '%s\n' "$as_me: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&5
-printf '%s\n' "$as_me: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&5
-printf '%s\n' "$as_me: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&5
-printf '%s\n' "$as_me: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&2;}
-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&5
-printf '%s\n' "$as_me: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&2;}
-      enable_accessibility=no
-      ATK_CFLAGS=""
-      ATK_LIBS=""
-      SPEECHD_CFLAGS=""
-      SPEECHD_LIBS=""
-
-else
-        SPEECHD_CFLAGS=$pkg_cv_SPEECHD_CFLAGS
-        SPEECHD_LIBS=$pkg_cv_SPEECHD_LIBS
-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
-printf '%s\n' "yes" >&6; }
-
-fi
-
-fi
-
-  # Now that both checks have passed (or not), define the feature macros.
+  # Now that the check has passed (or not), define the feature macro.
   if test "$enable_accessibility" = "yes"
 then :
 
 
 printf '%s\n' "#define HAVE_ATK 1" >>confdefs.h
-
-
-printf '%s\n' "#define HAVE_SPEECHD 1" >>confdefs.h
 
 
 fi
@@ -10808,24 +10675,9 @@ fi
 
 
 
-
-
-# Add libspeechd to the link line for X11 and Wayland builds, but only
-# when accessibility is enabled (SPEECHD_LIBS is empty otherwise, and
-# this block is skipped entirely for Aqua, where enable_accessibility=no).
-# LIBS is used by both backends via @LIBS@ in Makefile.in, so a single
-# append here covers X11 and Wayland with no hard-coded "-lspeechd".
-if test "$enable_accessibility" = "yes"
-then :
-
-  if test "$TK_WINDOWINGSYSTEM" = "X11" -o "$TK_WINDOWINGSYSTEM" = "WAYLAND"
-then :
-
-    LIBS="$LIBS $SPEECHD_LIBS"
-
-fi
-
-fi
+# Tk neither needs the header of libspeechd nor links it.
+# tkUnixSpeechd.c loads it at run time, so Tk builds and starts on a
+# system with no Speech Dispatcher.
 
 #--------------------------------------------------------------------
 # XXX Do this last.
@@ -11575,8 +11427,6 @@ eval "TK_DEMO_DIR=\"`echo ${DEMO_DIR} | tr '()' '{}'`\""
 
 
 TK_SHARED_BUILD=${SHARED_BUILD}
-
-
 
 
 

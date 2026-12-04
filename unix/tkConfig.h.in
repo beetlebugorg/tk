@@ -74,9 +74,6 @@
    */
 #undef HAVE_SD_BUS
 
-/* Define if libspeechd is available */
-#undef HAVE_SPEECHD
-
 /* Define to 1 if you have the <stdint.h> header file. */
 #undef HAVE_STDINT_H
 
