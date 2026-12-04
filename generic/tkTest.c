@@ -190,6 +190,7 @@ static Tcl_ObjCmdProc2 TestxfocusObjCmd;
 #endif
 #if defined(TK_USE_WAYLAND)
 static Tcl_ObjCmdProc2 TestwaylandfdObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandkeyObjCmd;
 #endif
 static void		TrivialCmdDeletedProc(void *clientData);
 static Tcl_ObjCmdProc2 TrivialConfigObjCmd;
@@ -288,6 +289,8 @@ Tktest_Init(
 #else
     Tcl_CreateObjCommand2(interp, "testwaylandfd", TestwaylandfdObjCmd,
 	    NULL, NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandkey", TestwaylandkeyObjCmd,
+	    Tk_MainWindow(interp), NULL);
 #endif
 #endif /* _WIN32 */
 
@@ -2122,6 +2125,55 @@ TestwaylandfdObjCmd(
 	return TCL_ERROR;
     }
     Tcl_SetObjResult(interp, Tcl_NewIntObj(TkWlTestFdReuse()));
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandkeyObjCmd --
+ *
+ *	Usage: testwaylandkey window code ?mods?.  Sends a press and a
+ *	release of the key with the evdev code "code" to the toplevel of
+ *	window, through the key path of the Wayland port.  "mods" is the
+ *	mask of the TKWL_MOD_* bits (4 is Alt).
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	The effects of the key.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandkeyObjCmd(
+    void *clientData,		/* Main window of the application. */
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+    int code, mods = 0;
+
+    if (objc != 3 && objc != 4) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window code ?mods?");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    (Tk_Window) clientData);
+    if (tkwin == NULL
+	    || Tcl_GetIntFromObj(interp, objv[2], &code) != TCL_OK
+	    || (objc == 4
+		&& Tcl_GetIntFromObj(interp, objv[3], &mods) != TCL_OK)) {
+	return TCL_ERROR;
+    }
+    if (!TkWlTestKey(tkwin, code, mods)) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj(
+		"the window has no Wayland window", TCL_INDEX_NONE));
+	return TCL_ERROR;
+    }
     return TCL_OK;
 }
 #endif
