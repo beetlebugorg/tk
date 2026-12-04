@@ -3726,6 +3726,13 @@ TkWaylandComputeCascadeAnchor(
  *     at idle time, because the compositor calls this in the middle of a
  *     dispatch.
  *
+ * Results:
+ *     None.
+ *
+ * Side effects:
+ *     MenuPopupDone queues MenuPopupDoneIdle once.  MenuPopupDoneIdle unposts
+ *     all the menus.
+ *
  *---------------------------------------------------------------------------
  */
 

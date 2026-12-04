@@ -1488,6 +1488,9 @@ TkWlWindowFromSurface(
  *	The xdg_surface, or NULL if the window is not mapped: the parent of
  *	an xdg_popup must be mapped.
  *
+ * Side effects:
+ *	None.
+ *
  *----------------------------------------------------------------------
  */
 

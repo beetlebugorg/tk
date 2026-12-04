@@ -1547,6 +1547,21 @@ TkWlSeatForgetWindow(
     if (seat.pointerLeft == win) {
 	seat.pointerLeft = NULL;
     }
+
+    /*
+     * The input on the popups of the window has no window to go to.
+     */
+    {
+	int i = 0;
+
+	while (i < numPopupRefs) {
+	    if (popupRefs[i].win == win) {
+		popupRefs[i] = popupRefs[--numPopupRefs];
+	    } else {
+		i++;
+	    }
+	}
+    }
 }
 
 /*
@@ -1557,6 +1572,13 @@ TkWlSeatForgetWindow(
  *	Gives the window that the pointer or the keyboard focus left its
  *	leave callback.  A leave waits until the end of the dispatch: an
  *	enter on a popup of the same window in that time cancels it.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Calls the leave callbacks of the window that the pointer left and of
+ *	the window that lost the keyboard focus, and clears both.
  *
  *----------------------------------------------------------------------
  */
@@ -1585,6 +1607,12 @@ FlushLeave(void)
  *	The window of a surface: the window itself, or the window that a
  *	popup belongs to.  *dxPtr and *dyPtr get the offset of the surface
  *	in the window.
+ *
+ * Results:
+ *	The window, or NULL for a surface of no window.
+ *
+ * Side effects:
+ *	None.
  *
  *----------------------------------------------------------------------
  */
@@ -1627,6 +1655,13 @@ ResolveSurface(
  *
  *	Record the surface of a popup, the window that it belongs to, and
  *	its place in that window, for the input on it.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Changes the table of the popup surfaces.  TkWlAddPopupSurface does
+ *	nothing when the table is full.
  *
  *----------------------------------------------------------------------
  */
@@ -1687,6 +1722,12 @@ TkWlRemovePopupSurface(
  *	button or a key that is still held.  0 when no button and no key is
  *	held, for example when a script posts a menu: then the popup takes
  *	no grab, because the compositor refuses a grab with no press.
+ *
+ * Results:
+ *	The serial, or 0.
+ *
+ * Side effects:
+ *	None.
  *
  *----------------------------------------------------------------------
  */

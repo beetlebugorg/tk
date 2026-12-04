@@ -1073,6 +1073,11 @@ static const struct xdg_popup_listener xdgPopupListener = {
  *
  * Results:
  *     1 if the popup is configured, 0 if the parent has no xdg_surface.
+ *
+ * Side effects:
+ *     Makes the xdg_surface and the xdg_popup of the popup, and dispatches
+ *     the popup queue until the first configure, at most 3 roundtrips.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -1181,10 +1186,21 @@ MakeXdgRole(
     popup->configured = 0;
     popup->dismissed = 0;
     wl_surface_commit(popup->surface);
-    while (!popup->configured && !popup->dismissed) {
-	if (wl_display_roundtrip_queue(popupGlobals.wlDisplay,
-		tkWl.popupQueue) < 0) {
-	    break;
+    {
+	int tries;
+
+	/*
+	 * A compositor answers the first commit with a configure in one
+	 * roundtrip.  The wait has a bound: with no configure after three,
+	 * the caller falls back to a subsurface.
+	 */
+
+	for (tries = 0; tries < 3 && !popup->configured && !popup->dismissed;
+		tries++) {
+	    if (wl_display_roundtrip_queue(popupGlobals.wlDisplay,
+		    tkWl.popupQueue) < 0) {
+		break;
+	    }
 	}
     }
 
@@ -1210,6 +1226,14 @@ MakeXdgRole(
  *     Destroy the xdg objects of a popup.  Remap a popup after a change
  *     of its size or its anchor: a new xdg_popup on the same surface,
  *     with no buffer between the two, as xdg_surface requires.
+ *
+ * Results:
+ *     None.
+ *
+ * Side effects:
+ *     DestroyXdgRole destroys the xdg objects of the popup and of its child
+ *     popups.  RemapXdgRole makes the role of the popup again, with no grab.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -1256,6 +1280,11 @@ RemapXdgRole(
  * Results:
  *     The popup, or NULL on failure.  TkWaylandPopupGetPosition gives the
  *     place that the compositor chose.
+ *
+ * Side effects:
+ *     Makes a surface, a buffer, and the xdg role of the popup, and adds the
+ *     popup to the list of popups and to the input table of the display.
+ *
  *----------------------------------------------------------------------
  */
 
@@ -1357,6 +1386,14 @@ TkWaylandXdgPopupCreate(
  *     Give the place that Tk asked for: the anchor point of an
  *     xdg_popup, which the compositor can move.  Tell whether a popup is
  *     an xdg_popup.
+ *
+ * Results:
+ *     TkWaylandPopupGetRequest gives the place in *xPtr and *yPtr.
+ *     TkWaylandPopupIsXdg gives 1 for an xdg_popup, else 0.
+ *
+ * Side effects:
+ *     TkWaylandPopupSetDoneProc sets the procedure of the popup.
+ *
  *----------------------------------------------------------------------
  */
 
