@@ -30,6 +30,7 @@
 #include <xkbcommon/xkbcommon.h>
 #include <xkbcommon/xkbcommon-compose.h>
 #include <X11/keysymdef.h>
+#include "text-input-unstable-v3-client-protocol.h"
 
 /* Debugging.
 #define DEBUG_CHANNEL stdout
@@ -38,6 +39,9 @@
 
 int TkWaylandIbus_Init(Tcl_Interp *interp);
 void RemoveIbusContext(Tk_Window tkwin);
+static int  TextInputInit(void);
+static void TextInputSetCursor(Tk_Window toplevel, int x, int y,
+		int height);
 
 /*
  * Keyboard implementation.
@@ -746,7 +750,8 @@ CleanupXKB(void)
  *         Returns true on success, false on failure (XKB failure only).
  *
  * Side effects:
- *         Creates the XKB context and attempts to start the IBus D-Bus
+ *         Creates the XKB context.  Binds the text-input protocol, or if
+ *         the compositor does not have it, attempts to start the IBus D-Bus
  *         connection.
  * ----------------------------------------------------------------------------
  */
@@ -759,8 +764,14 @@ TkWaylandKeyInit(void)
         return false;
     }
     TkMainInfo *info = TkGetMainInfoList();
-    /* IBus failure is non-fatal; keyboard works without it. */
-    TkWaylandIbus_Init(info->interp);
+
+    /*
+     * Use the text-input protocol of the compositor if it has one.  Else
+     * use IBus.  IBus failure is non-fatal; keyboard works without it.
+     */
+    if (!TextInputInit()) {
+	TkWaylandIbus_Init(info->interp);
+    }
     return true;
 }
 
@@ -2018,9 +2029,9 @@ IbusReplayCaret(
  *         None.
  *
  * Side effects:
- *         Updates dispPtr->caret.  Sends a SetCursorLocationRelative D-Bus
- *         call to the IBus input context for the enclosing toplevel, if one
- *         exists.
+ *         Updates dispPtr->caret.  Sends the cursor rectangle to the
+ *         text-input protocol, or a SetCursorLocationRelative D-Bus call to
+ *         the IBus input context for the enclosing toplevel, if one exists.
  * ----------------------------------------------------------------------------
  */
 
@@ -2041,8 +2052,6 @@ Tk_SetCaretPos(
     dispPtr->caret.x      = x;
     dispPtr->caret.y      = y;
     dispPtr->caret.height = height;
-
-    if (!ibus_bus) return;
 
     /* Find toplevel context. */
     TkWindow *topPtr = winPtr;
@@ -2073,6 +2082,9 @@ Tk_SetCaretPos(
             w = (TkWindow *) Tk_Parent(w);
         }
     }
+
+    TextInputSetCursor((Tk_Window) topPtr, relX, relY, height);
+    if (!ibus_bus) return;
 
     IbusContext *ctx = FindContext((Tk_Window) topPtr);
     if (!ctx || !ctx->obj_path) {
@@ -2818,6 +2830,518 @@ TkWaylandIbus_Init(Tcl_Interp *interp)
     IbusEventSetup(NULL, TCL_WINDOW_EVENTS);
 
     return TCL_OK;
+}
+
+/*
+ * Input methods with the text-input-v3 protocol.
+ *
+ * If the compositor has zwp_text_input_manager_v3, Tk uses it for input
+ * methods and does not connect to IBus.  The compositor runs the input
+ * method (IBus, Fcitx, or another one), and the input method gets the keys
+ * before they reach the wl_keyboard of GLFW.  The compositor sends the
+ * preedit and commit strings to Tk on the zwp_text_input_v3 object of the
+ * seat.  Tk shows them with the same virtual events and synthetic key events
+ * as the IBus code above.
+ *
+ * Tk enables the text input when a Tk surface gets the text-input focus
+ * (the enter event), and sends the cursor rectangle of Tk_SetCaretPos.  The
+ * strings go to the focus window of the toplevel that has the keyboard focus
+ * of GLFW.  Tk sends no surrounding text, so it ignores the
+ * delete_surrounding_text event.
+ */
+
+static struct {
+    struct zwp_text_input_manager_v3 *manager;
+    struct wl_seat *seat;
+    struct zwp_text_input_v3 *textInput;
+    int entered;		/* 1 between the enter and the leave event. */
+    Tk_Window toplevel;		/* Toplevel with the keyboard focus, or
+				 * NULL. */
+    char *preedit;		/* Preedit string that the widget shows, or
+				 * NULL. */
+    char *pendingPreedit;	/* Strings of the events since the last done
+				 * event, or NULL. */
+    char *pendingCommit;
+    int cursorValid;		/* 1 if the fields below are set. */
+    int cursorX, cursorY, cursorHeight;
+				/* Last cursor rectangle, in surface
+				 * coordinates. */
+} textInput;
+
+/*
+ * ----------------------------------------------------------------------------
+ * TextInputTarget --
+ *
+ *         Return the window that gets the strings of the input method: the
+ *         focus window of the toplevel that has the keyboard focus.
+ *
+ * Results:
+ *         A Tk_Window, or NULL if no Tk toplevel has the keyboard focus.
+ *
+ * Side effects:
+ *         None.
+ * ----------------------------------------------------------------------------
+ */
+
+static Tk_Window
+TextInputTarget(void)
+{
+    TkWindow *focusPtr;
+
+    if (!textInput.toplevel) {
+	return NULL;
+    }
+    focusPtr = TkGetFocusWin((TkWindow *) textInput.toplevel);
+    if (focusPtr && !(focusPtr->flags & TK_ALREADY_DEAD)) {
+	return (Tk_Window) focusPtr;
+    }
+    return textInput.toplevel;
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TextInputClearPreedit --
+ *
+ *         Remove the preedit string that the widget shows, if there is one.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         Sends <<TkClearIMEMarkedText>> and frees the preedit string.
+ * ----------------------------------------------------------------------------
+ */
+
+static void
+TextInputClearPreedit(void)
+{
+    Tk_Window target;
+
+    if (!textInput.preedit) {
+	return;
+    }
+    target = TextInputTarget();
+    if (target) {
+	Tk_SendVirtualEvent(target, "TkClearIMEMarkedText", NULL);
+    }
+    free(textInput.preedit);
+    textInput.preedit = NULL;
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TextInputSendCursor --
+ *
+ *         Send the last cursor rectangle to the compositor, so that the
+ *         input method shows its window next to the insertion cursor.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         Sends set_cursor_rectangle, if a rectangle is known.
+ * ----------------------------------------------------------------------------
+ */
+
+static void
+TextInputSendCursor(void)
+{
+    if (textInput.cursorValid) {
+	zwp_text_input_v3_set_cursor_rectangle(textInput.textInput,
+		textInput.cursorX, textInput.cursorY, 1,
+		textInput.cursorHeight);
+    }
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TextInputEnter, TextInputLeave --
+ *
+ *         Handlers of the enter and leave events: a Tk surface gets or loses
+ *         the text-input focus.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         Enter enables the text input.  Leave removes the preedit string.
+ *         The compositor ignores the requests after a leave event, so leave
+ *         sends no disable request.
+ * ----------------------------------------------------------------------------
+ */
+
+static void
+TextInputEnter(
+    TCL_UNUSED(void *),
+    struct zwp_text_input_v3 *ti,
+    TCL_UNUSED(struct wl_surface *))
+{
+    textInput.entered = 1;
+    zwp_text_input_v3_enable(ti);
+    TextInputSendCursor();
+    zwp_text_input_v3_commit(ti);
+}
+
+static void
+TextInputLeave(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct zwp_text_input_v3 *),
+    TCL_UNUSED(struct wl_surface *))
+{
+    textInput.entered = 0;
+    TextInputClearPreedit();
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TextInputPreeditString, TextInputCommitString --
+ *
+ *         Handlers of the preedit_string and commit_string events.  The
+ *         strings are double-buffered: they apply on the next done event.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         Replaces the pending string.
+ * ----------------------------------------------------------------------------
+ */
+
+static void
+TextInputPreeditString(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct zwp_text_input_v3 *),
+    const char *text,
+    TCL_UNUSED(int32_t),	/* cursor_begin */
+    TCL_UNUSED(int32_t))	/* cursor_end */
+{
+    free(textInput.pendingPreedit);
+    textInput.pendingPreedit = text ? strdup(text) : NULL;
+}
+
+static void
+TextInputCommitString(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct zwp_text_input_v3 *),
+    const char *text)
+{
+    free(textInput.pendingCommit);
+    textInput.pendingCommit = text ? strdup(text) : NULL;
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TextInputDeleteSurrounding --
+ *
+ *         Handler of the delete_surrounding_text event.  Tk sends no
+ *         surrounding text, so the compositor has no reason to send this
+ *         event, and Tk ignores it.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         None.
+ * ----------------------------------------------------------------------------
+ */
+
+static void
+TextInputDeleteSurrounding(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct zwp_text_input_v3 *),
+    TCL_UNUSED(uint32_t),	/* before_length */
+    TCL_UNUSED(uint32_t))	/* after_length */
+{
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TextInputDone --
+ *
+ *         Handler of the done event.  Applies the pending strings in the
+ *         order of the protocol: remove the old preedit string, insert the
+ *         commit string, then show the new preedit string.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         Sends IME virtual events and synthetic key events to the target
+ *         window.  Frees the pending strings.
+ * ----------------------------------------------------------------------------
+ */
+
+static void
+TextInputDone(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct zwp_text_input_v3 *),
+    TCL_UNUSED(uint32_t))	/* serial */
+{
+    Tk_Window target = TextInputTarget();
+
+    TextInputClearPreedit();
+    if (target && textInput.pendingCommit && *textInput.pendingCommit) {
+	TkWaylandSendUnicodeString(target, textInput.pendingCommit);
+    }
+    if (target && textInput.pendingPreedit && *textInput.pendingPreedit) {
+	Tk_SendVirtualEvent(target, "TkStartIMEMarkedText", NULL);
+	TkWaylandSendUnicodeString(target, textInput.pendingPreedit);
+	Tk_SendVirtualEvent(target, "TkEndIMEMarkedText", NULL);
+	textInput.preedit = textInput.pendingPreedit;
+	textInput.pendingPreedit = NULL;
+    }
+    free(textInput.pendingPreedit);
+    free(textInput.pendingCommit);
+    textInput.pendingPreedit = NULL;
+    textInput.pendingCommit = NULL;
+}
+
+/*
+ * Tk binds version 1 of the protocol, so the events of version 2 (action and
+ * language) do not come, and they have no handler.
+ */
+
+static const struct zwp_text_input_v3_listener textInputListener = {
+    .enter = TextInputEnter,
+    .leave = TextInputLeave,
+    .preedit_string = TextInputPreeditString,
+    .commit_string = TextInputCommitString,
+    .delete_surrounding_text = TextInputDeleteSurrounding,
+    .done = TextInputDone,
+};
+
+/*
+ * ----------------------------------------------------------------------------
+ * TextInputDestroyProc --
+ *
+ *         Event handler on the toplevel that has the keyboard focus.  It
+ *         forgets the toplevel when the toplevel is destroyed.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         May clear textInput.toplevel and the preedit string.
+ * ----------------------------------------------------------------------------
+ */
+
+static void
+TextInputDestroyProc(
+    void *clientData,
+    XEvent *eventPtr)
+{
+    if (eventPtr->type == DestroyNotify
+	    && (Tk_Window) clientData == textInput.toplevel) {
+	textInput.toplevel = NULL;
+	free(textInput.preedit);
+	textInput.preedit = NULL;
+    }
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TkWaylandTextInputFocus --
+ *
+ *         Called from TkWaylandWindowFocusCallback when a toplevel gets or
+ *         loses the keyboard focus.  Records the toplevel that gets the
+ *         strings of the input method.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         Changes textInput.toplevel and the event handler on it.  On a
+ *         focus loss, removes the preedit string.
+ * ----------------------------------------------------------------------------
+ */
+
+void
+TkWaylandTextInputFocus(
+    Tk_Window tkwin,		/* The toplevel. */
+    int focused)
+{
+    if (!textInput.textInput) {
+	return;
+    }
+    if (focused) {
+	if (textInput.toplevel == tkwin) {
+	    return;
+	}
+	TextInputClearPreedit();
+	if (textInput.toplevel) {
+	    Tk_DeleteEventHandler(textInput.toplevel, StructureNotifyMask,
+		    TextInputDestroyProc, textInput.toplevel);
+	}
+	textInput.toplevel = tkwin;
+	Tk_CreateEventHandler(tkwin, StructureNotifyMask,
+		TextInputDestroyProc, tkwin);
+    } else if (textInput.toplevel == tkwin) {
+	TextInputClearPreedit();
+	Tk_DeleteEventHandler(tkwin, StructureNotifyMask,
+		TextInputDestroyProc, tkwin);
+	textInput.toplevel = NULL;
+    }
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TextInputSetCursor --
+ *
+ *         Called by Tk_SetCaretPos with the insertion cursor of a widget, in
+ *         the coordinates of the surface of its toplevel.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         Sends the new cursor rectangle to the compositor, if the toplevel
+ *         has the keyboard focus and the rectangle changed.
+ * ----------------------------------------------------------------------------
+ */
+
+static void
+TextInputSetCursor(
+    Tk_Window toplevel,
+    int x,
+    int y,
+    int height)
+{
+    if (!textInput.textInput || toplevel != textInput.toplevel) {
+	return;
+    }
+    if (textInput.cursorValid && textInput.cursorX == x
+	    && textInput.cursorY == y && textInput.cursorHeight == height) {
+	return;
+    }
+    textInput.cursorValid = 1;
+    textInput.cursorX = x;
+    textInput.cursorY = y;
+    textInput.cursorHeight = height;
+    if (textInput.entered) {
+	TextInputSendCursor();
+	zwp_text_input_v3_commit(textInput.textInput);
+    }
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TextInputRegistryGlobal, TextInputRegistryGlobalRemove --
+ *
+ *         Handlers of the registry events.  Bind the text-input manager and
+ *         the first seat.
+ *
+ * Results:
+ *         None.
+ *
+ * Side effects:
+ *         Binds globals.
+ * ----------------------------------------------------------------------------
+ */
+
+static void
+TextInputRegistryGlobal(
+    TCL_UNUSED(void *),
+    struct wl_registry *registry,
+    uint32_t name,
+    const char *interface,
+    TCL_UNUSED(uint32_t))	/* version */
+{
+    if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0
+	    && !textInput.manager) {
+	textInput.manager = (struct zwp_text_input_manager_v3 *)
+		wl_registry_bind(registry, name,
+		&zwp_text_input_manager_v3_interface, 1);
+    } else if (strcmp(interface, wl_seat_interface.name) == 0
+	    && !textInput.seat) {
+	textInput.seat = (struct wl_seat *) wl_registry_bind(registry, name,
+		&wl_seat_interface, 1);
+    }
+}
+
+static void
+TextInputRegistryGlobalRemove(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_registry *),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+static const struct wl_registry_listener textInputRegistryListener = {
+    .global = TextInputRegistryGlobal,
+    .global_remove = TextInputRegistryGlobalRemove,
+};
+
+/*
+ * ----------------------------------------------------------------------------
+ * TextInputInit --
+ *
+ *         Bind the text-input manager and a seat, and create the text input
+ *         of the seat.  The registry uses a private queue for its roundtrip,
+ *         so that the events of GLFW stay on the default queue.  The text
+ *         input then moves to the default queue, which the notifier
+ *         dispatches with the events of GLFW.
+ *
+ * Results:
+ *         Returns 1 if the text input exists, 0 if the compositor does not
+ *         have the protocol.
+ *
+ * Side effects:
+ *         Binds globals and creates the text input.
+ * ----------------------------------------------------------------------------
+ */
+
+static int
+TextInputInit(void)
+{
+    struct wl_display *display, *wrapper;
+    struct wl_event_queue *queue;
+    struct wl_registry *registry;
+
+    if (textInput.textInput) {
+	return 1;
+    }
+    display = glfwGetWaylandDisplay();
+    if (!display) {
+	return 0;
+    }
+    queue = wl_display_create_queue(display);
+    if (!queue) {
+	return 0;
+    }
+    wrapper = (struct wl_display *) wl_proxy_create_wrapper(display);
+    if (!wrapper) {
+	wl_event_queue_destroy(queue);
+	return 0;
+    }
+    wl_proxy_set_queue((struct wl_proxy *) wrapper, queue);
+    registry = wl_display_get_registry(wrapper);
+    wl_proxy_wrapper_destroy(wrapper);
+    wl_registry_add_listener(registry, &textInputRegistryListener, NULL);
+    wl_display_roundtrip_queue(display, queue);
+    wl_registry_destroy(registry);
+
+    if (textInput.manager && textInput.seat) {
+	wl_proxy_set_queue((struct wl_proxy *) textInput.manager, NULL);
+	textInput.textInput = zwp_text_input_manager_v3_get_text_input(
+		textInput.manager, textInput.seat);
+	zwp_text_input_v3_add_listener(textInput.textInput,
+		&textInputListener, NULL);
+    }
+    if (textInput.seat) {
+	wl_proxy_set_queue((struct wl_proxy *) textInput.seat, NULL);
+    }
+    if (!textInput.textInput) {
+	if (textInput.manager) {
+	    zwp_text_input_manager_v3_destroy(textInput.manager);
+	    textInput.manager = NULL;
+	}
+	if (textInput.seat) {
+	    wl_seat_destroy(textInput.seat);
+	    textInput.seat = NULL;
+	}
+    }
+    wl_event_queue_destroy(queue);
+    return textInput.textInput != NULL;
 }
 
 /*
