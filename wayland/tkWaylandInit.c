@@ -423,7 +423,7 @@ IsUnmappedEmptyRoot(TkWindow *winPtr)
  * ----------------------------------------------------------------------
  */
 
-MODULE_SCOPE void
+void
 TkWaylandAddDamage(
     glfwTkInfo *infoPtr,
     int x, int y,
@@ -443,11 +443,19 @@ TkWaylandAddDamage(
     if (width <= 0 || height <= 0 || x > SHRT_MAX || y > SHRT_MAX) {
 	return;
     }
-    if (width > USHRT_MAX) {
-	width = USHRT_MAX;
+
+    /*
+     * Keep each box inside 0..SHRT_MAX, so that a merge of boxes (below)
+     * also has a size that fits in the unsigned short of XRectangle.
+     */
+    if (width > SHRT_MAX - x) {
+	width = SHRT_MAX - x;
     }
-    if (height > USHRT_MAX) {
-	height = USHRT_MAX;
+    if (height > SHRT_MAX - y) {
+	height = SHRT_MAX - y;
+    }
+    if (width <= 0 || height <= 0) {
+	return;
     }
     for (i = 0; i < infoPtr->damageCount; i++) {
 	r = &infoPtr->damage[i];
