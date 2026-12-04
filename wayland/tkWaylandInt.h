@@ -318,11 +318,20 @@ extern const char *const WmAttributeNames[];
 #define TKWL_SHOWN               16	/* The window has been shown. */
 #define TKWL_EARLY_EXPOSE_QUEUED (1 << 30)
 
+#define TKWL_MAX_DAMAGE 8	/* Rectangles in the damage of one present. */
+
 typedef struct glfwTkInfo {
     GLFWwindow *glfwWindow;
     TkWindow *winPtr;
     NVGcontext *vg;
     unsigned int flags;
+    int damageCount;		/* Number of rectangles in damage. */
+    XRectangle damage[TKWL_MAX_DAMAGE];
+				/* Parts of the backing store that changed
+				 * since the last swap, in window
+				 * coordinates. */
+    int presentWidth;		/* Framebuffer size at the last swap. */
+    int presentHeight;
     struct glfwTkInfo *nextPtr;
 } glfwTkInfo;
 
@@ -660,6 +669,8 @@ MODULE_SCOPE void TkWaylandQueueExposeEvent(TkWindow *winPtr, int x, int y,
 MODULE_SCOPE TkWindow *	TkWaylandGetContainer(TkWindow *winPtr);
 MODULE_SCOPE void TkWaylandWakeupGLFW(void);
 MODULE_SCOPE void TkWaylandPresentWindow(GLFWwindow *glfwWindow);
+MODULE_SCOPE void TkWaylandAddDamage(glfwTkInfo *infoPtr, int x, int y,
+			int width, int height);
 MODULE_SCOPE int TkWaylandDisplayAllWindows(void);
 MODULE_SCOPE KeySym TkWaylandGetKeysymFromScancode(int scancode);
 void TkWaylandIbusSetCursorLocation(Tk_Window tkwin, int x, int y, int w, int h);
