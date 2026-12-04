@@ -1,0 +1,148 @@
+# This file is a Tcl script to test the modern look of the classic widgets
+# on Wayland: each class draws the modern look by default, and the classic
+# look when the option database sets modernLook to 0 or when the script sets
+# -relief, -borderwidth, or -background.  The tests compare snapshots of the
+# windows, so they run with the renderer in use (CPU or GL).
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint modern [expr {[tk windowingsystem] eq "wayland"
+	&& [llength [info commands testsnapshot]]
+	&& [ttk::style theme use] eq "modern"}]
+
+# A test file before this one can clear the option database
+# ("option clear"): add the options of the theme again.
+if {[tk windowingsystem] eq "wayland" && [ttk::style theme use] eq "modern"} {
+    ::ttk::theme::modern::Apply
+}
+
+# The widgets in the frame .wlClassic have the classic look.
+option add *wlClassic*modernLook 0 interactive
+
+# The arguments that give a widget of each class some content.
+set classArgs {
+    button {-text Button} checkbutton {-text Check} radiobutton {-text Radio}
+    menubutton {-text Menu -indicatoron 1} entry {} spinbox {-from 0 -to 9} listbox {-height 2}
+    text {-width 10 -height 2} labelframe {-text Frame -width 80 -height 40}
+    scale {-orient horizontal} scrollbar {-orient horizontal}
+}
+
+# Makes a widget of CLASS with ARGS in the frame PARENT, and returns its
+# snapshot as a list of rows of colors.
+proc look {parent class args} {
+    if {![winfo exists $parent]} {
+	frame $parent
+	pack $parent
+    }
+    set w $parent.w
+    $class $w {*}[dict get $::classArgs $class] {*}$args
+    pack $w
+    update
+    after 100 {set ::lookDone 1}
+    vwait ::lookDone
+    image create photo lookShot
+    testsnapshot $w lookShot
+    set data [list [winfo width $w] [winfo height $w] [lookShot data]]
+    image delete lookShot
+    destroy $w
+    return $data
+}
+
+foreach class [dict keys $classArgs] {
+    test waylandModern-1.$class "$class: the modern look differs from the classic look" -constraints {
+	modern
+    } -body {
+	expr {[look .modern $class] ne [look .wlClassic $class]}
+    } -cleanup {
+	destroy .modern .wlClassic
+    } -result 1
+
+    # A menubutton with an indicator (an option menu) does not check the
+    # relief: tk_optionMenu sets -relief raised.  A labelframe draws only
+    # an edge, and does not check the background.
+    if {$class ne "menubutton"} {
+    test waylandModern-2.$class "$class: -relief of the script gives the classic look" -constraints {
+	modern
+    } -body {
+	expr {[look .modern $class -relief ridge]
+		eq [look .wlClassic $class -relief ridge]}
+    } -cleanup {
+	destroy .modern .wlClassic
+    } -result 1
+
+    }
+
+    if {$class ne "labelframe"} {
+    test waylandModern-3.$class "$class: -background of the script gives the classic look" -constraints {
+	modern
+    } -body {
+	expr {[look .modern $class -background #c0c0c0]
+		eq [look .wlClassic $class -background #c0c0c0]}
+    } -cleanup {
+	destroy .modern .wlClassic
+    } -result 1
+    }
+}
+
+test waylandModern-4.1 {an entry with the focus has a ring in the ring color} -constraints {
+    modern
+} -setup {
+    entry .e
+    pack .e -padx 10 -pady 10
+    focus -force .e
+    update
+    after 100 {set ::lookDone 1}
+    vwait ::lookDone
+    image create photo ringShot
+} -body {
+    testsnapshot .e ringShot
+    set ring [winfo rgb . [option get .e ringColor RingColor]]
+    set found 0
+    # The ring is on the outside of the box: the top rows.
+    for {set y 0} {$y < 3} {incr y} {
+	set c [ringShot get [expr {[winfo width .e] / 2}] $y]
+	set ok 1
+	foreach a $c b $ring {
+	    if {abs($a - $b / 257) > 8} {
+		set ok 0
+	    }
+	}
+	set found [expr {$found || $ok}]
+    }
+    set found
+} -cleanup {
+    image delete ringShot
+    destroy .e
+} -result 1
+
+test waylandModern-5.1 {the classic look keeps the classic geometry} -constraints {
+    modern
+} -body {
+    frame .wlClassic
+    pack .wlClassic
+    set out {}
+    foreach class {button entry listbox} {
+	$class .wlClassic.a {*}[dict get $classArgs $class]
+	$class .wlClassic.b {*}[dict get $classArgs $class] -relief raised \
+		-borderwidth [.wlClassic.a cget -borderwidth]
+	lappend out [expr {[winfo reqwidth .wlClassic.a]
+		== [winfo reqwidth .wlClassic.b]
+		&& [winfo reqheight .wlClassic.a] == [winfo reqheight .wlClassic.b]}]
+	destroy .wlClassic.a .wlClassic.b
+    }
+    set out
+} -cleanup {
+    destroy .wlClassic
+} -result {1 1 1}
+
+rename look {}
+unset classArgs class
+cleanupTests
+return

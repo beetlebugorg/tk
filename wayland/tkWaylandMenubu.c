@@ -16,6 +16,7 @@
 
 #include "tkInt.h"
 #include "tkMenubutton.h"
+#include "default.h"
 #include "tkWaylandInt.h"
 
 MODULE_SCOPE int TkWaylandPopupBeginDraw(TkWaylandPopup *popup);
@@ -190,47 +191,12 @@ TkpComputeMenuButtonGeometry(
 /*
  *----------------------------------------------------------------------
  *
- * ModernColor --
- *
- *	Reads a color of the modern look from the option database of the
- *	menubutton: NAME and CLASS.  The theme script sets them.
- *
- * Results:
- *	1 and the color in *colorPtr, or 0 when the option has no value.
- *
- *----------------------------------------------------------------------
- */
-
-static int
-ModernColor(
-    Tk_Window tkwin,
-    const char *name,
-    const char *className,
-    TkWlColor *colorPtr)
-{
-    Tk_Uid value = Tk_GetOption(tkwin, name, className);
-    XColor *xc;
-
-    if (value == NULL || *value == '\0') {
-	return 0;
-    }
-    xc = Tk_GetColor(NULL, tkwin, value);
-    if (xc == NULL) {
-	return 0;
-    }
-    *colorPtr = TkWaylandXColorToColor(xc);
-    Tk_FreeColor(xc);
-    return 1;
-}
-
-/*
- *----------------------------------------------------------------------
- *
  * ModernLook --
  *
  *	Tells if a menubutton with an indicator has the modern look: the
- *	option modernLook of the option database is 1.  The modern theme
- *	sets it, and the theme classic does not.
+ *	option modernLook of the option database is 1, and the script did
+ *	not set -borderwidth or -background.  The relief is not checked:
+ *	tk_optionMenu sets -relief raised.
  *
  *----------------------------------------------------------------------
  */
@@ -239,13 +205,15 @@ static int
 ModernLook(
     TkMenuButton *mbPtr)
 {
-    Tk_Uid value;
+    Tk_Window tkwin = mbPtr->tkwin;
 
-    if (!mbPtr->indicatorOn) {
-	return 0;
-    }
-    value = Tk_GetOption(mbPtr->tkwin, "modernLook", "ModernLook");
-    return value != NULL && strcmp(value, "1") == 0;
+    return mbPtr->indicatorOn && TkWlModernLook(tkwin)
+	    && TkWlModernIsDefault(tkwin,
+		    Tcl_GetString(mbPtr->borderWidthObj), "borderWidth",
+		    "BorderWidth", DEF_MENUBUTTON_BORDER_WIDTH)
+	    && TkWlModernIsDefault(tkwin,
+		    Tk_NameOf3DBorder(mbPtr->normalBorder), "background",
+		    "Background", NULL);
 }
 
 /*
@@ -269,45 +237,19 @@ DrawModernFrame(
     Tk_3DBorder border)
 {
     Tk_Window tkwin = mbPtr->tkwin;
-    TkWaylandDrawingContext dc;
-    TkWlColor c;
-    float w = (float) Tk_Width(tkwin), h = (float) Tk_Height(tkwin);
-    float in = 2.0f;
+    TkWlColor fill, edge, ring;
+    int hasEdge, hasRing = 0;
 
-    if (TkWaylandBeginDraw(Tk_WindowId(tkwin), NULL, &dc) != TCL_OK) {
-	return;
+    fill = TkWaylandXColorToColor(Tk_3DBorderColor(border));
+    hasEdge = TkWlModernColor(tkwin, "controlBorderColor",
+	    "ControlBorderColor", &edge);
+    if ((mbPtr->flags & GOT_FOCUS) && mbPtr->highlightColorPtr) {
+	ring = TkWaylandXColorToColor(mbPtr->highlightColorPtr);
+	hasRing = 1;
     }
-    if (ModernColor(tkwin, "surroundColor", "SurroundColor", &c)) {
-	TkWlRBeginPath(dc.r);
-	TkWlRRect(dc.r, 0, 0, w, h);
-	TkWlRFillColor(dc.r, c);
-	TkWlRFill(dc.r);
-    }
-    if (w > 2 * in && h > 2 * in) {
-	c = TkWaylandXColorToColor(Tk_3DBorderColor(border));
-	TkWlRBeginPath(dc.r);
-	TkWlRRoundedRect(dc.r, in, in, w - 2 * in, h - 2 * in, MODERN_RADIUS);
-	TkWlRFillColor(dc.r, c);
-	TkWlRFill(dc.r);
-	if (ModernColor(tkwin, "borderColor", "BorderColor", &c)) {
-	    TkWlRBeginPath(dc.r);
-	    TkWlRRoundedRect(dc.r, in + 0.5f, in + 0.5f, w - 2 * in - 1,
-		    h - 2 * in - 1, MODERN_RADIUS - 0.5f);
-	    TkWlRStrokeWidth(dc.r, 1.0f);
-	    TkWlRStrokeColor(dc.r, c);
-	    TkWlRStroke(dc.r);
-	}
-	if ((mbPtr->flags & GOT_FOCUS) && mbPtr->highlightColorPtr) {
-	    c = TkWaylandXColorToColor(mbPtr->highlightColorPtr);
-	    TkWlRBeginPath(dc.r);
-	    TkWlRRoundedRect(dc.r, 1.0f, 1.0f, w - 2, h - 2,
-		    MODERN_RADIUS + 1.0f);
-	    TkWlRStrokeWidth(dc.r, 2.0f);
-	    TkWlRStrokeColor(dc.r, c);
-	    TkWlRStroke(dc.r);
-	}
-    }
-    TkWaylandEndDraw(&dc);
+    TkWlModernBox(tkwin, Tk_WindowId(tkwin), 0, 0, Tk_Width(tkwin),
+	    Tk_Height(tkwin), 2, MODERN_RADIUS, 1, &fill,
+	    hasEdge ? &edge : NULL, hasRing ? &ring : NULL);
 }
 
 /*
@@ -331,7 +273,7 @@ DrawModernChevron(
     float cx = Tk_Width(tkwin) - mbPtr->inset - mbPtr->indicatorWidth / 2.0f;
     float cy = Tk_Height(tkwin) / 2.0f;
 
-    if (!ModernColor(tkwin, "chevronColor", "ChevronColor", &c)
+    if (!TkWlModernColor(tkwin, "chevronColor", "ChevronColor", &c)
 	    || TkWaylandBeginDraw(Tk_WindowId(tkwin), NULL, &dc) != TCL_OK) {
 	return;
     }

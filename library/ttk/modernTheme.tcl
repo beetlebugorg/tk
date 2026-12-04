@@ -715,10 +715,21 @@ proc ttk::theme::modern::Classic {} {
 	    *Menu.background $c(field) \
 	    *Menu.activeBackground $c(accent) \
 	    *Menu.activeForeground $c(accentfg) \
-	    *Menubutton.modernLook 1 \
-	    *Menubutton.surroundColor $c(bg) \
-	    *Menubutton.borderColor $c(border) \
-	    *Menubutton.chevronColor $c(muted) \
+	    *modernLook 1 \
+	    *surroundColor $c(bg) \
+	    *borderColor $c(border) \
+	    *controlBorderColor $c(borderstrong) \
+	    *highContrast $contrast \
+	    *accentColor $c(accent) \
+	    *accentForeground $c(accentfg) \
+	    *ringColor $c(ring) \
+	    *hoverColor $c(hover) \
+	    *fieldColor $c(field) \
+	    *chevronColor $c(muted) \
+	    *thumbColor $c(thumb) \
+	    *thumbHoverColor $c(thumbhover) \
+	    *trackColor $c(track) \
+	    *knobColor $c(knob) \
 	    *Menu.selectColor $c(fg) \
 	    *Scrollbar.background $c(thumb) \
 	    *Scrollbar.activeBackground $c(thumbhover) \
@@ -805,7 +816,8 @@ proc ttk::theme::modern::KeepValues {} {
 
 # ttk::theme::modern::RemoveOptions --
 #	Give the keys that Classic added their defaults again: the default
-#	of the class for an option of a widget.
+#	of the class for an option of a widget, and 0 for modernLook and
+#	highContrast, which turn the drawing of the modern look off.
 
 proc ttk::theme::modern::RemoveOptions {} {
     variable added
@@ -817,6 +829,9 @@ proc ttk::theme::modern::RemoveOptions {} {
 		&& [dict exists $classOptions $class $name]} {
 	    set current($key) [dict get $classOptions $class $name]
 	    option add $key $current($key) widgetDefault
+	} elseif {[string match *modernLook $key]
+		|| [string match *highContrast $key]} {
+	    option add $key 0 widgetDefault
 	}
     }
 }

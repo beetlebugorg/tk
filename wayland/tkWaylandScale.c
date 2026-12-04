@@ -16,6 +16,8 @@
 
 #include "tkInt.h"
 #include "tkScale.h"
+#include "default.h"
+#include "tkWaylandInt.h"
 
 /*
  * Forward declarations for functions defined later in this file:
@@ -80,6 +82,120 @@ TkpDestroyScale(
     Tcl_EventuallyFree(scalePtr, TCL_DYNAMIC);
 }
 
+/*
+ *----------------------------------------------------------------------
+ *
+ * ScaleModern --
+ *
+ *	Tells if a scale draws the modern look: the option database asks for
+ *	it, and the script did not set -relief, -borderwidth, -background,
+ *	-sliderrelief, or -troughcolor.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+ScaleModern(
+    TkScale *scalePtr)
+{
+    Tk_Window tkwin = scalePtr->tkwin;
+
+    return TkWlModernLook(tkwin)
+	    && TkWlModernIsDefault(tkwin, Tk_NameOfRelief(scalePtr->relief),
+		    "relief", "Relief", DEF_SCALE_RELIEF)
+	    && TkWlModernIsDefault(tkwin,
+		    Tk_NameOfRelief(scalePtr->sliderRelief), "sliderRelief",
+		    "SliderRelief", DEF_SCALE_SLIDER_RELIEF)
+	    && TkWlModernIsDefault(tkwin,
+		    Tcl_GetString(scalePtr->borderWidthObj), "borderWidth",
+		    "BorderWidth", DEF_SCALE_BORDER_WIDTH)
+	    && TkWlModernIsDefault(tkwin,
+		    Tk_NameOf3DBorder(scalePtr->bgBorder), "background",
+		    "Background", NULL)
+	    && TkWlModernIsDefault(tkwin,
+		    Tk_NameOfColor(scalePtr->troughColorPtr), "troughColor",
+		    "Background", NULL);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * DrawModernScale --
+ *
+ *	Draws the trough and the slider of a scale with the modern look: a
+ *	thin trough with round ends, in the accent color from the start to
+ *	the value, and a round knob at the value.  BAND is the parcel of the
+ *	classic trough: its start and length along the scale, and its start
+ *	and thickness across.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+DrawModernScale(
+    TkScale *scalePtr,
+    Drawable d,
+    int start, int length,
+    int across, int thickness)
+{
+    Tk_Window tkwin = scalePtr->tkwin;
+    int vertical = (scalePtr->orient == ORIENT_VERTICAL);
+    float t = 4.0f, knob = (float) thickness;
+    float mid = across + thickness / 2.0f;
+    float from = (float) TkScaleValueToPixel(scalePtr, scalePtr->fromValue);
+    float at = (float) TkScaleValueToPixel(scalePtr, scalePtr->value);
+    float lo = from < at ? from : at, hi = from < at ? at : from;
+    TkWlColor trough, accent, fill, edge, ring;
+    int hasTrough, hasAccent, hasFill, hasEdge, active;
+
+    if (knob > 18.0f) {
+	knob = 18.0f;
+    }
+    active = (scalePtr->state == STATE_ACTIVE);
+    hasTrough = TkWlModernColor(tkwin, "controlBorderColor",
+	    "ControlBorderColor", &trough);
+    hasAccent = TkWlModernColor(tkwin, "accentColor", "AccentColor",
+	    &accent);
+    hasFill = TkWlModernColor(tkwin, "knobColor", "KnobColor", &fill);
+    hasEdge = TkWlModernColor(tkwin,
+	    active ? "accentColor" : "controlBorderColor",
+	    active ? "AccentColor" : "ControlBorderColor", &edge);
+    if (scalePtr->state == STATE_DISABLED) {
+	trough.a *= 0.5f;
+	accent.a *= 0.5f;
+    }
+    if (vertical) {
+	TkWlModernFill(d, mid - t / 2, (float) start, t, (float) length,
+		t / 2, hasTrough ? &trough : NULL, NULL);
+	TkWlModernFill(d, mid - t / 2, lo, t, hi - lo, t / 2,
+		hasAccent ? &accent : NULL, NULL);
+	TkWlModernFill(d, mid - knob / 2, at - knob / 2, knob, knob, -1.0f,
+		hasFill ? &fill : NULL, hasEdge ? &edge : NULL);
+    } else {
+	TkWlModernFill(d, (float) start, mid - t / 2, (float) length, t,
+		t / 2, hasTrough ? &trough : NULL, NULL);
+	TkWlModernFill(d, lo, mid - t / 2, hi - lo, t, t / 2,
+		hasAccent ? &accent : NULL, NULL);
+	TkWlModernFill(d, at - knob / 2, mid - knob / 2, knob, knob, -1.0f,
+		hasFill ? &fill : NULL, hasEdge ? &edge : NULL);
+    }
+    if ((scalePtr->flags & GOT_FOCUS)
+	    && TkWlModernColor(tkwin, "ringColor", "RingColor", &ring)) {
+	float cx = vertical ? mid : at, cy = vertical ? at : mid;
+	float rr = knob + 4.0f;
+	TkWaylandDrawingContext dc;
+
+	if (TkWaylandBeginDraw(d, NULL, &dc) == TCL_OK) {
+	    TkWlRBeginPath(dc.r);
+	    TkWlRCircle(dc.r, cx, cy, rr / 2 - 1.0f);
+	    TkWlRStrokeWidth(dc.r, 2.0f);
+	    TkWlRStrokeColor(dc.r, ring);
+	    TkWlRStroke(dc.r);
+	    TkWaylandEndDraw(&dc);
+	}
+    }
+}
+
 /*
  *--------------------------------------------------------------
  *
@@ -189,6 +305,12 @@ DisplayVerticalScale(
      * Display the trough and the slider.
      */
 
+    if (ScaleModern(scalePtr)) {
+	DrawModernScale(scalePtr, drawable, scalePtr->inset,
+		Tk_Height(tkwin) - 2 * scalePtr->inset, scalePtr->vertTroughX,
+		scaleWidth + 2 * borderWidth);
+	goto label;
+    }
     Tk_Draw3DRectangle(tkwin, drawable,
 	    scalePtr->bgBorder, scalePtr->vertTroughX, scalePtr->inset,
 	    scaleWidth + 2 * borderWidth,
@@ -223,6 +345,8 @@ DisplayVerticalScale(
 	    height, shadowWidth, scalePtr->sliderRelief);
     Tk_Fill3DRectangle(tkwin, drawable, sliderBorder, x, y+height,
 	    width, height, shadowWidth, scalePtr->sliderRelief);
+
+  label:
 
     /*
      * Draw the label to the right of the scale.
@@ -417,6 +541,12 @@ DisplayHorizontalScale(
      */
 
     y = scalePtr->horizTroughY;
+    if (ScaleModern(scalePtr)) {
+	DrawModernScale(scalePtr, drawable, scalePtr->inset,
+		Tk_Width(tkwin) - 2 * scalePtr->inset, y,
+		scaleWidth + 2 * borderWidth);
+	goto label;
+    }
     Tk_Draw3DRectangle(tkwin, drawable,
 	    scalePtr->bgBorder, scalePtr->inset, y,
 	    Tk_Width(tkwin) - 2 * scalePtr->inset,
@@ -451,6 +581,8 @@ DisplayHorizontalScale(
 	    shadowWidth, scalePtr->sliderRelief);
     Tk_Fill3DRectangle(tkwin, drawable, sliderBorder, x+width, y,
 	    width, height, shadowWidth, scalePtr->sliderRelief);
+
+  label:
 
     /*
      * Draw the label at the top of the scale.
@@ -643,7 +775,18 @@ TkpDisplayScale(
 
     Tk_GetPixelsFromObj(NULL, tkwin, scalePtr->highlightWidthObj, &highlightWidth);
     Tk_GetPixelsFromObj(NULL, tkwin, scalePtr->borderWidthObj, &borderWidth);
-    if (scalePtr->flags & REDRAW_OTHER) {
+    if ((scalePtr->flags & REDRAW_OTHER) && ScaleModern(scalePtr)) {
+	/*
+	 * The modern look: the focus shows as a ring around the knob.  Clear
+	 * the room of the classic highlight.
+	 */
+	if (highlightWidth > 0) {
+	    GC gc = Tk_GCForColor(Tk_3DBorderColor(scalePtr->bgBorder),
+		    pixmap);
+
+	    Tk_DrawFocusHighlight(tkwin, gc, highlightWidth, pixmap);
+	}
+    } else if (scalePtr->flags & REDRAW_OTHER) {
 	if (scalePtr->relief != TK_RELIEF_FLAT) {
 	    Tk_Draw3DRectangle(tkwin, pixmap, scalePtr->bgBorder,
 		    highlightWidth, highlightWidth,
