@@ -778,6 +778,7 @@ MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
 
 extern DLLEXPORT int	TkWlTestFdReuse(void);
 extern DLLEXPORT int	TkWlTestKey(Tk_Window tkwin, int code, int mods);
+extern DLLEXPORT int	TkWlTestScale(Tk_Window tkwin, int scale120);
 MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
 MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
 MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int keyMods);

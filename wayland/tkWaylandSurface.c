@@ -198,6 +198,39 @@ static const struct wp_fractional_scale_v1_listener fractionalScaleListener = {
 /*
  *----------------------------------------------------------------------
  *
+ * TkWlTestSetWindowScale --
+ *
+ *	For the tests: acts as if the compositor sent the preferred scale
+ *	scale120.  Gives the window a viewport if it has none.  Returns 0
+ *	when the compositor has no viewporter.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkWlTestSetWindowScale(
+    TkWlWindow *win,
+    int scale120)
+{
+    if (scale120 <= 0 || (win->viewport == NULL && tkWl.viewporter == NULL)) {
+	return 0;
+    }
+    if (win->viewport == NULL) {
+	win->viewport = wp_viewporter_get_viewport(tkWl.viewporter,
+		win->surface);
+    }
+    if (win->fractionalScale) {
+	/* The scale of the compositor must not replace the test scale. */
+	wp_fractional_scale_v1_destroy(win->fractionalScale);
+	win->fractionalScale = NULL;
+    }
+    PreferredScale(win, NULL, (uint32_t) scale120);
+    return 1;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * TkWlOutputScaleChanged --
  *
  *	Called when the scale of an output changes, or when an output goes

@@ -300,6 +300,60 @@ test waylandScale-3.3 {a text draws the same after a scroll at scale 1.25 (CPU)}
     scaleResult cpu $scrollScript 0 150
 } -result {0 0 0 0 0 0 0 0 0}
 
+# The child shows a label at scale 1, then gets the scale 1.5.  The width
+# of a text depends on the scale, so the label must take the width of its
+# text at the new scale.  It prints whether the label is as wide as its
+# text, and whether the width of the text changed.
+set measureScript {
+    set s "Fine detail of the folders, and the Airplane mode."
+    label .l -text $s -padx 0 -pady 0 -borderwidth 0 -highlightthickness 0
+    pack .l
+    update
+    after 300
+    update
+    set m1 [font measure TkDefaultFont $s]
+    set r1 [expr {[winfo reqwidth .l] == $m1}]
+    testwaylandscale . 180
+    update
+    after 300
+    update
+    set m2 [font measure TkDefaultFont $s]
+    puts "RESULT $r1 [expr {[winfo reqwidth .l] == $m2}] [expr {$m1 != $m2}]"
+    exit
+}
+
+test waylandScale-4.1 {a label takes the width of its text at a new scale} -constraints {
+    weston
+} -body {
+    scaleResult cpu $measureScript 0 120
+} -result {1 1 1}
+
+# The label measures its text before the first frame, while the window is
+# withdrawn, and the first frame then has the scale 1.5.  The label must
+# take the width of its text at that scale.
+set firstMeasureScript {
+    set s "Fine detail of the folders, and the Airplane mode."
+    wm withdraw .
+    label .l -text $s -padx 0 -pady 0 -borderwidth 0 -highlightthickness 0
+    pack .l
+    update idletasks
+    set m1 [font measure TkDefaultFont $s]
+    testwaylandscale . 180
+    wm deiconify .
+    update
+    after 300
+    update
+    set m2 [font measure TkDefaultFont $s]
+    puts "RESULT [expr {[winfo reqwidth .l] == $m2}] [expr {$m1 != $m2}]"
+    exit
+}
+
+test waylandScale-4.2 {a text measured before the first frame gets the scale of that frame} -constraints {
+    weston
+} -body {
+    scaleResult cpu $firstMeasureScript 0 120
+} -result {1 1}
+
 cleanupTests
 return
 

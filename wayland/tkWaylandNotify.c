@@ -2201,6 +2201,42 @@ TkWlTestKey(
 }
 
 /*
+ *----------------------------------------------------------------------
+ *
+ * TkWlTestScale --
+ *
+ *	For the command testwaylandscale of tkTest.c.  Acts as if the
+ *	compositor sent the fractional scale scale120 (the scale times 120)
+ *	for the toplevel of tkwin.
+ *
+ * Results:
+ *	1, or 0 when the toplevel has no Wayland window or the compositor
+ *	has no viewporter.
+ *
+ * Side effects:
+ *	Resizes the framebuffer of the window and redraws it.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkWlTestScale(
+    Tk_Window tkwin,
+    int scale120)
+{
+    TkWlWindow *wlWindow;
+
+    while (!Tk_IsTopLevel(tkwin) && Tk_Parent(tkwin) != NULL) {
+	tkwin = Tk_Parent(tkwin);
+    }
+    wlWindow = TkWaylandGetWlWindow((TkWindow *) tkwin);
+    if (wlWindow == NULL) {
+	return 0;
+    }
+    return TkWlTestSetWindowScale(wlWindow, scale120);
+}
+
+/*
  * Local Variables:
  * mode: c
  * c-basic-offset: 4
