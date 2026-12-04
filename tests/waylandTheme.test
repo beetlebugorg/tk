@@ -1,0 +1,493 @@
+# This file tests the "modern" ttk theme of the Wayland port and its
+# color schemes (library/ttk/modernTheme.tcl, wayland/ttkWaylandTheme.c).
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint wayland [expr {[tk windowingsystem] eq "wayland"}]
+
+test waylandTheme-1.1 {modern is the default theme on Wayland} -constraints {
+    wayland
+} -body {
+    list [ttk::style theme use] [expr {"modern" in [ttk::style theme names]}]
+} -result {modern 1}
+
+test waylandTheme-1.2 {the elements of the theme} -constraints {
+    wayland
+} -body {
+    set names [ttk::style theme settings modern {ttk::style element names}]
+    set out {}
+    foreach e {Modern.border Modern.field Modern.pill Modern.trough
+	    Modern.underline Modern.downchevron Button.border Entry.field
+	    Checkbutton.indicator Scrollbar.thumb} {
+	lappend out [expr {$e in $names}]
+    }
+    set out
+} -result {1 1 1 1 1 1 1 1 1 1}
+
+test waylandTheme-2.1 {tk::colorscheme switches the colors} -constraints {
+    wayland
+} -setup {
+    set saved [tk::colorscheme]
+} -body {
+    tk::colorscheme dark
+    set dark [ttk::style lookup . -background]
+    tk::colorscheme light
+    list $dark [ttk::style lookup . -background] [tk::colorscheme]
+} -cleanup {
+    tk::colorscheme $saved
+} -result {{#1a1814} #f4f2ef light}
+
+test waylandTheme-2.2 {tk::colorscheme refuses a bad name} -constraints {
+    wayland
+} -body {
+    tk::colorscheme blue
+} -returnCodes error -result {bad scheme "blue": must be dark or light}
+
+test waylandTheme-2.3 {the colors of the four sets of the palette} -constraints {
+    wayland
+} -setup {
+    set saved [list [tk::colorscheme] [ttk::theme::modern::setContrast] \
+	    [ttk::theme::modern::setAccent]]
+    ttk::theme::modern::setAccent none
+} -body {
+    set out {}
+    foreach {scheme contrast} {light normal dark normal light high dark high} {
+	tk::colorscheme $scheme
+	ttk::theme::modern::setContrast $contrast
+	set row {}
+	foreach k {bg fg accent accentfg borderstrong ring ringwidth ringoffset} {
+	    lappend row [ttk::theme::modern::color $k]
+	}
+	lappend out [join $row]
+    }
+    join $out \n
+} -cleanup {
+    lassign $saved s c a
+    ttk::theme::modern::setAccent $a
+    ttk::theme::modern::setContrast $c
+    tk::colorscheme $s
+    unset -nocomplain saved s c a out row scheme contrast k
+} -result {#f4f2ef #201e1a #397b91 #fffdfa #88857f #5394ab 2 2
+#1a1814 #edebe7 #2f7287 #fffdfa #7a7771 #90d3eb 2 0
+#fdfcf8 #080705 #185f74 #fffdfa #6f6c66 #004355 3 2
+#0a0906 #fcfaf6 #76b8d0 #13110e #98958f #9cdff7 3 2}
+
+test waylandTheme-2.4 {accentPalette makes the accent colors of the 9 test accents} -constraints {
+    wayland
+} -body {
+    set bad {}
+    foreach {in want} {
+    {#bd615b light} {#b65a55 #aa504b #9e4641 #fffdfa #cf716a #f7ccc7}
+    {#bd615b dark} {#bd615b #c46761 #cb6d67 #13110e #ffdcd8 #4f2d2b}
+    {#bd615b hc-light} {#933b38 #88312e #7c2625 #fffdfa #731e1e #933b38}
+    {#bd615b hc-dark} {#f6948d #ec8b83 #e3837c #13110e #ffc9c4 #f6948d}
+    {#b66b31 light} {#ad6327 #a1581b #964e0a #fffdfa #c67a41 #f2d0b9}
+    {#b66b31 dark} {#b66b31 #bc7137 #c3773e #13110e #ffe0cc #4c311e}
+    {#b66b31 hc-light} {#894500 #7b3d00 #6e3600 #fffdfa #622f00 #894500}
+    {#b66b31 hc-dark} {#ec9d64 #e2935b #da8c53 #13110e #ffcba9 #ec9d64}
+    {#977e0d light} {#8b7300 #7f6900 #745f00 #fffdfa #a48a23 #e2d8b3}
+    {#977e0d dark} {#977e0e #9d841a #a48a23 #13110e #ffe99a #403817}
+    {#977e0d hc-light} {#695600 #5e4d00 #534400 #fffdfa #4a3c00 #695600}
+    {#977e0d hc-dark} {#c7ad4d #bda442 #b69c3a #13110e #eed474 #c7ad4d}
+    {#4d9351 light} {#3e8443 #337a39 #286f2f #fffdfa #559b59 #c4e1c4}
+    {#4d9351 dark} {#4d9351 #539957 #599f5d #13110e #beffbf #273f28}
+    {#4d9351 hc-light} {#1c6525 #0e5b1a #005111 #fffdfa #00480e #1c6525}
+    {#4d9351 hc-dark} {#79c07b #6fb672 #68ae6b #13110e #9fe8a1 #79c07b}
+    {#00948e light} {#00837e #007773 #006c68 #fffdfa #199c96 #b3e3de}
+    {#00948e dark} {#01948e #159b94 #22a19b #13110e #b0fff9 #11403d}
+    {#00948e hc-light} {#00635f #005854 #004d4a #fffdfa #004643 #00635f}
+    {#00948e hc-dark} {#4dc1ba #41b7b0 #37afa8 #13110e #78e9e1 #4dc1ba}
+    {#4284c5 light} {#3679b9 #2b6ead #1f64a2 #fffdfa #4e90d2 #bfdbf8}
+    {#4284c5 dark} {#4284c5 #488acc #4e90d2 #13110e #daecff #233a51}
+    {#4284c5 hc-light} {#135a98 #01508d #00467d #fffdfa #003f71 #135a98}
+    {#4284c5 hc-dark} {#72b5f9 #69abef #61a3e6 #13110e #b8dbff #72b5f9}
+    {#916cb9 light} {#8a65b1 #7f5ba6 #75509b #fffdfa #a17cca #dfd0f3}
+    {#916cb9 dark} {#916cb9 #9772c0 #9d78c6 #13110e #ecdeff #3e314d}
+    {#916cb9 hc-light} {#6c4791 #623d86 #58337b #fffdfa #512c73 #6c4791}
+    {#916cb9 hc-dark} {#c59ff0 #bb95e6 #b38edd #13110e #e3cdff #c59ff0}
+    {#b4608a light} {#ae5a84 #a2507a #974670 #fffdfa #c6719b #f2cbdc}
+    {#b4608a dark} {#b5618b #bc6791 #c26d97 #13110e #ffdbea #4c2d3c}
+    {#b4608a hc-light} {#8c3c66 #81325c #762853 #fffdfa #6d1f4a #8c3c66}
+    {#b4608a hc-dark} {#ed94bf #e38bb5 #db83ae #13110e #ffc6e0 #ed94bf}
+    {#738292 light} {#687787 #5e6d7c #546372 #fffdfa #7e8d9d #c9daeb}
+    {#738292 dark} {#738292 #798898 #7f8e9e #13110e #dbecfe #2c3947}
+    {#738292 hc-light} {#4b5968 #414f5e #384654 #fffdfa #313f4d #4b5968}
+    {#738292 hc-dark} {#a1b1c2 #98a7b8 #90a0b0 #13110e #c7d8ea #a1b1c2}
+    } {
+	lassign $in rgb set
+	set d [ttk::theme::modern::accentPalette $rgb $set]
+	set got [list [dict get $d accent] [dict get $d accenthover] \
+		[dict get $d accentpressed] [dict get $d accentfg] \
+		[dict get $d ring] [dict get $d selectbg]]
+	if {[join $got] ne [join $want]} {
+	    lappend bad $in $got
+	}
+    }
+    set bad
+} -cleanup {
+    unset -nocomplain bad in want rgb set d got
+} -result {}
+
+test waylandTheme-2.5 {the high contrast set and its cues} -constraints {
+    wayland
+} -setup {
+    set saved [list [tk::colorscheme] [ttk::theme::modern::setContrast]]
+    tk::colorscheme light
+} -body {
+    ttk::theme::modern::setContrast high
+    set out [list [ttk::theme::modern::setContrast] \
+	[ttk::style lookup . -background] [ttk::style lookup . -ringwidth] \
+	[ttk::style lookup TNotebook.Tab -font selected] \
+	[ttk::style lookup TButton -bordercolor disabled] \
+	[ttk::style lookup TEntry -bordercolor disabled] \
+	[ttk::style lookup TButton -borderwidth pressed] \
+	[font actual ModernBoldFont -weight]]
+    ttk::theme::modern::setContrast normal
+    lappend out [ttk::theme::modern::setContrast] \
+	[ttk::style lookup . -background] \
+	[ttk::style lookup TButton -bordercolor disabled]
+} -cleanup {
+    lassign $saved s c
+    ttk::theme::modern::setContrast $c
+    tk::colorscheme $s
+    unset -nocomplain saved s c out
+} -result {high #fdfcf8 3 ModernBoldFont #6f6c66 #6f6c66 2 bold normal #f4f2ef #95928c}
+
+test waylandTheme-2.7 {a disabled control has a whole edge, as wide as an enabled one} -constraints {
+    wayland testsnapshot
+} -setup {
+    set saved [list [tk::colorscheme] [ttk::theme::modern::setContrast]]
+    pack [ttk::frame .f -padding 6]
+    foreach {w class} {.f.b ttk::button .f.e ttk::entry .f.c ttk::combobox} {
+	$class $w
+	$class ${w}d -state disabled
+	pack $w ${w}d -side left -padx 4
+    }
+    .f.b configure -text Button
+    .f.bd configure -text Button
+    # Counts the pixels of the middle third of row Y of the snapshot of W
+    # that have the background color of the parent, and the rows from the
+    # top to the first row of edge color in the middle column.
+    proc edge {w} {
+	image create photo edgeShot
+	testsnapshot $w edgeShot
+	set bg [join [winfo rgb . [ttk::style lookup . -background]]]
+	set bg [lmap v $bg {expr {$v / 257}}]
+	set width [image width edgeShot]
+	set x [expr {$width / 2}]
+	set top 0
+	while {$top < [image height edgeShot] / 2} {
+	    set p [edgeShot get $x $top]
+	    set d 0
+	    foreach a $p b $bg {incr d [expr {abs($a - $b)}]}
+	    if {$d > 30} break
+	    incr top
+	}
+	set gaps 0
+	for {set i [expr {$width / 3}]} {$i < 2 * $width / 3} {incr i} {
+	    set d 0
+	    foreach a [edgeShot get $i $top] b $bg {incr d [expr {abs($a - $b)}]}
+	    if {$d <= 30} {incr gaps}
+	}
+	set rows 0
+	while {$top + $rows < [image height edgeShot] / 2} {
+	    set d 0
+	    foreach a [edgeShot get $x [expr {$top + $rows}]] b $bg {
+		incr d [expr {abs($a - $b)}]
+	    }
+	    if {$d <= 30} break
+	    incr rows
+	}
+	image delete edgeShot
+	list $gaps $rows
+    }
+} -body {
+    set out {}
+    foreach scheme {light dark} {
+	foreach contrast {normal high} {
+	    tk::colorscheme $scheme
+	    ttk::theme::modern::setContrast $contrast
+	    update
+	    foreach w {.f.b .f.e .f.c} {
+		lassign [edge $w] gaps rows
+		lassign [edge ${w}d] dgaps drows
+		if {$dgaps != 0 || $drows != $rows} {
+		    lappend out "$scheme $contrast $w: gaps $dgaps rows $drows/$rows"
+		}
+	    }
+	}
+    }
+    set out
+} -cleanup {
+    destroy .f
+    rename edge {}
+    lassign $saved s c
+    ttk::theme::modern::setContrast $c
+    tk::colorscheme $s
+    unset -nocomplain saved s c out scheme contrast w gaps rows dgaps drows
+} -result {}
+
+test waylandTheme-2.6 {an accent color of the desktop and the environment} -constraints {
+    wayland
+} -setup {
+    set saved [list [tk::colorscheme] [ttk::theme::modern::setContrast] \
+	    [ttk::theme::modern::setAccent]]
+    tk::colorscheme light
+    ttk::theme::modern::setContrast normal
+} -body {
+    ttk::theme::modern::setAccent #4284c5
+    set out [list [ttk::theme::modern::color accent] \
+	    [ttk::style lookup Accent.TButton -background]]
+    ttk::theme::modern::setAccent none
+    lappend out [ttk::theme::modern::color accent]
+    set ::env(TK_CONTRAST) high
+    set ::env(TK_ACCENT_COLOR) #4284c5
+    ttk::theme::modern::Appearance
+    lappend out [ttk::theme::modern::setContrast] \
+	    [ttk::theme::modern::setAccent]
+} -cleanup {
+    unset -nocomplain ::env(TK_CONTRAST) ::env(TK_ACCENT_COLOR)
+    lassign $saved s c a
+    set ttk::theme::modern::accent $a
+    set ttk::theme::modern::contrast [expr {$c eq "high"}]
+    tk::colorscheme $s
+    unset -nocomplain saved s c a out
+} -result {{#3679b9} #3679b9 #397b91 high #4284c5}
+
+test waylandTheme-2.7 {setContrast refuses a bad name} -constraints {
+    wayland
+} -body {
+    ttk::theme::modern::setContrast more
+} -returnCodes error -result {bad contrast "more": must be high or normal}
+
+test waylandTheme-3.1 {the classic widgets take the colors of the scheme} -constraints {
+    wayland
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme light
+} -body {
+    entry .e
+    button .b -background #123456
+    join [list [.e cget -background] [.b cget -background]]
+} -cleanup {
+    destroy .e .b
+    tk::colorscheme $saved
+} -result {#fdfcf8 #123456}
+
+test waylandTheme-3.2 {a style option of a script wins} -constraints {
+    wayland
+} -setup {
+    ttk::style configure My.TButton -background #abcdef
+} -body {
+    tk::colorscheme dark
+    tk::colorscheme light
+    ttk::style lookup My.TButton -background
+} -cleanup {
+    ttk::style configure My.TButton -background {}
+} -result {#abcdef}
+
+test waylandTheme-4.1 {the focus ring shows after a key moves the focus} -constraints {
+    wayland
+} -setup {
+} -body {
+    ttk::button .b -text B
+    pack .b
+    update
+    event generate .b <<TraverseIn>>
+    set on [.b instate user1]
+    event generate .b <ButtonPress-1>
+    list $on [.b instate user1]
+} -cleanup {
+    destroy .b
+} -result {1 0}
+
+# Run BODY in a child process with the variables of the environment in ENV
+# set (a dict; an empty value removes the variable), and give what it
+# prints after "RESULT ".  The child has its own XDG_RUNTIME_DIR and no
+# session bus unless ENV gives one: it reaches no bus, portal, or
+# accessibility bus of the desktop.  It keeps the display of the tests
+# through the full path of its socket.
+proc childResult {env body} {
+    set runtime [file tempdir]
+    set display [expr {[info exists ::env(WAYLAND_DISPLAY)]
+	    ? $::env(WAYLAND_DISPLAY) : "wayland-0"}]
+    if {[file pathtype $display] ne "absolute"} {
+	set display [file join $::env(XDG_RUNTIME_DIR) $display]
+    }
+    set env [dict merge [list XDG_RUNTIME_DIR $runtime \
+	    WAYLAND_DISPLAY $display \
+	    DBUS_SESSION_BUS_ADDRESS unix:path=/nonexistent \
+	    AT_SPI_BUS_ADDRESS {} DISPLAY {}] $env]
+    set saved {}
+    dict for {name value} $env {
+	if {[info exists ::env($name)]} {
+	    dict set saved $name $::env($name)
+	}
+	if {$value eq ""} {
+	    unset -nocomplain ::env($name)
+	} else {
+	    set ::env($name) $value
+	}
+    }
+    set script [makeFile $body child.tcl]
+    try {
+	set out [exec -ignorestderr [interpreter] $script 2>@1]
+    } on error msg {
+	set out $msg
+    } finally {
+	removeFile child.tcl
+	dict for {name value} $env {
+	    if {[dict exists $saved $name]} {
+		set ::env($name) [dict get $saved $name]
+	    } else {
+		unset -nocomplain ::env($name)
+	    }
+	}
+	file delete -force $runtime
+    }
+    if {[regexp {RESULT ([^\n]*)} $out -> res]} {
+	return $res
+    }
+    return "no result: $out"
+}
+
+test waylandTheme-8.1 {TK_COLOR_SCHEME, TK_CONTRAST, and TK_ACCENT_COLOR set the start} -constraints {
+    wayland
+} -body {
+    childResult {TK_COLOR_SCHEME dark TK_CONTRAST high TK_ACCENT_COLOR #4284c5} {
+	puts "RESULT [tk::colorscheme] [ttk::theme::modern::setContrast]\
+		[ttk::theme::modern::setAccent]"
+	exit
+    }
+} -result {dark high #4284c5}
+
+test waylandTheme-8.2 {with no session bus: no settings, no wait, the light scheme} -constraints {
+    wayland
+} -body {
+    childResult {TK_COLOR_SCHEME {} TK_CONTRAST {} TK_ACCENT_COLOR {}} {
+	set t [clock milliseconds]
+	set d [::tk::wayland::appearance]
+	set ms [expr {[clock milliseconds] - $t}]
+	puts "RESULT [list $d] [expr {$ms < 500}] [tk::colorscheme]\
+		[list [::tk::wayland::appearance watch]]"
+	exit
+    }
+} -result {{} 1 light {}}
+
+test waylandTheme-8.3 {a change of a setting of the desktop restyles the widgets} -constraints {
+    wayland
+} -setup {
+    set saved [list [tk::colorscheme] [ttk::theme::modern::setContrast]]
+    tk::colorscheme light
+    unset -nocomplain ::env(TK_COLOR_SCHEME)
+} -body {
+    ttk::theme::modern::SettingChanged color-scheme 1
+    set out [list [tk::colorscheme] [ttk::style lookup . -background]]
+    ttk::theme::modern::SettingChanged contrast 1
+    lappend out [ttk::theme::modern::setContrast]
+    ttk::theme::modern::SettingChanged contrast 0
+    ttk::theme::modern::SettingChanged color-scheme 0
+    set ::env(TK_COLOR_SCHEME) light
+    ttk::theme::modern::SettingChanged color-scheme 1
+    join [lappend out [tk::colorscheme]]
+} -cleanup {
+    unset -nocomplain ::env(TK_COLOR_SCHEME)
+    lassign $saved s c
+    ttk::theme::modern::setContrast $c
+    tk::colorscheme $s
+    unset -nocomplain saved s c out
+} -result {dark #1a1814 high light}
+
+testConstraint dbusDaemon [expr {[testConstraint wayland]
+	&& [auto_execok dbus-daemon] ne "" && [auto_execok busctl] ne ""}]
+
+test waylandTheme-8.4 {the signal SettingChanged of the portal reaches the theme} -constraints {
+    dbusDaemon
+} -setup {
+    # A bus of the test only, in a folder of its own: the signal does not
+    # reach the applications of the desktop.  The bus starts no service,
+    # so no portal or accessibility bus answers on it.
+    set busdir [file tempdir]
+    set conf [makeFile [string map [list @DIR@ $busdir] {<busconfig>
+	<type>session</type>
+	<listen>unix:dir=@DIR@</listen>
+	<policy context="default">
+	    <allow send_destination="*" eavesdrop="true"/>
+	    <allow eavesdrop="true"/>
+	    <allow own="*"/>
+	</policy>
+    </busconfig>}] bus.conf]
+    set fd [open [list |dbus-daemon --config-file=$conf --nofork \
+	    --print-address] r]
+    set address [gets $fd]
+} -body {
+    childResult [list DBUS_SESSION_BUS_ADDRESS $address TK_COLOR_SCHEME {}] {
+	tk::colorscheme light
+	set w [::tk::wayland::appearance watch]
+	after 100 [list exec busctl --user emit \
+		/org/freedesktop/portal/desktop \
+		org.freedesktop.portal.Settings SettingChanged ssv \
+		org.freedesktop.appearance color-scheme u 1]
+	after 3000 {set ::done timeout}
+	trace add variable ::ttk::theme::modern::scheme write {set ::done 1 ;#}
+	vwait ::done
+	puts "RESULT $w [tk::colorscheme] $::done"
+	exit
+    }
+} -cleanup {
+    exec kill [pid $fd]
+    catch {close $fd}
+    removeFile bus.conf
+    file delete -force $busdir
+    unset -nocomplain fd address conf busdir
+} -result {::ttk::theme::modern::SettingChanged dark 1}
+
+test waylandTheme-9.1 {a classic widget made before a change of scheme takes the new colors} -constraints {
+    wayland
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme light
+} -body {
+    entry .e
+    button .b -background #123456
+    tk::colorscheme dark
+    join [list [.e cget -background] [.b cget -background]]
+} -cleanup {
+    destroy .e .b
+    tk::colorscheme $saved
+    unset saved
+} -result {#211f1b #123456}
+
+test waylandTheme-9.2 {another theme gives the classic widgets their defaults again} -constraints {
+    wayland
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme light
+    button .b
+} -body {
+    set out [list [.b cget -background]]
+    ttk::style theme use clam
+    update idletasks
+    button .c
+    lappend out [.b cget -background] [.c cget -background]
+    ttk::style theme use modern
+    update idletasks
+    join [lappend out [.b cget -background]]
+} -cleanup {
+    destroy .b .c
+    ttk::style theme use modern
+    update idletasks
+    tk::colorscheme $saved
+    unset saved out
+} -result {#fdfcf8 #d9d9d9 #d9d9d9 #fdfcf8}
+
+rename childResult {}
+cleanupTests
+return
