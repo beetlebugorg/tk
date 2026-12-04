@@ -1050,6 +1050,7 @@ TkWaylandWindowFocusCallback(
     } else {
         TkWaylandIbusFocusOut((Tk_Window)winPtr);
     }
+    TkWaylandTextInputFocus((Tk_Window)winPtr, focused);
 
     memset(&event, 0, sizeof(XEvent));
     event.type = focused ? FocusIn : FocusOut;
