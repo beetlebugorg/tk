@@ -123,6 +123,10 @@ jobs:
           mkdir dist
           tar -C "$RUNNER_TEMP/moved" -czf "dist/$NAME.tar.gz" tcltk
           ls -l dist
+      - name: Check the libraries in a base system
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/moved/tcltk:/t:ro" -v "$PWD/tk/uber:/u:ro" \
+            ubuntu:24.04 sh /u/libcheck.sh /t
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.NAME }}
