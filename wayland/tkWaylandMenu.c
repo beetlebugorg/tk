@@ -2246,11 +2246,16 @@ DrawMenuEntryIndicator(
         bgColor = TkWlRGBA(255, 255, 255, 255);
     }
 
-    /* Draw the indicator with white background and no outline. */
-    if (isCheck) {
-        /* Checkbox - square with white background. */
+    /*
+     * The indicator: a white box (or circle) with a border in the color
+     * of the mark, so that an entry that is off still shows its box, as
+     * the sunken indicator of Tk on X11 does.  The border is on the half
+     * pixel, so that a 1 pixel stroke covers one row of pixels.
+     */
+    TkWlColor edgeColor = markColor;
 
-        /* White background. */
+    edgeColor.a *= 0.6f;
+    if (isCheck) {
         TkWlRBeginPath(rd);
         TkWlRRect(rd,
             left - size/2,
@@ -2258,6 +2263,12 @@ DrawMenuEntryIndicator(
             size, size);
         TkWlRFillColor(rd, bgColor);
         TkWlRFill(rd);
+        TkWlRBeginPath(rd);
+        TkWlRRect(rd, left - size/2 + 0.5f, top - size/2 + 0.5f,
+            size - 1.0f, size - 1.0f);
+        TkWlRStrokeWidth(rd, 1.0f);
+        TkWlRStrokeColor(rd, edgeColor);
+        TkWlRStroke(rd);
 
         /* Draw check mark when selected. */
         if (mePtr->entryFlags & ENTRY_SELECTED) {
@@ -2281,11 +2292,15 @@ DrawMenuEntryIndicator(
     } else if (isRadio) {
         /* Radio button - circle with white background. */
 
-        /* White background. */
         TkWlRBeginPath(rd);
         TkWlRCircle(rd, left, top, radius);
         TkWlRFillColor(rd, bgColor);
         TkWlRFill(rd);
+        TkWlRBeginPath(rd);
+        TkWlRCircle(rd, left, top, radius - 0.5f);
+        TkWlRStrokeWidth(rd, 1.0f);
+        TkWlRStrokeColor(rd, edgeColor);
+        TkWlRStroke(rd);
 
         /* Draw center dot when selected. */
         if (mePtr->entryFlags & ENTRY_SELECTED) {
