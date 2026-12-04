@@ -51,14 +51,14 @@ extern TkWlWindow *mainWlWindow;
  *   MENU_PAD_RIGHT     - space right of the accelerator / cascade arrow /
  *                        label.
  */
-#define MENU_PAD_LEFT           8
+#define MENU_PAD_LEFT           12
 #define MENU_INDICATOR_GAP      8
-#define MENU_ACCEL_GAP          16
-#define MENU_PAD_RIGHT          8
+#define MENU_ACCEL_GAP          24
+#define MENU_PAD_RIGHT          12
 
 /*
  * The look of a posted menu (a MAIN_MENU in a popup).  The values come
- * from one spacing scale: 2, 4, 8, 12, and 16 pixels.
+ * from one spacing scale: 2, 4, 8, 12, 16, and 24 pixels.
  *   MENU_INSET      - space between the edge of the popup and the
  *                     menu, on each side.  The fill of the active entry
  *                     stays inside it, clear of the round corners.  The
@@ -72,7 +72,7 @@ extern TkWlWindow *mainWlWindow;
  *                     above and below it.
  */
 #define MENU_INSET              4
-#define MENU_ITEM_PAD           4
+#define MENU_ITEM_PAD           8
 #define MENU_RADIUS             4
 #define MENU_ACTIVE_RADIUS      5
 #define MENU_SEP_INSET          8

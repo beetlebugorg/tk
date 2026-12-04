@@ -89,7 +89,7 @@ test waylandTheme-4.1 {the focus ring shows after a key moves the focus} -constr
     destroy .b
 } -result {1 0}
 
-test waylandTheme-5.1 {a posted menu: rows of the text height and 8 pixels} -constraints {
+test waylandTheme-5.1 {a posted menu: rows of the text height and 16 pixels} -constraints {
     wayland
 } -body {
     menu .m -tearoff 0
@@ -103,7 +103,7 @@ test waylandTheme-5.1 {a posted menu: rows of the text height and 8 pixels} -con
     expr {$row - [font metrics [.m cget -font] -linespace]}
 } -cleanup {
     destroy .m
-} -result 8
+} -result 16
 
 test waylandTheme-5.2 {the menu of a menubutton is as wide as the button} -constraints {
     wayland
@@ -139,6 +139,38 @@ test waylandTheme-5.3 {menus and option menus take the modern look} -constraints
     destroy .m .mb
     tk::colorscheme $saved
 } -result {{#ffffff} 1 1}
+
+test waylandTheme-6.1 {a canvas in the dark scheme: text and lines get the text color} -constraints {
+    wayland
+} -setup {
+    option add *wt61.foreground #eeeeee interactive
+} -body {
+    canvas .wt61
+    set c .wt61
+    list [$c itemcget [$c create text 10 10 -text A] -fill] \
+	    [$c itemcget [$c create line 0 0 9 9] -fill] \
+	    [$c itemcget [$c create text 10 10 -text B -fill red] -fill] \
+	    [$c itemcget [$c create rectangle 0 0 9 9] -fill]
+} -cleanup {
+    destroy .wt61
+} -result {{#eeeeee} #eeeeee red {}}
+
+test waylandTheme-6.2 {a radio button with no indicator is a segment, unless -offrelief is set} -constraints {
+    wayland
+} -setup {
+    set v a
+} -body {
+    radiobutton .a -text Grid -variable v -value a -indicatoron 0
+    radiobutton .b -text Grid -variable v -value b -indicatoron 0 \
+	    -offrelief flat
+    option add *wt62.offRelief flat interactive
+    radiobutton .wt62 -text Grid -variable v -value c -indicatoron 0
+    list [expr {[winfo reqwidth .a] - [winfo reqwidth .b]}] \
+	    [expr {[winfo reqheight .a] - [winfo reqheight .b]}] \
+	    [expr {[winfo reqwidth .wt62] - [winfo reqwidth .b]}]
+} -cleanup {
+    destroy .a .b .wt62
+} -result {20 6 20}
 
 cleanupTests
 return

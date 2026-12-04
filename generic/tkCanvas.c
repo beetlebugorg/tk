@@ -399,8 +399,19 @@ ItemCreate(
 {
     Tcl_Interp *interp = canvasPtr->interp;
 
+#ifdef TK_USE_WAYLAND
+    if (itemPtr->typePtr->createProc(interp, (Tk_Canvas) canvasPtr,
+	    itemPtr, objc-3, objv+3) != TCL_OK) {
+	return TCL_ERROR;
+    }
+    TkWlModernCanvasItem(canvasPtr->tkwin,
+	    Tk_NameOf3DBorder(canvasPtr->bgBorder), interp,
+	    (Tk_Canvas) canvasPtr, itemPtr, objc-3, objv+3);
+    return TCL_OK;
+#else
 	return itemPtr->typePtr->createProc(interp, (Tk_Canvas) canvasPtr,
 		itemPtr, objc-3, objv+3);
+#endif
 }
 
 static inline void
