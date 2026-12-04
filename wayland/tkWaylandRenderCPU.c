@@ -940,18 +940,34 @@ TopLeft(
 static void
 Triangle(
     Raster *ra,
-    const NVGvertex *a,
-    const NVGvertex *b,
-    const NVGvertex *v2)
+    const NVGvertex *ia,
+    const NVGvertex *ib,
+    const NVGvertex *ic)
 {
     CPUSurface *s = ra->s;
+    NVGvertex sa = *ia, sb = *ib, sc = *ic;
+    const NVGvertex *a = &sa, *b = &sb, *v2 = &sc;
     const NVGvertex *p0 = a, *p1 = b, *p2 = v2;
-    double cross = ((double) b->x - a->x) * ((double) v2->y - a->y)
-	    - ((double) b->y - a->y) * ((double) v2->x - a->x);
+    double cross;
     int front, x0, x1, y0, y1, x, y;
     int edgeAA = (ra->c->flags & TKWL_ANTIALIAS) != 0;
     int tl0, tl1, tl2;
     double area;
+
+    /*
+     * Snap the vertices to 1/256 of a pixel, as GL rasterizers do.  Then
+     * the edges that two triangles share are the same, whatever the
+     * order of the points.
+     */
+
+    sa.x = roundf(sa.x * 256.0f) / 256.0f;
+    sa.y = roundf(sa.y * 256.0f) / 256.0f;
+    sb.x = roundf(sb.x * 256.0f) / 256.0f;
+    sb.y = roundf(sb.y * 256.0f) / 256.0f;
+    sc.x = roundf(sc.x * 256.0f) / 256.0f;
+    sc.y = roundf(sc.y * 256.0f) / 256.0f;
+    cross = ((double) b->x - a->x) * ((double) v2->y - a->y)
+	    - ((double) b->y - a->y) * ((double) v2->x - a->x);
 
     if (cross == 0.0 || !isfinite(cross)) {
 	return;
