@@ -83,6 +83,19 @@ extern TkWlWindow *mainWlWindow;
 #define MenuPopupHeight(menuPtr) ((menuPtr)->totalHeight + 2 * MenuPad(menuPtr))
 
 /*
+ * The menu that a menubutton posts, and the width of the button: the popup
+ * of the menu is at least that wide.  ::tk::wayland::menuwidth and
+ * TkpMenuButtonPostMenu set the pending pair.  TkpPostMenu makes it the
+ * active pair when it posts that menu, and clears the active pair when it
+ * posts the menu with no pending width.
+ */
+
+static TkMenu *pendingWidthMenu = NULL;
+static int pendingWidth = 0;
+static TkMenu *minWidthMenu = NULL;
+static int minWidth = 0;
+
+/*
  * Size of the check/radio indicator for an entry of the given total height.
  * Shared by the geometry and drawing code so the reserved space always
  * matches what is painted.
@@ -443,6 +456,12 @@ TkpDestroyMenu(TkMenu *menuPtr)
 
     if (!menuPtr) {
         return;
+    }
+    if (menuPtr == minWidthMenu) {
+        minWidthMenu = NULL;
+    }
+    if (menuPtr == pendingWidthMenu) {
+        pendingWidthMenu = NULL;
     }
 
     DEBUG_LOG("TkpDestroyMenu called for menu %p", (void *)menuPtr);
@@ -976,6 +995,14 @@ TkpComputeStandardMenuGeometry(TkMenu *menuPtr)
          * dead space at the right.
          */
         int needed = TK_WAYLAND_CSD_MIN_WIDTH - x - 2 * activeBorderWidth
+            - borderWidth;
+
+        if (needed > minContentWidth) {
+            minContentWidth = needed;
+        }
+    }
+    if (menuPtr == minWidthMenu && MenuIsPosted(menuPtr)) {
+        int needed = minWidth - 2 * MENU_INSET - x - 2 * activeBorderWidth
             - borderWidth;
 
         if (needed > minContentWidth) {
@@ -2341,7 +2368,8 @@ DrawMenuEntryIndicator(
     if (MenuIsPosted(menuPtr)) {
         /*
          * A posted menu: the box has round corners and sits on whole
-         * pixels.  The mark is a stroke with round ends, and the dot of
+         * pixels, with no fill, so that it shows on the menu and on the
+         * fill of the active entry.  The mark is a stroke with round ends, and the dot of
          * a radio entry is half the size of its circle.
          */
         float bx = floorf(left - size / 2.0f);
@@ -2356,8 +2384,6 @@ DrawMenuEntryIndicator(
         } else {
             TkWlRCircle(rd, bx + fs / 2.0f, by + fs / 2.0f, fs / 2.0f - 0.5f);
         }
-        TkWlRFillColor(rd, bgColor);
-        TkWlRFill(rd);
         TkWlRStrokeWidth(rd, 1.0f);
         TkWlRStrokeColor(rd, edgeColor);
         TkWlRStroke(rd);
@@ -3074,6 +3100,15 @@ TkpPostMenu(
     }
 
     TkWaylandActivateMenuEntry(menuPtr, -1);
+    if (pendingWidthMenu == menuPtr) {
+        minWidthMenu = menuPtr;
+        minWidth = pendingWidth;
+        pendingWidthMenu = NULL;
+        TkEventuallyRecomputeMenu(menuPtr);
+    } else if (minWidthMenu == menuPtr) {
+        minWidthMenu = NULL;
+        TkEventuallyRecomputeMenu(menuPtr);
+    }
     TkRecomputeMenu(menuPtr);
 
     result = TkPostCommand(menuPtr);
@@ -3232,6 +3267,12 @@ TkpMenuButtonPostMenu(
     btnW = Tk_Width((Tk_Window)buttonWin);
     btnH = Tk_Height((Tk_Window)buttonWin);
 
+    /*
+     * The menu is at least as wide as the button, and its left edge is at
+     * the left edge of the button.
+     */
+    pendingWidthMenu = menuPtr;
+    pendingWidth = btnW;
     TkRecomputeMenu(menuPtr);
     popupW = MenuPopupWidth(menuPtr);
     popupH = MenuPopupHeight(menuPtr);
@@ -3287,6 +3328,7 @@ MenuStackPop(
          * tkwin pointing at MenuStackWindowEventProc.
          */
         TkMenu *poppedMenuPtr = entry->menuPtr;
+
         Tk_Window poppedTkwin = poppedMenuPtr ? poppedMenuPtr->tkwin : NULL;
 
         if (entry->menuPtr && entry->menuPtr->postedCascade) {
@@ -4741,6 +4783,51 @@ TkWaylandMenuInit(void)
 /*
  *---------------------------------------------------------------------------
  *
+ * MenuWidthObjCmd --
+ *
+ *     The command "::tk::wayland::menuwidth MENU WIDTH".  When MENU is
+ *     posted next, its popup is at least WIDTH pixels wide with its inset.
+ *     A menubutton calls it before it posts its menu, so that the menu is
+ *     as wide as the button.  A WIDTH of 0 clears it.
+ *
+ *---------------------------------------------------------------------------
+ */
+
+static int
+MenuWidthObjCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    TkMenuReferences *refPtr;
+    int width;
+
+    if (objc != 3) {
+        Tcl_WrongNumArgs(interp, 1, objv, "menu width");
+        return TCL_ERROR;
+    }
+    if (Tcl_GetIntFromObj(interp, objv[2], &width) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    refPtr = TkFindMenuReferencesObj(interp, objv[1]);
+    if (refPtr == NULL || refPtr->menuPtr == NULL) {
+        Tcl_SetObjResult(interp, Tcl_ObjPrintf("bad menu \"%s\"",
+                Tcl_GetString(objv[1])));
+        return TCL_ERROR;
+    }
+    if (width > 0) {
+        pendingWidthMenu = refPtr->menuPtr;
+        pendingWidth = width;
+    } else if (pendingWidthMenu == refPtr->menuPtr) {
+        pendingWidthMenu = NULL;
+    }
+    return TCL_OK;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
  * TkpInitializeMenuBindings --
  *
  *     Initializes platform-specific menu bindings.
@@ -4749,17 +4836,18 @@ TkWaylandMenuInit(void)
  *     None.
  *
  * Side effects:
- *     No-op on Wayland.
+ *     Creates the command ::tk::wayland::menuwidth.
  *
  *---------------------------------------------------------------------------
  */
 
 void
 TkpInitializeMenuBindings(
-    TCL_UNUSED(Tcl_Interp *), /* interp */
+    Tcl_Interp *interp,
     TCL_UNUSED(Tk_BindingTable)) /* bindingTable */
 {
-    /* Nothing to do on Wayland. */
+    Tcl_CreateObjCommand2(interp, "::tk::wayland::menuwidth",
+            MenuWidthObjCmd, NULL, NULL);
 }
 
 /*

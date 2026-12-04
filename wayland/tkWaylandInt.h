@@ -703,6 +703,18 @@ MODULE_SCOPE int TkpGetFontPixelSize(Tk_Font tkfont);
 
 MODULE_SCOPE TkWlColor TkWaylandPixelToColor(unsigned long pixel);
 MODULE_SCOPE TkWlColor TkWaylandXColorToColor(XColor *xcolor);
+
+/* tkWaylandModern.c: the modern look of the classic widgets. */
+MODULE_SCOPE int	TkWlModernLook(Tk_Window tkwin);
+MODULE_SCOPE int	TkWlModernColor(Tk_Window tkwin, const char *name,
+			    const char *className, TkWlColor *colorPtr);
+MODULE_SCOPE int	TkWlModernIsDefault(Tk_Window tkwin, const char *value,
+			    const char *name, const char *className,
+			    const char *dflt);
+MODULE_SCOPE void	TkWlModernBox(Tk_Window tkwin, Drawable d, int x, int y,
+			    int w, int h, int inset, float radius, int surround,
+			    const TkWlColor *fill, const TkWlColor *edge,
+			    const TkWlColor *ring);
 MODULE_SCOPE void TkWaylandRApplyGC(TkWlRenderer *r, GC gc);
 
 /*
