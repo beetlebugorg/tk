@@ -91,6 +91,8 @@ typedef struct TkWlRendererProcs {
     void (*arc)(TkWlRenderer *r, float cx, float cy, float radius,
 		float a0, float a1, int dir);
     void (*rect)(TkWlRenderer *r, float x, float y, float w, float h);
+    void (*roundedRect)(TkWlRenderer *r, float x, float y, float w,
+		float h, float radius);
     void (*circle)(TkWlRenderer *r, float cx, float cy, float radius);
     void (*closePath)(TkWlRenderer *r);
     void (*pathWinding)(TkWlRenderer *r, int dir);
@@ -103,8 +105,15 @@ typedef struct TkWlRendererProcs {
     void (*lineJoin)(TkWlRenderer *r, int join);
     void (*fillPattern)(TkWlRenderer *r, const TkWlPattern *pattern);
     void (*strokePattern)(TkWlRenderer *r, const TkWlPattern *pattern);
+    void (*fillGradient)(TkWlRenderer *r, float sx, float sy, float ex,
+		float ey, TkWlColor inner, TkWlColor outer);
     void (*fill)(TkWlRenderer *r);
     void (*stroke)(TkWlRenderer *r);
+
+    /* Images: RGBA, 8 bits for each component, not premultiplied. */
+    int (*createImage)(TkWlRenderer *r, int width, int height,
+		const unsigned char *rgba);
+    void (*deleteImage)(TkWlRenderer *r, int image);
 
     /* Text. */
     int (*findFont)(TkWlRenderer *r, const char *name);
@@ -139,6 +148,13 @@ struct TkWlRenderer {
 	((r)->procs->arc((r), (cx), (cy), (rad), (a0), (a1), (dir)))
 #define TkWlRRect(r, x, y, w, h) \
 	((r)->procs->rect((r), (x), (y), (w), (h)))
+#define TkWlRRoundedRect(r, x, y, w, h, rad) \
+	((r)->procs->roundedRect((r), (x), (y), (w), (h), (rad)))
+#define TkWlRFillGradient(r, sx, sy, ex, ey, ic, oc) \
+	((r)->procs->fillGradient((r), (sx), (sy), (ex), (ey), (ic), (oc)))
+#define TkWlRCreateImage(r, w, h, data) \
+	((r)->procs->createImage((r), (w), (h), (data)))
+#define TkWlRDeleteImage(r, i)		((r)->procs->deleteImage((r), (i)))
 #define TkWlRCircle(r, cx, cy, rad) \
 	((r)->procs->circle((r), (cx), (cy), (rad)))
 #define TkWlRClosePath(r)		((r)->procs->closePath(r))
