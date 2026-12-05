@@ -1,0 +1,116 @@
+# This file is a Tcl script to test the touch screen of the Wayland seat:
+# the lead finger is the pointer with button 1, the events of a frame go
+# to Tk at wl_touch.frame, and a cancel ends the press.  The test command
+# testwaylandtouch calls the handlers of the touch events as if the
+# compositor sent them.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint touch [llength [info commands testwaylandtouch]]
+
+# Makes a toplevel with a frame that fills it, and records the pointer
+# events of the frame in ::log.  The frame has its crossings from the
+# place of the pointer, as with a mouse.
+proc setupTouch {} {
+    set ::log {}
+    toplevel .t
+    frame .t.f -width 200 -height 150
+    pack .t.f
+    wm geometry .t +0+0
+    update
+    foreach {ev fmt} {
+	<Enter> {enter}
+	<Leave> {leave}
+	<ButtonPress> {press %b %x %y}
+	<ButtonRelease> {release %b %x %y}
+	<B1-Motion> {motion %x %y}
+    } {
+	bind .t.f $ev [list lappend ::log $fmt]
+    }
+}
+
+proc cleanupTouch {} {
+    destroy .t
+    update
+}
+
+test waylandTouch-1.1 {a tap is an enter, a press, a release, and a leave} -constraints touch -setup setupTouch -body {
+    testwaylandtouch .t down 0 50 60
+    testwaylandtouch .t frame
+    testwaylandtouch .t up 0
+    testwaylandtouch .t frame
+    update
+    set ::log
+} -cleanup cleanupTouch -result {enter {press 1 50 60} {release 1 50 60} leave}
+
+test waylandTouch-1.2 {the events of a frame wait for wl_touch.frame} -constraints touch -setup setupTouch -body {
+    testwaylandtouch .t down 0 50 60
+    update
+    set before $::log
+    testwaylandtouch .t frame
+    update
+    testwaylandtouch .t up 0
+    testwaylandtouch .t frame
+    update
+    list $before [llength $::log]
+} -cleanup cleanupTouch -result {{} 4}
+
+test waylandTouch-1.3 {a move of the lead finger is a drag of button 1} -constraints touch -setup setupTouch -body {
+    testwaylandtouch .t down 0 50 60
+    testwaylandtouch .t frame
+    testwaylandtouch .t motion 0 70 90
+    testwaylandtouch .t frame
+    testwaylandtouch .t up 0
+    testwaylandtouch .t frame
+    update
+    set ::log
+} -cleanup cleanupTouch -result {enter {press 1 50 60} {motion 70 90} {release 1 70 90} leave}
+
+test waylandTouch-1.4 {a second finger is no pointer} -constraints touch -setup setupTouch -body {
+    testwaylandtouch .t down 0 50 60
+    testwaylandtouch .t down 1 120 30
+    testwaylandtouch .t frame
+    testwaylandtouch .t motion 1 130 40
+    testwaylandtouch .t frame
+    testwaylandtouch .t up 1
+    testwaylandtouch .t up 0
+    testwaylandtouch .t frame
+    update
+    set ::log
+} -cleanup cleanupTouch -result {enter {press 1 50 60} {release 1 50 60} leave}
+
+test waylandTouch-1.5 {a cancel ends the press} -constraints touch -setup setupTouch -body {
+    testwaylandtouch .t down 0 50 60
+    testwaylandtouch .t frame
+    testwaylandtouch .t motion 0 55 65
+    testwaylandtouch .t cancel
+    update
+    set ::log
+} -cleanup cleanupTouch -result {enter {press 1 50 60} {motion 55 65} {release 1 55 65} leave}
+
+test waylandTouch-1.6 {a finger after a cancel is the pointer again} -constraints touch -setup setupTouch -body {
+    testwaylandtouch .t down 0 50 60
+    testwaylandtouch .t down 1 80 60
+    testwaylandtouch .t frame
+    testwaylandtouch .t cancel
+    testwaylandtouch .t down 2 20 30
+    testwaylandtouch .t frame
+    testwaylandtouch .t up 2
+    testwaylandtouch .t frame
+    update
+    lrange $::log 4 end
+} -cleanup cleanupTouch -result {enter {press 1 20 30} {release 1 20 30} leave}
+
+test waylandTouch-1.7 {a bad op} -constraints touch -body {
+    testwaylandtouch . swipe
+} -returnCodes error -result {bad op "swipe": must be down, motion, up, frame, or cancel}
+
+cleanupTests
+return

@@ -785,6 +785,8 @@ MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
 MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
 extern DLLEXPORT Tcl_Obj *TkWlTestKeyboard(Tk_Window tkwin, const char *op,
 			    int a, int b);
+extern DLLEXPORT int	TkWlTestTouch(Tk_Window tkwin, const char *op,
+			    int id, int x, int y);
 extern DLLEXPORT Tcl_Obj *TkWlTestMenus(int done);
 extern DLLEXPORT int	TkWlTestMenubar(Tk_Window tkwin, const char *op,
 			    int x, int y);
