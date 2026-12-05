@@ -2,7 +2,7 @@
  * tkWaylandXId.c --
  *
  *	Window-ID scanning and legacy compatibility shims for the
- *	Wayland/GLFW/NanoVG Tk port.
+ *	Wayland/NanoVG Tk port.
  *
  * Copyright © 1993 The Regents of the University of California.
  * Copyright © 1994-1997 Sun Microsystems, Inc.

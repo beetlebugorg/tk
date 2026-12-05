@@ -1,8 +1,8 @@
 /*
  * tkWaylandMenu.c --
  *
- * This module implements the Wayland/GLFW platform-specific features of menus.
- * All rendering uses the shared GL context and NanoVG context owned by GLFW.
+ * This module implements the Wayland platform-specific features of menus.
+ * All rendering uses the shared GL context and NanoVG context of each toplevel.
  *
  * Copyright © 1996-1998 Sun Microsystems, Inc.
  * Copyright © 2026 Kevin Walzer
@@ -22,7 +22,6 @@
 #include "tkWaylandInt.h"
 #include "tkMenu.h"
 #include "tkWaylandWm.h"
-#include <GLFW/glfw3.h>
 #include <wayland-client.h>
 #include <stdbool.h>
 #include <math.h>
@@ -36,8 +35,8 @@
 #define BTN_LEFT 0x110
 #endif
 
-/* The root GLFWwindow, defined in TkWaylandInit.c. */
-extern GLFWwindow *mainGlfwWindow;
+/* The root TkWlWindow, defined in TkWaylandInit.c. */
+extern TkWlWindow *mainWlWindow;
 
 /* Menu constants. */
 #define MENU_MARGIN_WIDTH       2
@@ -113,11 +112,11 @@ MODULE_SCOPE void TkWaylandPopupEndDraw(TkWaylandPopup *popup);
 MODULE_SCOPE NVGcontext* TkWaylandPopupGetNVGContext(TkWaylandPopup *popup);
 MODULE_SCOPE void TkWaylandPopupGetSize(TkWaylandPopup *popup, int *width, int *height);
 MODULE_SCOPE int TkWaylandPopupResize(TkWaylandPopup *popup, int width, int height);
-MODULE_SCOPE TkWaylandPopup* TkWaylandSubsurfaceCreate(GLFWwindow *window, int x, int y, int width, int height);
+MODULE_SCOPE TkWaylandPopup* TkWaylandSubsurfaceCreate(TkWlWindow *window, int x, int y, int width, int height);
 MODULE_SCOPE void TkWaylandSubsurfacePlaceAbove(TkWaylandPopup *popup, TkWaylandPopup *above);
 MODULE_SCOPE void TkWaylandPopupDestroy(TkWaylandPopup *popup);
 MODULE_SCOPE int EnsureNvgFont(WaylandFont *fontPtr, NVGcontext *vg);
-MODULE_SCOPE GLFWwindow* TkWaylandGetGLFWwindow(TkWindow *winPtr);
+MODULE_SCOPE TkWlWindow* TkWaylandGetWlWindow(TkWindow *winPtr);
 MODULE_SCOPE TkWaylandPopup *TkWaylandFindMenubarPopup(Tk_Window menubarWin);
 MODULE_SCOPE void TkpDisplayMenuButton(void *clientData);
 MODULE_SCOPE NVGcontext* TkWaylandGetNVGContext(Drawable d);
@@ -142,20 +141,20 @@ MODULE_SCOPE TkWaylandPixmap* TkWaylandPixmapFromPixmap(Pixmap pixmap);
  *
  * Returns TCL_OK / TCL_ERROR.
  *
- * explicitGw: if non-NULL, use this GLFW window; otherwise resolve from
- * the menu's toplevel. Cascades MUST pass the parent's GLFW window.
- * Menubuttons MUST pass the button's toplevel GLFW window.
+ * explicitGw: if non-NULL, use this Wayland window; otherwise resolve from
+ * the menu's toplevel. Cascades MUST pass the parent's Wayland window.
+ * Menubuttons MUST pass the button's toplevel Wayland window.
  */
 
 static int  TkWaylandPostMenuAtAnchor(Tcl_Interp *interp, TkMenu *menuPtr,
     int anchorX, int anchorY, int anchorW, int anchorH, int popupW, int popupH,
-    int isRoot, GLFWwindow *explicitGw);
+    int isRoot, TkWlWindow *explicitGw);
 
 /* Dismiss the entire menu stack (all cascades + the root menu). */
 MODULE_SCOPE void TkWaylandMenuDismissAll(void);
 
-/* Helper to resolve GLFW window from a Tk window. */
-static GLFWwindow* TkWaylandResolveGLFWwindow(Tk_Window tkwin);
+/* Helper to resolve Wayland window from a Tk window. */
+static TkWlWindow* TkWaylandResolveWlWindow(Tk_Window tkwin);
 
 /*
  * Menu popup stack.
@@ -167,7 +166,7 @@ typedef struct {
     TkWaylandPopup *popup;
     int x, y, w, h;   /* Toplevel-surface-local rect. */
     int rootIsMenubar;
-    GLFWwindow    *glfwWindow;
+    TkWlWindow    *wlWindow;
     /* Scrolling state for clipped menus */
     int contentH;    /* Full menu totalHeight before clamping */
     int viewportH;   /* Visible height after clamping */
@@ -290,9 +289,9 @@ static void TkWaylandGenerateMenuSelect(TkMenu *menuPtr);
 MODULE_SCOPE void TkWaylandActivateMenuEntry(TkMenu *menuPtr, int index);
 
 /* Helpers for positioning / clamping. */
-static void TkWaylandGetToplevelContentSize(GLFWwindow *glfwWindow, int *widthPtr, int *heightPtr);
-static void TkWaylandClampPopupGeometry(GLFWwindow *glfwWindow, int *xPtr, int *yPtr, int *wPtr, int *hPtr);
-static GLFWwindow* TkWaylandGetCascadeParentWindow(int level);
+static void TkWaylandGetToplevelContentSize(TkWlWindow *wlWindow, int *widthPtr, int *heightPtr);
+static void TkWaylandClampPopupGeometry(TkWlWindow *wlWindow, int *xPtr, int *yPtr, int *wPtr, int *hPtr);
+static TkWlWindow* TkWaylandGetCascadeParentWindow(int level);
 static void TkWaylandComputeCascadeAnchor(int level, TkMenuEntry *mePtr,
     int cascadeW, int cascadeH, int *outX, int *outY);
 
@@ -370,7 +369,7 @@ MenuPendingImagesFlush(void)
  *
  * TkpNewMenu --
  *
- *     Initialize a new menu for Wayland/GLFW platform.
+ *     Initialize a new menu for Wayland platform.
  *
  * Results:
  *     TCL_OK always.
@@ -1441,13 +1440,13 @@ TkWaylandMenubarCreateOrResize(
     }
 
     TkMenu     *menuPtr = wmPtr->menubarMenuPtr;
-    GLFWwindow *glfwWindow;
+    TkWlWindow *wlWindow;
     int         width = 0;
     int         mbW, mbH;
 
-    glfwWindow = TkWaylandGetGLFWwindow(winPtr);
-    if (!glfwWindow) {
-        DEBUG_LOG("TkWaylandMenubarCreateOrResize: no GLFW window");
+    wlWindow = TkWaylandGetWlWindow(winPtr);
+    if (!wlWindow) {
+        DEBUG_LOG("TkWaylandMenubarCreateOrResize: no Wayland window");
         return;
     }
 
@@ -1522,7 +1521,7 @@ TkWaylandMenubarCreateOrResize(
 
     /* Create new popup. */
     wmPtr->menubarPopup = TkWaylandSubsurfaceCreate(
-        glfwWindow, 0, 0, mbW, mbH);
+        wlWindow, 0, 0, mbW, mbH);
 
     if (!wmPtr->menubarPopup) {
         fprintf(stderr, "TkWaylandMenubarCreateOrResize: failed to create menubar subsurface\n");
@@ -1711,12 +1710,12 @@ MenuStackFindLevel(
 /*
  *---------------------------------------------------------------------------
  *
- * TkWaylandResolveGLFWwindow --
+ * TkWaylandResolveWlWindow --
  *
- *     Helper to resolve the GLFW window from a Tk window's toplevel.
+ *     Helper to resolve the Wayland window from a Tk window's toplevel.
  *
  * Results:
- *     GLFWwindow of the toplevel, or NULL if not found.
+ *     TkWlWindow of the toplevel, or NULL if not found.
  *
  * Side effects:
  *     None.
@@ -1724,8 +1723,8 @@ MenuStackFindLevel(
  *---------------------------------------------------------------------------
  */
 
-static GLFWwindow*
-TkWaylandResolveGLFWwindow(Tk_Window tkwin)
+static TkWlWindow*
+TkWaylandResolveWlWindow(Tk_Window tkwin)
 {
     TkWindow *tw;
 
@@ -1738,7 +1737,7 @@ TkWaylandResolveGLFWwindow(Tk_Window tkwin)
         tw = tw->parentPtr;
     }
     if (tw) {
-        return TkWaylandGetGLFWwindow(tw);
+        return TkWaylandGetWlWindow(tw);
     }
     return NULL;
 }
@@ -2866,7 +2865,7 @@ TkpPostMenu(
 {
     int result;
     int popupW, popupH;
-    GLFWwindow *gw = NULL;
+    TkWlWindow *gw = NULL;
 
     if (!interp || !menuPtr) {
         return TCL_ERROR;
@@ -2906,7 +2905,7 @@ TkpPostMenu(
     DEBUG_LOG("TkpPostMenu: popup size %dx%d", popupW, popupH);
 
     /*
-     * Resolve GLFW window for this popup.
+     * Resolve Wayland window for this popup.
      *
      * First try: use the window that the menu is posted from.
      * Since the menu's tkwin may be under "." while the posting
@@ -2918,9 +2917,9 @@ TkpPostMenu(
     {
         Tk_Window hitWin = Tk_CoordsToWindow(hitX, hitY, menuPtr->tkwin);
         if (hitWin) {
-            gw = TkWaylandResolveGLFWwindow(hitWin);
+            gw = TkWaylandResolveWlWindow(hitWin);
             if (gw) {
-                DEBUG_LOG("TkpPostMenu: found GLFW window from hit window %s",
+                DEBUG_LOG("TkpPostMenu: found Wayland window from hit window %s",
                          Tk_PathName(hitWin));
             }
         }
@@ -2933,9 +2932,9 @@ TkpPostMenu(
             parent = (TkWindow *)Tk_Parent((Tk_Window)parent);
         }
         if (parent) {
-            gw = TkWaylandResolveGLFWwindow((Tk_Window)parent);
+            gw = TkWaylandResolveWlWindow((Tk_Window)parent);
             if (gw) {
-                DEBUG_LOG("TkpPostMenu: found GLFW window from parent chain %s",
+                DEBUG_LOG("TkpPostMenu: found Wayland window from parent chain %s",
                          Tk_PathName((Tk_Window)parent));
             }
         }
@@ -2943,15 +2942,15 @@ TkpPostMenu(
 
     /* Last resort: try the menu's own tkwin. */
     if (!gw) {
-        gw = TkWaylandResolveGLFWwindow(menuPtr->tkwin);
+        gw = TkWaylandResolveWlWindow(menuPtr->tkwin);
         if (gw) {
-            DEBUG_LOG("TkpPostMenu: found GLFW window from menu's tkwin");
+            DEBUG_LOG("TkpPostMenu: found Wayland window from menu's tkwin");
         }
     }
 
     if (!gw) {
-        DEBUG_LOG("TkpPostMenu: warning - no GLFW window found, using main");
-        gw = mainGlfwWindow;
+        DEBUG_LOG("TkpPostMenu: warning - no Wayland window found, using main");
+        gw = mainWlWindow;
     }
 
     pendingRootIsMenubar = 0;
@@ -3047,7 +3046,7 @@ TkpMenuButtonPostMenu(
              x, y, btnW, btnH, popupW, popupH);
 
     /*
-     * Delegate to TkpPostMenu which now correctly resolves the GLFW window
+     * Delegate to TkpPostMenu which now correctly resolves the Wayland window
      * from the hit window coordinates.
      */
     pendingRootIsMenubar = 0;
@@ -3531,8 +3530,8 @@ TkWaylandMenubarDestroy(
  *
  * TkWaylandGetToplevelContentSize --
  *
- *     Return the content-area size of the given GLFW window's surface.
- *     If glfwWindow is NULL, falls back to mainGlfwWindow.
+ *     Return the content-area size of the given Wayland window's surface.
+ *     If wlWindow is NULL, falls back to mainWlWindow.
  *
  * Results:
  *     None. *widthPtr/*heightPtr are set to 0 if the size cannot be
@@ -3546,21 +3545,21 @@ TkWaylandMenubarDestroy(
 
 static void
 TkWaylandGetToplevelContentSize(
-    GLFWwindow *glfwWindow,
+    TkWlWindow *wlWindow,
     int *widthPtr,
     int *heightPtr)
 {
     *widthPtr  = 0;
     *heightPtr = 0;
 
-    if (!glfwWindow) {
-        glfwWindow = mainGlfwWindow;
+    if (!wlWindow) {
+        wlWindow = mainWlWindow;
     }
-    if (!glfwWindow) {
+    if (!wlWindow) {
         return;
     }
 
-    glfwGetWindowSize(glfwWindow, widthPtr, heightPtr);
+    TkWlGetWindowSize(wlWindow, widthPtr, heightPtr);
 
     if (*widthPtr < 0)  *widthPtr  = 0;
     if (*heightPtr < 0) *heightPtr = 0;
@@ -3594,7 +3593,7 @@ TkWaylandGetToplevelContentSize(
 
 static void
 TkWaylandClampPopupGeometry(
-    GLFWwindow *glfwWindow,
+    TkWlWindow *wlWindow,
     int *xPtr,
     int *yPtr,
     int *wPtr,
@@ -3602,7 +3601,7 @@ TkWaylandClampPopupGeometry(
 {
     int toplevelW, toplevelH;
 
-    TkWaylandGetToplevelContentSize(glfwWindow, &toplevelW, &toplevelH);
+    TkWaylandGetToplevelContentSize(wlWindow, &toplevelW, &toplevelH);
 
     if (toplevelW <= 0 || toplevelH <= 0) {
         /* Toplevel size not yet known; nothing sane to clamp against. */
@@ -3626,12 +3625,12 @@ TkWaylandClampPopupGeometry(
  *
  * TkWaylandGetCascadeParentWindow --
  *
- *     Get the GLFW window from the parent menu at the given stack level.
+ *     Get the Wayland window from the parent menu at the given stack level.
  *     Used by cascade posting to ensure submenus use the same toplevel
  *     as their parent.
  *
  * Results:
- *     GLFWwindow of the parent menu's toplevel, or NULL if level is invalid.
+ *     TkWlWindow of the parent menu's toplevel, or NULL if level is invalid.
  *
  * Side effects:
  *     None.
@@ -3639,13 +3638,13 @@ TkWaylandClampPopupGeometry(
  *---------------------------------------------------------------------------
  */
 
-static GLFWwindow*
+static TkWlWindow*
 TkWaylandGetCascadeParentWindow(int level)
 {
     if (level < 0 || level >= menuStackDepth) {
         return NULL;
     }
-    return menuStack[level].glfwWindow;
+    return menuStack[level].wlWindow;
 }
 
 /*
@@ -3664,7 +3663,7 @@ TkWaylandGetCascadeParentWindow(int level)
  *     generic TkWaylandClampPopupGeometry() backstop applied afterward in
  *     TkWaylandPostMenuAtAnchor.
  *
- *     The GLFW window is obtained from menuStack[level].glfwWindow, which
+ *     The Wayland window is obtained from menuStack[level].wlWindow, which
  *     was stored when the parent menu was posted. This ensures cascades
  *     use the same toplevel coordinate space as their parent.
  *
@@ -3689,12 +3688,12 @@ TkWaylandComputeCascadeAnchor(
     int toplevelW, toplevelH;
     int parentX, parentW, parentY;
     int rightX, leftX;
-    GLFWwindow *gw;
+    TkWlWindow *gw;
 
-    /* Get the GLFW window from the parent's stack entry. */
+    /* Get the Wayland window from the parent's stack entry. */
     gw = TkWaylandGetCascadeParentWindow(level);
     if (!gw) {
-        gw = mainGlfwWindow;
+        gw = mainWlWindow;
     }
 
     TkWaylandGetToplevelContentSize(gw, &toplevelW, &toplevelH);
@@ -3731,10 +3730,10 @@ TkWaylandComputeCascadeAnchor(
  *     Creates a subsurface popup, renders the menu into it, and pushes a
  *     new entry onto menuStack.
  *
- * explicitGw: if non-NULL, use this GLFW window; otherwise resolve from
- * the menu's toplevel. Cascades MUST pass the parent's GLFW window to
+ * explicitGw: if non-NULL, use this Wayland window; otherwise resolve from
+ * the menu's toplevel. Cascades MUST pass the parent's Wayland window to
  * ensure they use the same coordinate space. Menubuttons MUST pass the
- * button's toplevel GLFW window.
+ * button's toplevel Wayland window.
  *
  *---------------------------------------------------------------------------
  */
@@ -3746,10 +3745,10 @@ TkWaylandPostMenuAtAnchor(
     int anchorX, int anchorY, int anchorW, int anchorH,
     int popupW, int popupH,
     int isRoot,
-    GLFWwindow *explicitGw)
+    TkWlWindow *explicitGw)
 {
     int postX, postY;
-    GLFWwindow *gw = explicitGw;
+    TkWlWindow *gw = explicitGw;
     int passive = (isRoot && pendingRootIsPassive);
 
     pendingRootIsPassive = 0;
@@ -3766,23 +3765,23 @@ TkWaylandPostMenuAtAnchor(
     if (popupH <= 0) popupH = 1;
 
     /*
-     * If explicitGw was not provided, resolve the GLFW window from
+     * If explicitGw was not provided, resolve the Wayland window from
      * the menu's owning toplevel.
      */
     if (!gw) {
-        gw = TkWaylandResolveGLFWwindow(menuPtr->tkwin);
+        gw = TkWaylandResolveWlWindow(menuPtr->tkwin);
     }
 
     if (!gw) {
         /* Fall back to main window with a warning. */
-        DEBUG_LOG("TkWaylandPostMenuAtAnchor: warning - no GLFW window found, "
-                 "falling back to mainGlfwWindow");
-        gw = mainGlfwWindow;
+        DEBUG_LOG("TkWaylandPostMenuAtAnchor: warning - no Wayland window found, "
+                 "falling back to mainWlWindow");
+        gw = mainWlWindow;
     }
 
     if (!gw) {
         Tcl_SetObjResult(interp, Tcl_NewStringObj(
-            "TkWaylandPostMenuAtAnchor: no GLFW window", -1));
+            "TkWaylandPostMenuAtAnchor: no Wayland window", -1));
         return TCL_ERROR;
     }
 
@@ -3870,7 +3869,7 @@ TkWaylandPostMenuAtAnchor(
     entry->contentH = contentH;   /* Full menu height before clamping. */
     entry->viewportH = popupH;    /* Visible height after clamping. */
     entry->scrollOffset = 0;      /* Always post scrolled to the top. */
-    entry->glfwWindow = gw;  /* Store the GLFW window for cascade children. */
+    entry->wlWindow = gw;  /* Store the Wayland window for cascade children. */
     entry->passive = passive;
     if (isRoot) {
         entry->rootIsMenubar = pendingRootIsMenubar;
@@ -4469,8 +4468,8 @@ TkpPostTearoffMenu(
 {
     int result;
     int reqW, reqH;
-    GLFWmonitor *monitor;
-    const GLFWvidmode *mode;
+    TkWlOutput *monitor;
+    const TkWlVidMode *mode;
     int screenW = 1920;
     int screenH = 1080;
 
@@ -4506,16 +4505,16 @@ TkpPostTearoffMenu(
         while (toplevel->parentPtr && !Tk_IsTopLevel(toplevel)) {
             toplevel = toplevel->parentPtr;
         }
-        GLFWwindow *gw = TkWaylandGetGLFWwindow(toplevel);
+        TkWlWindow *gw = TkWaylandGetWlWindow(toplevel);
         if (gw) {
-            monitor = glfwGetWindowMonitor(gw);
+            monitor = TkWlGetWindowMonitor(gw);
         }
     }
     if (!monitor) {
-        monitor = glfwGetPrimaryMonitor();
+        monitor = TkWlGetPrimaryMonitor();
     }
     if (monitor) {
-        mode = glfwGetVideoMode(monitor);
+        mode = TkWlGetVideoMode(monitor);
         if (mode) {
             screenW = mode->width;
             screenH = mode->height;
@@ -4697,7 +4696,7 @@ MenuMouseClick(
                     int cascadeAnchorX, cascadeAnchorY;
                     int cascadeW, cascadeH;
                     int level = MenuStackFindLevel(menuPtr);
-                    GLFWwindow *parentGw = NULL;
+                    TkWlWindow *parentGw = NULL;
 
                     menuRefPtr = TkFindMenuReferencesObj(
                                                          menuPtr->interp, mePtr->namePtr);
@@ -4850,7 +4849,7 @@ MenuMouseMotion(
                     int cascadeAnchorX, cascadeAnchorY;
                     int cascadeW, cascadeH;
                     int level = MenuStackFindLevel(menuPtr);
-                    GLFWwindow *parentGw = NULL;
+                    TkWlWindow *parentGw = NULL;
 
                     DEBUG_LOG("MenuMouseMotion: CASCADE entry '%s' (name='%s'), level=%d",
                              Tcl_GetString(mePtr->labelPtr),
@@ -5097,7 +5096,7 @@ TkWaylandMenubarHandleClick(
     WmInfo *wmPtr;
     TkMenu *menuPtr;
     int i;
-    GLFWwindow *gw;
+    TkWlWindow *gw;
 
     if (!winPtr) return 0;
     wmPtr = (WmInfo *)winPtr->wmInfoPtr;
@@ -5112,7 +5111,7 @@ TkWaylandMenubarHandleClick(
     }
 
     menuPtr = wmPtr->menubarMenuPtr;
-    gw = TkWaylandResolveGLFWwindow((Tk_Window)winPtr);
+    gw = TkWaylandResolveWlWindow((Tk_Window)winPtr);
 
     DEBUG_LOG("TkWaylandMenubarHandleClick: x=%d y=%d menuHeight=%d", x, y, wmPtr->menuHeight);
 
@@ -5175,7 +5174,7 @@ TkWaylandMenubarHandleClick(
  *     the hover highlight accordingly. There is no window/subsurface of
  *     its own for the menubar strip to receive motion events on (like
  *     TkWaylandMenubarHandleClick, this works off raw toplevel-local
- *     coordinates), so this must be called explicitly from the GLFW
+ *     coordinates), so this must be called explicitly from the Wayland
  *     cursor-position/enter callbacks rather than relying on any
  *     per-window event delivery.
  *
@@ -5569,7 +5568,7 @@ TkWaylandMenuOpenCascade(
     int cascadeAnchorX, cascadeAnchorY;
     int cascadeW, cascadeH;
     int level;
-    GLFWwindow *parentGw = NULL;
+    TkWlWindow *parentGw = NULL;
 
     if (!menuPtr || !mePtr || mePtr->type != CASCADE_ENTRY) {
         return;
@@ -5985,7 +5984,7 @@ MenubarPostCascadeAtEntry(
     TkMenuReferences *menuRefPtr;
     TkMenu *cascadePtr;
     int cascadeW, cascadeH;
-    GLFWwindow *gw;
+    TkWlWindow *gw;
 
     if (!mePtr || mePtr->type != CASCADE_ENTRY || mePtr->namePtr == NULL) {
         return 0;
@@ -6006,7 +6005,7 @@ MenubarPostCascadeAtEntry(
 
     menuPtr->postedCascade = mePtr;
 
-    gw = TkWaylandResolveGLFWwindow((Tk_Window)wmPtr->winPtr);
+    gw = TkWaylandResolveWlWindow((Tk_Window)wmPtr->winPtr);
 
     DEBUG_LOG("MenubarPostCascadeAtEntry: posting cascade '%s' at x=%d",
              Tcl_GetString(mePtr->namePtr), mePtr->x);

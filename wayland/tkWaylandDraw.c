@@ -2,7 +2,7 @@
  * tkWaylandDraw.c --
  *
  *	This file contains functions that draw to windows using Wayland,
- *	GLFW, and NanoVG. Many of these functions emulate Xlib functions
+ *	Wayland, and NanoVG. Many of these functions emulate Xlib functions
  *      for compatibility with Tk's traditional API.
  *
  * Copyright © 1995-1997 Sun Microsystems, Inc.
@@ -2173,7 +2173,7 @@ TkScrollWindow(
     float      offX = 0, offY = 0;
     XRectangle srcRect, dstRect;
     Region   coveredRgn;
-    GLFWwindow *glfwWindow;
+    TkWlWindow *wlWindow;
     NVGLUframebuffer *fb;
     GLuint scratchFbo = 0, scratchTex = 0;
     int fbX0, fbY0, fbX1, fbY1, fbW, fbH, fbDx, fbDy;
@@ -2199,12 +2199,12 @@ TkScrollWindow(
         return 0;               /* no backing store yet -- let caller redraw */
     }
 
-    glfwWindow = winPtr->privatePtr->glfwWindow;
+    wlWindow = winPtr->privatePtr->wlWindow;
     fb         = winPtr->privatePtr->fb;
 
-    glfwMakeContextCurrent(glfwWindow);
-    glfwGetWindowContentScale(glfwWindow, &scale, NULL);
-    glfwGetFramebufferSize(glfwWindow, &winFbWidth, &winFbHeight);
+    TkWlMakeContextCurrent(wlWindow);
+    TkWlGetWindowContentScale(wlWindow, &scale, NULL);
+    TkWlGetFramebufferSize(wlWindow, &winFbWidth, &winFbHeight);
 
     /*
      * Convert widget-local logical coords to backing-store pixels,
@@ -2298,7 +2298,7 @@ TkScrollWindow(
      * of the copy.
      */
     {
-        glfwTkInfo *infoPtr = glfwGetWindowUserPointer(glfwWindow);
+        TkWlInfo *infoPtr = TkWlGetWindowUserPointer(wlWindow);
         if (infoPtr) {
             infoPtr->flags |= TKWL_NEEDS_DISPLAY;
             TkWaylandAddDamage(infoPtr, (int)offX + x + (dx < 0 ? dx : 0),

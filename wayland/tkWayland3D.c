@@ -2,7 +2,7 @@
  * tkWayland3D.c --
  *
  *	This file contains the platform specific routines for drawing 3d
- *	borders in the Motif style for Wayland/GLFW/NanoVG.
+ *	borders in the Motif style for Wayland/NanoVG.
  *
  * Copyright © 1996 Sun Microsystems Inc.
  * Copyright © 2026 Kevin Walzer

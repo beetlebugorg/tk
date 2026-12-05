@@ -11,7 +11,7 @@
  */
 
 #include "tkInt.h"
-#include <GLFW/glfw3.h>
+#include "tkWaylandInt.h"
 #include <GLES3/gl3.h>
 
 /*
@@ -39,17 +39,7 @@ TkGetServerInfo(
     TCL_UNUSED(Tk_Window))		/* Token for window; this selects a particular
 				 * display and server. */
 {
-    const char *backend = "GLFW";
-    const char *platform = "Wayland";
-
-    /* Try to detect if we're actually running on X11 through GLFW */
-#ifdef GLFW_PLATFORM_X11
-    if (glfwGetCurrentContext() && (glfwGetPlatform() == GLFW_PLATFORM_X11)) {
-        platform = "x11";
-    }
-#endif
-
-    Tcl_SetObjResult(interp, Tcl_ObjPrintf("%s %s (via GLFW)", backend, platform));
+    Tcl_SetObjResult(interp, Tcl_NewStringObj("Wayland", -1));
 }
 
 /*
@@ -77,13 +67,13 @@ TkGetDefaultScreenName(
     const char *screenName)	/* Screen name from command line, or NULL. */
 {
     if ((screenName == NULL) || (screenName[0] == '\0')) {
-        /* For GLFW, we might want to use monitor selection instead of DISPLAY */
+        /* We might want to use monitor selection instead of DISPLAY */
         screenName = Tcl_GetVar2(interp, "env", "WAYLAND_DISPLAY", TCL_GLOBAL_ONLY);
         if (screenName == NULL) {
             screenName = Tcl_GetVar2(interp, "env", "DISPLAY", TCL_GLOBAL_ONLY);
         }
         if (screenName == NULL) {
-            /* Return default screen/monitor for GLFW */
+            /* Return default screen/monitor for the Wayland client */
             screenName = ":0.0";  /* Default X11-style screen name */
         }
     }
@@ -270,7 +260,7 @@ void
 Tk_ResetUserInactiveTime(
     TCL_UNUSED(Display*))
 {
-    /* With GLFW, there's no direct way to reset system idle time. */
+    /* Wayland has no request to reset the idle time of the system. */
 }
 
 /*
@@ -278,10 +268,10 @@ Tk_ResetUserInactiveTime(
  *
  * Tk_GetDisplay --
  *
- *	GLFW-specific helper to get display from window
+ *	Returns the output of a window in the fullscreen state.
  *
  * Results:
- *	Returns display pointer (in GLFW context, this might be the monitor)
+ *	The TkWlOutput of the fullscreen window, or NULL.
  *
  * Side effects:
  *	None.
@@ -289,16 +279,15 @@ Tk_ResetUserInactiveTime(
  *----------------------------------------------------------------------
  */
 
-/* This is a new helper function for GLFW integration. */
 void *
 Tk_GetDisplay(Tk_Window tkwin)
 {
-    if (!tkwin) return NULL;
+    TkWlWindow *window;
 
-    /* In GLFW context, we might return the monitor or window handle. */
-    GLFWwindow *window = (GLFWwindow *)Tk_WindowId(tkwin);
+    if (!tkwin) return NULL;
+    window = TkWaylandGetWlWindow((TkWindow *)tkwin);
     if (window) {
-        return glfwGetWindowMonitor(window);
+        return TkWlGetWindowMonitor(window);
     }
     return NULL;
 }

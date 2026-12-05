@@ -2,7 +2,7 @@
  * tkWaylandInt.h --
  *
  *	This file contains declarations that are shared among the
- *	GLFW/Wayland-specific parts of Tk.
+ *	Wayland-specific parts of Tk.
  *
  * Copyright © 1995-1997 Sun Microsystems, Inc.
  * Copyright © 2026 Kevin Walzer
@@ -18,9 +18,9 @@
 #include "tkInt.h"
 #include "tkUnixInt.h"
 #include "tkFont.h"
-#include <GLFW/glfw3.h>
 #include <GLES3/gl3.h>
 #include <xkbcommon/xkbcommon.h>
+#include "tkWaylandDisplay.h"
 #include "tkIntPlatDecls.h"
 #include "tkWaylandDefault.h"
 #include "tkWaylandDebug.h"
@@ -251,7 +251,7 @@ MODULE_SCOPE int TkWaylandClusterBoundaryAtOrBefore(Tk_Font tkfont,
  *
  * Core Context Structure
  *
- *	Global state for the GLFW/Wayland backend.
+ *	Global state for the Wayland backend.
  *	This structure holds the shared GL context window, the global
  *	NanoVG context, and state tracking for nested drawing operations.
  *
@@ -259,16 +259,16 @@ MODULE_SCOPE int TkWaylandClusterBoundaryAtOrBefore(Tk_Font tkfont,
  */
 
 typedef struct TkWaylandContext {
-    GLFWwindow *mainWindow;      /* Hidden shared context window - all
+    TkWlWindow *mainWindow;      /* Hidden shared context window - all
                                    * application windows share this context */
     NVGcontext *vg;               /* Global NanoVG context - created once
                                    * and shared by all windows */
-    int initialized;              /* GLFW initialized flag - 1 if glfwInit()
+    int initialized;              /* Wayland initialized flag - 1 if TkWlInit()
                                    * has been called successfully */
     /* The rest of these fields are probably not needed, but leave just in case. */
     int nvgFrameActive;           /* Flag indicating if a NanoVG frame is
                                    * currently active */
-    GLFWwindow *activeWindow;     /* Window that has the current active
+    TkWlWindow *activeWindow;     /* Window that has the current active
                                    * NanoVG frame (if any) */
     int fbWidth;                  /* Framebuffer width of mainWindow
                                    * (cached for performance) */
@@ -303,11 +303,11 @@ typedef enum {
 extern const char *const WmAttributeNames[];
 
 /*
- * Each GLFWwindow has its WindowUserPointer set to the address of one of the
+ * Each TkWlWindow has its WindowUserPointer set to the address of one of the
  * following structs.  This allows finding the TkWindow which wraps a given
- * GLFWWindow, as well as accessing other Tk specific data about the window.
+ * Wayland window, as well as accessing other Tk specific data about the window.
  * The structs are also stored in a linked list so the setupProc or checkProc
- * can iterate through all GLFW windows in the application.
+ * can iterate through all Wayland windows in the application.
  */
 
 /* Flag values */
@@ -320,8 +320,8 @@ extern const char *const WmAttributeNames[];
 
 #define TKWL_MAX_DAMAGE 8	/* Rectangles in the damage of one present. */
 
-typedef struct glfwTkInfo {
-    GLFWwindow *glfwWindow;
+typedef struct TkWlInfo {
+    TkWlWindow *wlWindow;
     TkWindow *winPtr;
     NVGcontext *vg;
     unsigned int flags;
@@ -332,8 +332,8 @@ typedef struct glfwTkInfo {
 				 * coordinates. */
     int presentWidth;		/* Framebuffer size at the last swap. */
     int presentHeight;
-    struct glfwTkInfo *nextPtr;
-} glfwTkInfo;
+    struct TkWlInfo *nextPtr;
+} TkWlInfo;
 
 /*
  *----------------------------------------------------------------------
@@ -349,7 +349,7 @@ typedef struct glfwTkInfo {
 typedef struct {
     NVGcontext *vg;          /* NanoVG context for this draw */
     Drawable    drawable;    /* Target drawable */
-    GLFWwindow *glfwWindow;  /* Associated GLFW window */
+    TkWlWindow *wlWindow;  /* Associated Wayland window */
     int         width;       /* Drawable width */
     int         height;      /* Drawable height */
     int         offsetX;     /* Offset of child widget */
@@ -403,7 +403,7 @@ typedef struct TkWaylandGC {
 
 typedef struct TkWaylandPixmap {
     NVGLUframebuffer *fb;           /* OpenGL framebuffer object */
-    GLFWwindow *glfwWindow;         /* Window whose GL context owns the fbo */
+    TkWlWindow *wlWindow;         /* Window whose GL context owns the fbo */
     int width;                      /* Pixmap width in pixels */
     int height;                     /* Pixmap height in pixels */
     int depth;                      /* Pixel depth (1 for bitmaps, 24/32 for colour) */
@@ -442,7 +442,7 @@ MODULE_SCOPE float TkWaylandStippleDensity(GC gc);
  *----------------------------------------------------------------------
  *
  * The TkWindow structure contains a pointer to a struct TkWindowPrivate for
- * storing information specific to a port of Tk.  We use it for GLFW and
+ * storing information specific to a port of Tk.  We use it for the Wayland client and
  * OpenGL objects associated to the window and for storing a string
  * for TkpGetString.
  *
@@ -455,12 +455,12 @@ typedef struct {
 
 /*
  * Flags for TkWindowPrivate.flags. Note this is a distinct namespace
- * from the TKWL_* flags above, which belong to glfwTkInfo (per-toplevel
+ * from the TKWL_* flags above, which belong to TkWlInfo (per-toplevel
  * state), not TkWindowPrivate (per-window state).
  */
 
 typedef struct TkWindowPrivate {
-    GLFWwindow *glfwWindow;
+    TkWlWindow *wlWindow;
     NVGLUframebuffer *fb;
     Tcl_DString pendingText;
     /* Support for subwindow clipping. */
@@ -483,7 +483,7 @@ typedef struct TkWindowPrivate {
     GLuint scrollScratchTex;
     int scrollScratchW;
     int scrollScratchH;
-} glfwData;
+} TkWlWindowData;
 
 /*
  *----------------------------------------------------------------------
@@ -561,7 +561,7 @@ Tk_Window GetToplevelOfWidget(Tk_Window tkwin);
 /*
  *----------------------------------------------------------------------
  *
- * GLFW Initialization and Cleanup
+ * Wayland Initialization and Cleanup
  *
  *----------------------------------------------------------------------
  */
@@ -597,12 +597,12 @@ MODULE_SCOPE const char *TkWaylandGetAppId(void);
  *----------------------------------------------------------------------
  */
 
-MODULE_SCOPE GLFWwindow *TkWaylandGetGLFWwindow(TkWindow *winPtr);
+MODULE_SCOPE TkWlWindow *TkWaylandGetWlWindow(TkWindow *winPtr);
 MODULE_SCOPE int	TkWaylandGetScreenSize(int *xPtr, int *yPtr,
 			    int *widthPtr, int *heightPtr,
 			    int *mmWidthPtr, int *mmHeightPtr);
 
-MODULE_SCOPE GLFWwindow *TkWaylandCreateWindow(
+MODULE_SCOPE TkWlWindow *TkWaylandCreateWindow(
     TkWindow   *tkWin,
     int         width,
     int         height,
@@ -610,15 +610,15 @@ MODULE_SCOPE GLFWwindow *TkWaylandCreateWindow(
     Drawable   *drawableOut);
 
 
-MODULE_SCOPE void        TkWaylandDestroyWindow(GLFWwindow *glfwWindow);
-MODULE_SCOPE void        TkWaylandCursorPointerWindow(GLFWwindow *glfwWindow);
-MODULE_SCOPE void        TkWaylandCursorForgetWindow(GLFWwindow *glfwWindow);
-MODULE_SCOPE Drawable    TkWaylandGetDrawable(GLFWwindow *w);
-MODULE_SCOPE TkWindow*   TkWaylandGetTkWindow(GLFWwindow *glfwWindow);
-MODULE_SCOPE GLFWwindow* TkWaylandGetGLFWwindowFromDrawable(Drawable drawable);
-MODULE_SCOPE void        TkWaylandUpdateWindowSize(GLFWwindow *glfwWindow,
+MODULE_SCOPE void        TkWaylandDestroyWindow(TkWlWindow *wlWindow);
+MODULE_SCOPE void        TkWaylandCursorPointerWindow(TkWlWindow *wlWindow);
+MODULE_SCOPE void        TkWaylandCursorForgetWindow(TkWlWindow *wlWindow);
+MODULE_SCOPE Drawable    TkWaylandGetDrawable(TkWlWindow *w);
+MODULE_SCOPE TkWindow*   TkWaylandGetTkWindow(TkWlWindow *wlWindow);
+MODULE_SCOPE TkWlWindow* TkWaylandGetWlWindowFromDrawable(Drawable drawable);
+MODULE_SCOPE void        TkWaylandUpdateWindowSize(TkWlWindow *wlWindow,
 						int width, int height);
-MODULE_SCOPE void        TkWaylandResizeWindow(GLFWwindow *w,
+MODULE_SCOPE void        TkWaylandResizeWindow(TkWlWindow *w,
 					    int width, int height);
 
 
@@ -661,15 +661,15 @@ MODULE_SCOPE bool  TkWaylandCopyGC(GC src, unsigned long valuemask, GC dst);
  */
 
 MODULE_SCOPE void TkWaylandProcessEvents(void);
-MODULE_SCOPE void TkWaylandSetupCallbacks(GLFWwindow *glfwWindow);
-MODULE_SCOPE void TkWaylandClearCallbacks(GLFWwindow *glfwWindow);
+MODULE_SCOPE void TkWaylandSetupCallbacks(TkWlWindow *wlWindow);
+MODULE_SCOPE void TkWaylandClearCallbacks(TkWlWindow *wlWindow);
 MODULE_SCOPE void Tk_WaylandSetupTkNotifier(void);
 MODULE_SCOPE void TkWaylandQueueExposeEvent(TkWindow *winPtr, int x, int y,
 					    int width, int height);
 MODULE_SCOPE TkWindow *	TkWaylandGetContainer(TkWindow *winPtr);
-MODULE_SCOPE void TkWaylandWakeupGLFW(void);
-MODULE_SCOPE void TkWaylandPresentWindow(GLFWwindow *glfwWindow);
-MODULE_SCOPE void TkWaylandAddDamage(glfwTkInfo *infoPtr, int x, int y,
+MODULE_SCOPE void TkWaylandWakeup(void);
+MODULE_SCOPE void TkWaylandPresentWindow(TkWlWindow *wlWindow);
+MODULE_SCOPE void TkWaylandAddDamage(TkWlInfo *infoPtr, int x, int y,
 			int width, int height);
 MODULE_SCOPE int TkWaylandDisplayAllWindows(void);
 MODULE_SCOPE KeySym TkWaylandGetKeysymFromScancode(int scancode);
@@ -679,7 +679,7 @@ void TkWaylandIbusSetCursorLocation(Tk_Window tkwin, int x, int y, int w, int h)
  * Hit-testing and pointer-serial support for popup/menu dispatch.
  * Implemented in tkWaylandInit.c.
  */
-MODULE_SCOPE TkWindow  *TkWaylandWindowAtPos(GLFWwindow *glfwWindow,
+MODULE_SCOPE TkWindow  *TkWaylandWindowAtPos(TkWlWindow *wlWindow,
 					     int x, int y);
 MODULE_SCOPE void        TkWaylandRegisterPointerListener(void);
 
@@ -762,7 +762,8 @@ MODULE_SCOPE bool  TkWaylandKeyInit();
 MODULE_SCOPE void  TkWaylandKeyCleanup();
 MODULE_SCOPE void  TkWaylandIbusFdClose(void);
 MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
-MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int glfw_mods);
+MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
+MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int keyMods);
 MODULE_SCOPE void  TkWaylandStoreText(TkWindow *winPtr, unsigned int codepoint);
 char* TkWaylandGetStoredText(TkWindow *winPtr);
 void TkWaylandSetStoredText(TkWindow *winPtr, const char *text);
@@ -784,18 +785,18 @@ MODULE_SCOPE void  TkWaylandClearStoredText(TkWindow *winPtr);
 /* Lifecycle */
 MODULE_SCOPE int   TkWaylandPopupInit(void);
 MODULE_SCOPE void  TkWaylandPopupDestroyAll(void);
-MODULE_SCOPE void  TkWaylandPopupSetMainWindow(GLFWwindow *window);
+MODULE_SCOPE void  TkWaylandPopupSetMainWindow(TkWlWindow *window);
 void Tk_InitWaylandPopupSupport(Tcl_Interp *interp);
 
 /*
  * Create a subsurface popup.
  *
- *   parentGlfw  – GLFW window whose wl_surface is the parent.
+ *   parentWin  – Wayland window whose wl_surface is the parent.
  *   x, y        – position relative to parent surface (logical pixels).
  *   width, height – requested popup size.
  */
 MODULE_SCOPE TkWaylandPopup *TkWaylandSubsurfaceCreate(
-    GLFWwindow *parentGlfw,
+    TkWlWindow *parentWin,
     int x, int y, int width, int height);
 
 /* Destroy a popup. */
@@ -851,8 +852,8 @@ MODULE_SCOPE void TkWaylandPopupGetPosition(TkWaylandPopup *popup, int *xOut, in
  *	TkMenu, or dismiss the stack on an outside click / Escape.
  *
  *	This design is self-contained: it does not depend on or interact
- *	with GLFW's own per-window callbacks (registered elsewhere via
- *	TkGlfwSetupCallbacks).
+ *	with the per-window callbacks (registered elsewhere via
+ *	TkWaylandSetupCallbacks).
  *
  *----------------------------------------------------------------------
  */
@@ -899,7 +900,7 @@ MODULE_SCOPE void TkWaylandMenuPopToDepth(int depth);
 /*
  * Returns and clears a one-shot flag set when the most recent button
  * press dismissed the menu stack via an outside click.  Whatever file
- * registers the GLFW mouse-button callback may call this to swallow that
+ * registers the mouse-button callback may call this to swallow that
  * click rather than also activating a widget underneath.
  */
 MODULE_SCOPE int  TkWaylandMenuConsumeDismissClick(void);
@@ -920,7 +921,6 @@ MODULE_SCOPE Tk_Window TkWaylandMenuGetTopmostWindow(void);
  *----------------------------------------------------------------------
  */
 
-MODULE_SCOPE void TkWaylandErrorCallback(int error, const char *description);
 
 /*
  *----------------------------------------------------------------------
@@ -928,7 +928,7 @@ MODULE_SCOPE void TkWaylandErrorCallback(int error, const char *description);
  * Xlib Emulation Layer
  *
  *	The following functions provide an Xlib-compatible API over the
- *	GLFW/NanoVG backend.  They are implemented in tkWaylandXlib.c.
+ *	Wayland/NanoVG backend.  They are implemented in tkWaylandXlib.c.
  *
  *----------------------------------------------------------------------
  */
@@ -979,13 +979,13 @@ void TkWaylandMenuInit(void);
  */
 
 MODULE_SCOPE void tkWaylandDrawClipMask(TkWindow* winPtr,
-					GLFWwindow* glfwWindow);
+					TkWlWindow* wlWindow);
 MODULE_SCOPE void tkWaylandInvalidateClipRects(TkWindow *winPtr);
 MODULE_SCOPE void tkWaylandInvalidateClipRectsForTree(TkWindow *winPtr);
 MODULE_SCOPE void TkWaylandExposeOverlapping(TkWindow *winPtr, int ox, int oy,
 					     TkWindow *skipPtr, int rx, int ry,
 					     int rw, int rh);
-void updateClipRects(TkWindow* winPtr, GLFWwindow* glfwWindow);
+void updateClipRects(TkWindow* winPtr, TkWlWindow* wlWindow);
 /*
  *----------------------------------------------------------------------
  *

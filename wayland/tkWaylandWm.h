@@ -48,7 +48,7 @@ typedef struct ProtocolHandler {
 
 typedef struct TkWmInfo {
     TkWindow    *winPtr;        /* Tk window. */
-    GLFWwindow  *glfwWindow;    /* GLFW handle (NULL until first map). */
+    TkWlWindow  *wlWindow;    /* Wayland window (NULL until first map). */
     char        *title;
     char        *iconName;
     char        *leaderName;
@@ -113,8 +113,8 @@ typedef struct TkWmInfo {
     int           numTransients;
     int           iconDataSize;
     unsigned char *iconDataPtr;
-    GLFWimage    *glfwIcon;
-    int           glfwIconCount;
+    TkWlImage    *wlIcon;
+    int           wlIconCount;
     int           isMapped;
     int           lastX, lastY;
     int           lastWidth, lastHeight;

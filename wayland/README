@@ -2,8 +2,8 @@ Tk Wayland README
 -----------------
 
 This is the directory of the Wayland version of Tk. It is the native Wayland 
-backend:  Tk talks to the Wayland compositor directly, through GLFW, 
-instead of going through an X server or XWayland.
+backend:  Tk talks to the Wayland compositor directly, through
+libwayland-client, instead of going through an X server or XWayland.
 
 The information in this file is maintained at:
         https://www.tcl-lang.org//doc/howto/compile.html
@@ -36,9 +36,10 @@ When --enable-wayland is given, configure:
     X11-only. Xft in particular has no role in a Wayland build.
   - builds the sources in ../wayland (WAYLAND_OBJS / WAYLAND_SRCS in
     Makefile.in) instead of the X11 objects, plus the bundled
-    NanoVG renderer (wayland/nanovg.c) and the xdg-shell / xdg-output /
-    text-input-v3 protocol sources (xdg-shell-protocol.c,
-    xdg-output-protocol.c, text-input-unstable-v3-protocol.c).
+    NanoVG renderer (wayland/nanovg.c) and the code of the Wayland
+    protocols that Tk uses, which the Makefile generates with
+    wayland-scanner from the XML files of wayland-protocols
+    (WAYLAND_PROTOCOL_HEADERS / WAYLAND_PROTOCOL_OBJS).
   - links with -Wl,-Bsymbolic-functions (WAYLAND_LDFLAGS).
 
 Rendering, fonts, and text follow the same split. Drawing goes
@@ -52,9 +53,17 @@ Clipboard, input, and window management are native Wayland as well:
 the selection is owned by Tk itself via wl_data_device /
 wl_data_source / wl_data_offer (tkWaylandClipboard.c), with no
 wl-clipboard build dependency and no wl-copy / wl-paste helpers.
-Keyboard handling uses xkbcommon. Menus and popups use wl_subsurface
-and wl_shm. Decorations are client-side, via libdecor. The system
-tray / status-notifier support uses sd-bus (libsystemd).
+The connection to the compositor and the registry are in
+tkWaylandDisplay.c, with the seat (keyboard and pointer), the outputs,
+and the cursors. The toplevels are in tkWaylandSurface.c: a wl_surface
+with the role of an xdg_toplevel, and an EGL context on a
+wl_egl_window. Keyboard handling uses xkbcommon with the keymap of the
+compositor. Cursors use cursor-shape-v1, or the cursor theme through
+wayland-cursor. The scale uses fractional-scale-v1 with viewporter,
+or the integer scale of the outputs. Menus and popups use
+wl_subsurface and wl_shm. Decorations are server-side when the
+compositor has xdg-decoration, else client-side via libdecor. The
+system tray / status-notifier support uses sd-bus (libsystemd).
 
 Input methods use the Wayland text-input protocol (text-input-v3)
 when the compositor has it: the compositor runs the input method
@@ -94,18 +103,15 @@ Required: windowing / compositor interface
 Required: window system integration / rendering
 ................................................
 
-    glfw3 >= 3.4, built with Wayland support
-                              Window / context / event integration.
-                              Configure adds -lEGL and defines
-                              -DGLFW_EXPOSE_NATIVE_WAYLAND
-                              -DGLFW_EXPOSE_NATIVE_EGL, and treats
-                              "GLFW found but wayland-client missing"
-                              as an error: a GLFW built for X11 only
-                              is not enough, it must be rebuilt with
-                              Wayland support enabled.
-    libdecor-0 >= 0.1.0       Client-side decorations. Without it most
-                              compositors show broken or missing window
-                              decorations.
+    egl                       The GL contexts of the windows. Probed
+                              via pkg-config "egl", else the EGL/egl.h
+                              header plus -lEGL.
+    wayland-protocols >= 1.32 The XML files of the protocols, and
+    and wayland-scanner       the tool that generates their code.
+    libdecor-0 >= 0.1.0       Client-side decorations, on compositors
+                              without xdg-decoration (GNOME). Without
+                              a plugin of libdecor, windows have no
+                              decorations there.
     glesv2 (OpenGL ES 3.0)   Rendering backend for NanoVG. Probed
                               first via pkg-config "glesv2"; if that
                               fails, configure falls back to checking
@@ -198,7 +204,7 @@ Debian / Ubuntu (the combined list configure itself prints on
 failure, plus the accessibility / printing packages):
 
     sudo apt install libwayland-dev \
-        libxkbcommon-dev libglfw3-dev libgles2-mesa-dev \
+        libxkbcommon-dev libegl-dev libgles2-mesa-dev wayland-protocols \
         libdecor-0-dev libfontconfig-dev libsystemd-dev \
         libharfbuzz-dev libatk1.0-dev libatk-bridge2.0-dev \
         libwayland-egl1 libspeechd-dev
@@ -211,8 +217,8 @@ failure, plus the accessibility / printing packages):
 
 Fedora / RHEL:
 
-    sudo dnf install wayland-devel libxkbcommon-devel glfw-devel \
-        mesa-libGLES-devel libdecor-devel fontconfig-devel \
+    sudo dnf install wayland-devel wayland-protocols-devel \
+        libxkbcommon-devel mesa-libEGL-devel mesa-libGLES-devel libdecor-devel fontconfig-devel \
         systemd-devel harfbuzz-devel atk-devel \
         at-spi2-atk-devel speech-dispatcher-devel
 
@@ -221,12 +227,9 @@ Fedora / RHEL:
 
 Arch:
 
-    sudo pacman -S wayland libxkbcommon glfw-wayland mesa \
+    sudo pacman -S wayland wayland-protocols libxkbcommon mesa \
         libdecor fontconfig systemd-libs harfbuzz atk \
         at-spi2-atk speech-dispatcher
-
-    Note: on Arch the GLFW package must be the Wayland variant
-    (glfw-wayland), not a plain X11-only glfw build.
 
 How To Compile And Install Tk (Wayland):
 ----------------------------------------
@@ -261,7 +264,7 @@ How To Compile And Install Tk (Wayland):
                                 configuration information. By default the Tcl
                                 directory is assumed to be in the location
                                 given by (a) above.
-        --enable-wayland        Use Wayland (with GLFW) instead of X11
+        --enable-wayland        Use Wayland instead of X11
                                 (default: off). This is the switch that
                                 selects this backend. Without it you get
                                 an X11 build even on a Wayland desktop.
@@ -342,7 +345,7 @@ How To Compile And Install Tk (Wayland):
     the --prefix and --exec-prefix options.
 
     Note: pkg-config is used to find HarfBuzz, Xft, Xrender, ATK and
-    libspeechd (and, for Wayland, the Wayland / GLFW / libdecor / GLES /
+    libspeechd (and, for Wayland, the Wayland / EGL / libdecor / GLES /
     fontconfig / sd-bus modules listed above). When cross-compiling,
     configure looks for the pkg-config of the host first (e.g.
     aarch64-linux-gnu-pkg-config).

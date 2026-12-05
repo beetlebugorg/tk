@@ -270,10 +270,12 @@ WAYLAND_EGL_CFLAGS=""
 WAYLAND_EGL_LIBS=""
 XKBCOMMON_CFLAGS=""
 XKBCOMMON_LIBS=""
-GLFW_CFLAGS=""
-GLFW_LIBS=""
+EGL_CFLAGS=""
+EGL_LIBS=""
 LIBDECOR_CFLAGS=""
 LIBDECOR_LIBS=""
+WAYLAND_SCANNER=""
+WAYLAND_PROTOCOLS_DIR=""
 GLES_CFLAGS=""
 GLES_LIBS=""
 SDBUSD_CFLAGS=""
@@ -288,7 +290,7 @@ if test $tk_aqua = no; then
     AC_MSG_CHECKING([whether to use Wayland])
     AC_ARG_ENABLE(wayland,
         AS_HELP_STRING([--enable-wayland],
-            [use Wayland (with GLFW) instead of X11 (default: off)]),
+            [use Wayland instead of X11 (default: off)]),
         [enable_wayland=$enableval], [enable_wayland=no])
     AC_MSG_RESULT([$enable_wayland])
 
@@ -379,31 +381,60 @@ Please install libxkbcommon development package:
   - Arch:            sudo pacman -S libxkbcommon])
         fi
 
-        AC_MSG_CHECKING([for glfw3 >= 3.4 with Wayland support])
-        if pkg-config --exists "glfw3 >= 3.4"; then
-            AC_MSG_RESULT([glfw3 found])
-            GLFW_CFLAGS="$(pkg-config --cflags glfw3)"
-            GLFW_LIBS="$(pkg-config --libs glfw3)"
-            GLFW_LIBS="$GLFW_LIBS -lEGL"
-            GLFW_CFLAGS="$GLFW_CFLAGS -DGLFW_EXPOSE_NATIVE_WAYLAND -DGLFW_EXPOSE_NATIVE_EGL"
-            if pkg-config --exists wayland-client; then
-                found_glfw=yes
-                AC_DEFINE([HAVE_GLFW], [1], [Define if glfw3 with Wayland support is available])
-            else
-                found_glfw=no
-                AC_MSG_ERROR([GLFW found but Wayland support not detected (missing wayland-client)
-Please rebuild GLFW with Wayland support enabled.])
-                GLFW_CFLAGS=""
-                GLFW_LIBS=""
-            fi
+        #--------------------------------------------------------------------
+        # wayland-scanner and wayland-protocols: the Makefile generates the
+        # code of the protocols that Tk uses from their XML files.
+        #--------------------------------------------------------------------
+        AC_MSG_CHECKING([for wayland-scanner])
+        WAYLAND_SCANNER="`pkg-config --variable=wayland_scanner wayland-scanner 2>/dev/null`"
+        if test -z "$WAYLAND_SCANNER"; then
+            WAYLAND_SCANNER="`command -v wayland-scanner 2>/dev/null`"
+        fi
+        if test -n "$WAYLAND_SCANNER"; then
+            AC_MSG_RESULT([$WAYLAND_SCANNER])
         else
-            AC_MSG_RESULT([glfw3 not found])
-            found_glfw=no
-            AC_MSG_ERROR([glfw3 >= 3.4 with Wayland support is required when building the Wayland backend.
-Please install GLFW development package with Wayland support:
-  - Debian/Ubuntu:   sudo apt install libglfw3-dev
-  - Fedora/RHEL:     sudo dnf install glfw-devel
-  - Arch:            sudo pacman -S glfw-wayland])
+            AC_MSG_RESULT([no])
+            AC_MSG_ERROR([wayland-scanner is required when building the Wayland backend.
+Please install the Wayland development tools:
+  - Debian/Ubuntu:   sudo apt install libwayland-bin
+  - Fedora/RHEL:     sudo dnf install wayland-devel
+  - Arch:            sudo pacman -S wayland])
+        fi
+
+        AC_MSG_CHECKING([for wayland-protocols >= 1.32])
+        if pkg-config --exists "wayland-protocols >= 1.32"; then
+            WAYLAND_PROTOCOLS_DIR="`pkg-config --variable=pkgdatadir wayland-protocols`"
+            AC_MSG_RESULT([$WAYLAND_PROTOCOLS_DIR])
+        else
+            AC_MSG_RESULT([no])
+            AC_MSG_ERROR([wayland-protocols >= 1.32 is required when building the Wayland backend.
+Please install the wayland-protocols package:
+  - Debian/Ubuntu:   sudo apt install wayland-protocols
+  - Fedora/RHEL:     sudo dnf install wayland-protocols-devel
+  - Arch:            sudo pacman -S wayland-protocols])
+        fi
+
+        # EGL (the GL contexts of the windows, on wl_egl_window surfaces)
+        AC_MSG_CHECKING([for EGL])
+        if pkg-config --exists egl; then
+            AC_MSG_RESULT([yes])
+            EGL_CFLAGS="`pkg-config --cflags egl`"
+            EGL_LIBS="`pkg-config --libs egl`"
+            found_egl=yes
+        else
+            AC_CHECK_HEADER([EGL/egl.h], [have_egl_header=yes], [have_egl_header=no])
+            AC_CHECK_LIB([EGL], [eglGetDisplay], [have_egl_lib=yes], [have_egl_lib=no])
+            if test "$have_egl_header" = yes && test "$have_egl_lib" = yes; then
+                EGL_LIBS="-lEGL"
+                found_egl=yes
+            else
+                found_egl=no
+                AC_MSG_ERROR([EGL is required when building the Wayland backend.
+Please install the EGL development package:
+  - Debian/Ubuntu:   sudo apt install libegl-dev
+  - Fedora/RHEL:     sudo dnf install mesa-libEGL-devel
+  - Arch:            sudo pacman -S libglvnd])
+            fi
         fi
 
         #--------------------------------------------------------------------
@@ -547,7 +578,7 @@ Please install the ATK and at-spi2-atk development packages:
         if test "$found_wayland" = yes \
            && test "$found_wayland_egl" = yes \
            && test "$found_xkbcommon" = yes \
-           && test "$found_glfw" = yes \
+           && test "$found_egl" = yes \
            && test "$found_libdecor" = yes \
            && test "$found_gles" = yes \
            && test "$found_fontconfig" = yes \
@@ -557,14 +588,14 @@ Please install the ATK and at-spi2-atk development packages:
 
             TK_USE_WAYLAND=1
 
-            WAYLAND_CFLAGS="$WAYLAND_CLIENT_CFLAGS $WAYLAND_EGL_CFLAGS $XKBCOMMON_CFLAGS $GLFW_CFLAGS $LIBDECOR_CFLAGS $GLES_CFLAGS $FONTCONFIG_CFLAGS $SDBUSD_CFLAGS $HB_CFLAGS $ATK_CFLAGS"
-            WAYLAND_LIBS="$WAYLAND_CLIENT_LIBS $WAYLAND_EGL_LIBS $LIBDECOR_LIBS $HB_LIBS $ATK_LIBS"
+            WAYLAND_CFLAGS="$WAYLAND_CLIENT_CFLAGS $WAYLAND_EGL_CFLAGS $XKBCOMMON_CFLAGS $EGL_CFLAGS $LIBDECOR_CFLAGS $GLES_CFLAGS $FONTCONFIG_CFLAGS $SDBUSD_CFLAGS $HB_CFLAGS $ATK_CFLAGS"
+            WAYLAND_LIBS="$WAYLAND_CLIENT_LIBS $WAYLAND_EGL_LIBS $EGL_LIBS $LIBDECOR_LIBS $HB_LIBS $ATK_LIBS"
             # NOTE: libspeechd is NOT added here.  It is added to LIBS
             # after the accessibility check below, only if enabled.
             AC_DEFINE([TK_USE_WAYLAND], [1], [Define if building with Wayland backend])
             TK_WINDOWINGSYSTEM=WAYLAND
 
-            AC_MSG_NOTICE([Wayland backend enabled with GLFW + libdecor + OpenGL ES + fontconfig + sd-bus + wayland-egl + HarfBuzz + ATK + native clipboard])
+            AC_MSG_NOTICE([Wayland backend enabled with libwayland-client + libdecor + EGL + OpenGL ES + fontconfig + sd-bus + wayland-egl + HarfBuzz + ATK + native clipboard])
         else
             AC_MSG_ERROR([Wayland backend requested but one or more required components missing.
 
@@ -573,18 +604,18 @@ Required (all mandatory when --enable-wayland is used):
   - wayland-cursor >= 1.18
   - wayland-egl >= 1.18
   - xkbcommon >= 0.5.0
-  - glfw3 >= 3.4 with Wayland support
+  - EGL
   - libdecor-0 >= 0.1.0
   - glesv2 (OpenGL ES 3.0)
   - fontconfig >= 2.12
   - libsystemd (sd-bus)
   - HarfBuzz >= 2.8.2
   - ATK + Atk-bridge (accessibility)
-  - wayland-protocols
+  - wayland-protocols >= 1.32 and wayland-scanner
 
 On Debian/Ubuntu:
   sudo apt install wayland-protocols libwayland-dev \
-    libxkbcommon-dev libglfw3-dev libgles2-mesa-dev \
+    libxkbcommon-dev libegl-dev libgles2-mesa-dev \
     libdecor-0-dev libfontconfig-dev libsystemd-dev \
     libharfbuzz-dev libatk1.0-dev libatk-bridge2.0-dev \
     libwayland-egl1
@@ -620,10 +651,12 @@ AC_SUBST([WAYLAND_EGL_CFLAGS])
 AC_SUBST([WAYLAND_EGL_LIBS])
 AC_SUBST([XKBCOMMON_CFLAGS])
 AC_SUBST([XKBCOMMON_LIBS])
-AC_SUBST([GLFW_CFLAGS])
-AC_SUBST([GLFW_LIBS])
+AC_SUBST([EGL_CFLAGS])
+AC_SUBST([EGL_LIBS])
 AC_SUBST([LIBDECOR_CFLAGS])
 AC_SUBST([LIBDECOR_LIBS])
+AC_SUBST([WAYLAND_SCANNER])
+AC_SUBST([WAYLAND_PROTOCOLS_DIR])
 AC_SUBST([GLES_CFLAGS])
 AC_SUBST([GLES_LIBS])
 AC_SUBST([SDBUSD_CFLAGS])

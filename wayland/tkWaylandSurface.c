@@ -1,0 +1,1663 @@
+/*
+ * tkWaylandSurface.c --
+ *
+ *	The toplevel windows of the Wayland client of Tk.  A TkWlWindow is a
+ *	wl_surface with a wl_egl_window, an EGL surface and an EGL context
+ *	of its own.  While the window is shown, the surface has the role of
+ *	an xdg_toplevel.
+ *
+ *	A hidden window has no role.  Tk draws into it and swaps its buffers
+ *	before the first show, so TkWlShowWindow detaches the buffer before
+ *	it creates the xdg_surface, as xdg-shell requires.  The show waits
+ *	for the first configure event, and the window is visible from that
+ *	event on.
+ *
+ *	The compositor draws the decorations when it offers
+ *	zxdg_decoration_manager_v1.  Otherwise libdecor draws them, and the
+ *	libdecor frame owns the xdg objects of the window.  Without a
+ *	plugin of libdecor, a window has no decorations.
+ *
+ *	The size of a window is in surface coordinates.  The size of the
+ *	framebuffer is that size times the scale of the window.  With
+ *	wp_fractional_scale_v1 and wp_viewporter, the scale is the preferred
+ *	scale of the compositor, and a viewport maps the buffer to the size
+ *	of the window.  Without them, it is the largest integer scale of the
+ *	outputs that the surface is on, as the buffer scale of the surface.
+ *
+ * Copyright © 2026 Kevin Walzer
+ * Copyright © 2026 Marc Culler
+ *
+ * See the file "license.terms" for information on usage and redistribution
+ * of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+ */
+
+#include "tkInt.h"
+#include "tkWaylandInt.h"
+#include "tkWaylandDisplay.h"
+#include "xdg-shell-client-protocol.h"
+#include "xdg-activation-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
+#include "fractional-scale-v1-client-protocol.h"
+#include "xdg-decoration-unstable-v1-client-protocol.h"
+#include <libdecor.h>
+#include <EGL/eglext.h>
+#include <wayland-egl.h>
+#include <math.h>
+#include <string.h>
+
+static TkWlWindow *windowList = NULL;
+static TkWlWindow *currentWindow = NULL;
+static EGLDisplay eglDpy = EGL_NO_DISPLAY;
+static EGLConfig eglCfg = NULL;
+
+#define CALLBACK(win, name) \
+    ((win)->callbacks && (win)->callbacks->name ? (win)->callbacks->name : NULL)
+
+static int	InitEGL(void);
+static void	CreateShellObjects(TkWlWindow *win);
+static void	DestroyShellObjects(TkWlWindow *win);
+static void	ResizeWindow(TkWlWindow *win, int width, int height);
+static void	ResizeFramebuffer(TkWlWindow *win);
+static void	SetOpaqueRegion(TkWlWindow *win);
+static void	UpdateSizeLimits(TkWlWindow *win);
+static void	UpdateScale(TkWlWindow *win);
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * InitEGL --
+ *
+ *	Opens the EGL display of the connection and chooses the one config
+ *	that all windows use: RGBA 8888, a depth buffer and a stencil
+ *	buffer, for OpenGL ES 2 or later.
+ *
+ * Results:
+ *	1 on success, 0 otherwise.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+InitEGL(void)
+{
+    static const EGLint configAttribs[] = {
+	EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+	EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+	EGL_RED_SIZE, 8,
+	EGL_GREEN_SIZE, 8,
+	EGL_BLUE_SIZE, 8,
+	EGL_ALPHA_SIZE, 8,
+	EGL_DEPTH_SIZE, 24,
+	EGL_STENCIL_SIZE, 8,
+	EGL_NONE
+    };
+    PFNEGLGETPLATFORMDISPLAYEXTPROC getPlatformDisplay;
+    EGLint major, minor, count = 0;
+
+    if (eglDpy != EGL_NO_DISPLAY) {
+	return 1;
+    }
+    getPlatformDisplay = (PFNEGLGETPLATFORMDISPLAYEXTPROC)
+	    eglGetProcAddress("eglGetPlatformDisplayEXT");
+    if (getPlatformDisplay) {
+	eglDpy = getPlatformDisplay(EGL_PLATFORM_WAYLAND_EXT,
+		tkWl.display, NULL);
+    } else {
+	eglDpy = eglGetDisplay((EGLNativeDisplayType) tkWl.display);
+    }
+    if (eglDpy == EGL_NO_DISPLAY || !eglInitialize(eglDpy, &major, &minor)) {
+	eglDpy = EGL_NO_DISPLAY;
+	return 0;
+    }
+    if (!eglBindAPI(EGL_OPENGL_ES_API)
+	    || !eglChooseConfig(eglDpy, configAttribs, &eglCfg, 1, &count)
+	    || count < 1) {
+	eglTerminate(eglDpy);
+	eglDpy = EGL_NO_DISPLAY;
+	return 0;
+    }
+    return 1;
+}
+
+EGLDisplay
+TkWlGetEGLDisplay(void)
+{
+    return eglDpy;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * Surface listener --
+ *
+ *	Tracks the outputs that a surface is on, for its scale.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+SurfaceEnter(
+    void *data,
+    TCL_UNUSED(struct wl_surface *),
+    struct wl_output *output)
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+
+    if (win->numOutputs < TKWL_MAX_SURFACE_OUTPUTS) {
+	win->outputs[win->numOutputs++] = output;
+    }
+    UpdateScale(win);
+}
+
+static void
+SurfaceLeave(
+    void *data,
+    TCL_UNUSED(struct wl_surface *),
+    struct wl_output *output)
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+    int i;
+
+    for (i = 0; i < win->numOutputs; i++) {
+	if (win->outputs[i] == output) {
+	    win->outputs[i] = win->outputs[--win->numOutputs];
+	    break;
+	}
+    }
+    UpdateScale(win);
+}
+
+static const struct wl_surface_listener surfaceListener = {
+    SurfaceEnter,
+    SurfaceLeave
+};
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * UpdateScale --
+ *
+ *	Sets the buffer scale of a window to the largest scale of the
+ *	outputs that it is on, and resizes its framebuffer when the scale
+ *	changes.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sets the buffer scale of the surface and resizes the framebuffer.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+UpdateScale(
+    TkWlWindow *win)
+{
+    int i, scale = 1;
+
+    if (win->fractionalScale) {
+	return;
+    }
+    for (i = 0; i < win->numOutputs; i++) {
+	int s = TkWlOutputScale(TkWlOutputFromProxy(win->outputs[i]));
+
+	if (s > scale) {
+	    scale = s;
+	}
+    }
+    if (scale == win->bufferScale) {
+	return;
+    }
+    win->bufferScale = scale;
+    if (wl_proxy_get_version((struct wl_proxy *) win->surface)
+	    >= WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION) {
+	wl_surface_set_buffer_scale(win->surface, scale);
+    }
+    ResizeFramebuffer(win);
+    if (win->visible && CALLBACK(win, refresh)) {
+	win->callbacks->refresh(win);
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * PreferredScale --
+ *
+ *	The listener of wp_fractional_scale_v1: the compositor tells the
+ *	scale that it wants for the buffer of a window, in 1/120.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Changes the scale of the window and resizes its framebuffer.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+PreferredScale(
+    void *data,
+    TCL_UNUSED(struct wp_fractional_scale_v1 *),
+    uint32_t scale120)
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+
+    if ((int) scale120 == win->scale120 || scale120 == 0) {
+	return;
+    }
+    win->scale120 = (int) scale120;
+    ResizeFramebuffer(win);
+    if (win->visible && CALLBACK(win, refresh)) {
+	win->callbacks->refresh(win);
+    }
+}
+
+static const struct wp_fractional_scale_v1_listener fractionalScaleListener = {
+    PreferredScale
+};
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlOutputScaleChanged --
+ *
+ *	Called when the scale of an output changes, or when an output goes
+ *	away.  Updates the scale of each window.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Forgets the outputs that went away and updates the scale of each
+ *	window.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlOutputScaleChanged(void)
+{
+    TkWlWindow *win;
+
+    for (win = windowList; win; win = win->nextPtr) {
+	int i;
+
+	for (i = 0; i < win->numOutputs; i++) {
+	    if (TkWlOutputFromProxy(win->outputs[i]) == NULL) {
+		win->outputs[i--] = win->outputs[--win->numOutputs];
+	    }
+	}
+	UpdateScale(win);
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * ResizeFramebuffer, ResizeWindow, SetOpaqueRegion --
+ *
+ *	Apply a new size or scale to the framebuffer and to the opaque
+ *	region of a window, and tell Tk the size of the framebuffer.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Changes the size of the framebuffer, the destination of the
+ *	viewport, and the opaque region of the surface, and calls the
+ *	callback of the framebuffer size.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+ResizeFramebuffer(
+    TkWlWindow *win)
+{
+    if (win->fractionalScale && win->scale120 > 0) {
+	win->fbWidth = (win->width * win->scale120 + 60) / 120;
+	win->fbHeight = (win->height * win->scale120 + 60) / 120;
+	wp_viewport_set_destination(win->viewport, win->width, win->height);
+    } else {
+	win->fbWidth = win->width * win->bufferScale;
+	win->fbHeight = win->height * win->bufferScale;
+    }
+    if (win->eglWindow) {
+	wl_egl_window_resize(win->eglWindow, win->fbWidth, win->fbHeight,
+		0, 0);
+    }
+    SetOpaqueRegion(win);
+    if (CALLBACK(win, framebufferSize)) {
+	win->callbacks->framebufferSize(win, win->fbWidth, win->fbHeight);
+    }
+}
+
+static void
+ResizeWindow(
+    TkWlWindow *win,
+    int width,
+    int height)
+{
+    if (width < 1) {
+	width = 1;
+    }
+    if (height < 1) {
+	height = 1;
+    }
+    if (width == win->width && height == win->height) {
+	return;
+    }
+    win->width = width;
+    win->height = height;
+    ResizeFramebuffer(win);
+}
+
+static void
+SetOpaqueRegion(
+    TkWlWindow *win)
+{
+    struct wl_region *region = wl_compositor_create_region(tkWl.compositor);
+
+    wl_region_add(region, 0, 0, win->width, win->height);
+    wl_surface_set_opaque_region(win->surface, region);
+    wl_region_destroy(region);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * UpdateSizeLimits --
+ *
+ *	Sends the size limits of a window to the compositor.  A window that
+ *	is not resizable has its current size as both limits.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sends the minimum and the maximum size to the xdg_toplevel.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+UpdateSizeLimits(
+    TkWlWindow *win)
+{
+    int minW, minH, maxW, maxH;
+
+    if (win->resizable) {
+	minW = win->minWidth == TKWL_DONT_CARE ? 0 : win->minWidth;
+	minH = win->minHeight == TKWL_DONT_CARE ? 0 : win->minHeight;
+	maxW = win->maxWidth == TKWL_DONT_CARE ? 0 : win->maxWidth;
+	maxH = win->maxHeight == TKWL_DONT_CARE ? 0 : win->maxHeight;
+    } else {
+	minW = maxW = win->width;
+	minH = maxH = win->height;
+    }
+    if (win->frame) {
+	libdecor_frame_set_min_content_size(win->frame, minW, minH);
+	libdecor_frame_set_max_content_size(win->frame, maxW, maxH);
+	if (win->resizable) {
+	    libdecor_frame_set_capabilities(win->frame, LIBDECOR_ACTION_RESIZE);
+	} else {
+	    libdecor_frame_unset_capabilities(win->frame,
+		    LIBDECOR_ACTION_RESIZE);
+	}
+    } else if (win->xdgToplevel) {
+	xdg_toplevel_set_min_size(win->xdgToplevel, minW, minH);
+	xdg_toplevel_set_max_size(win->xdgToplevel, maxW, maxH);
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * ApplyConfigure --
+ *
+ *	Applies the state and the size of a configure event.  A size of 0
+ *	lets Tk keep its size.  Outside the maximized and the fullscreen
+ *	states, the size keeps the aspect ratio of the window.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Changes the state and the size of the window, marks it visible, and
+ *	calls its callbacks for the maximized state and for a redraw.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+ApplyConfigure(
+    TkWlWindow *win,
+    int width,
+    int height,
+    int maximized,
+    int fullscreen)
+{
+    if (maximized != win->maximized) {
+	win->maximized = maximized;
+	if (CALLBACK(win, maximize)) {
+	    win->callbacks->maximize(win, maximized);
+	}
+    }
+    win->fullscreen = fullscreen;
+    if (width > 0 && height > 0) {
+	if (!maximized && !fullscreen
+		&& win->aspectNumer != TKWL_DONT_CARE
+		&& win->aspectDenom != TKWL_DONT_CARE) {
+	    double aspect = (double) win->aspectNumer / win->aspectDenom;
+
+	    if ((double) width / height < aspect) {
+		height = (int) (width / aspect);
+	    } else {
+		width = (int) (height * aspect);
+	    }
+	}
+	if (width != win->width || height != win->height) {
+	    ResizeWindow(win, width, height);
+	    if (win->visible && CALLBACK(win, refresh)) {
+		win->callbacks->refresh(win);
+	    }
+	}
+    }
+    if (!win->visible) {
+	win->visible = 1;
+	if (CALLBACK(win, refresh)) {
+	    win->callbacks->refresh(win);
+	}
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * xdg_toplevel and xdg_surface listeners --
+ *
+ *	The toplevel configure gives the size and the states.  The surface
+ *	configure ends the sequence: Tk acknowledges it and applies it.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+ToplevelConfigure(
+    void *data,
+    TCL_UNUSED(struct xdg_toplevel *),
+    int32_t width,
+    int32_t height,
+    struct wl_array *states)
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+    uint32_t *state;
+
+    win->pendingWidth = width;
+    win->pendingHeight = height;
+    win->pendingMaximized = 0;
+    win->pendingFullscreen = 0;
+    wl_array_for_each(state, states) {
+	switch (*state) {
+	case XDG_TOPLEVEL_STATE_MAXIMIZED:
+	    win->pendingMaximized = 1;
+	    break;
+	case XDG_TOPLEVEL_STATE_FULLSCREEN:
+	    win->pendingFullscreen = 1;
+	    break;
+	default:
+	    break;
+	}
+    }
+}
+
+static void
+ToplevelClose(
+    void *data,
+    TCL_UNUSED(struct xdg_toplevel *))
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+
+    win->shouldClose = 1;
+    if (CALLBACK(win, close)) {
+	win->callbacks->close(win);
+    }
+}
+
+/*
+ * xdg_wm_base is bound at version 1, so the toplevel gets no
+ * configure_bounds (version 4) and no wm_capabilities (version 5).
+ */
+
+static const struct xdg_toplevel_listener toplevelListener = {
+    .configure = ToplevelConfigure,
+    .close = ToplevelClose
+};
+
+static void
+XdgSurfaceConfigure(
+    void *data,
+    struct xdg_surface *xdgSurface,
+    uint32_t serial)
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+
+    xdg_surface_ack_configure(xdgSurface, serial);
+    ApplyConfigure(win, win->pendingWidth, win->pendingHeight,
+	    win->pendingMaximized, win->pendingFullscreen);
+}
+
+static const struct xdg_surface_listener xdgSurfaceListener = {
+    XdgSurfaceConfigure
+};
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * CreateShellObjects, DestroyShellObjects --
+ *
+ *	Give the surface of a window the role of an xdg_toplevel with the
+ *	title, the application id, the size limits and the state of the
+ *	window; take the role away again.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Makes or destroys the xdg_surface, the xdg_toplevel, and the
+ *	decoration object of the window.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+DecorationConfigure(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct zxdg_toplevel_decoration_v1 *),
+    TCL_UNUSED(uint32_t))	/* mode */
+{
+}
+
+static const struct zxdg_toplevel_decoration_v1_listener decorationListener = {
+    DecorationConfigure
+};
+
+static void
+SetDecorationMode(
+    TkWlWindow *win)
+{
+    if (win->decoration) {
+	zxdg_toplevel_decoration_v1_set_mode(win->decoration, win->decorated
+		? ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE
+		: ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+    } else if (win->frame) {
+	libdecor_frame_set_visibility(win->frame, win->decorated);
+    }
+}
+
+/*
+ * The frame interface of libdecor: the same steps as the listeners of the
+ * xdg objects above.  The frame needs a commit of its state after each
+ * configure, and after each change of the size by Tk.
+ */
+
+static void
+FrameConfigure(
+    struct libdecor_frame *frame,
+    struct libdecor_configuration *configuration,
+    void *data)
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+    enum libdecor_window_state windowState;
+    struct libdecor_state *state;
+    int width = 0, height = 0, maximized = 0, fullscreen = 0;
+
+    if (!libdecor_configuration_get_content_size(configuration, frame,
+	    &width, &height)) {
+	width = height = 0;
+    }
+    if (libdecor_configuration_get_window_state(configuration,
+	    &windowState)) {
+	maximized = (windowState & LIBDECOR_WINDOW_STATE_MAXIMIZED) != 0;
+	fullscreen = (windowState & LIBDECOR_WINDOW_STATE_FULLSCREEN) != 0;
+    }
+    ApplyConfigure(win, width, height, maximized, fullscreen);
+    state = libdecor_state_new(win->width, win->height);
+    libdecor_frame_commit(frame, state, configuration);
+    libdecor_state_free(state);
+}
+
+static void
+FrameClose(
+    TCL_UNUSED(struct libdecor_frame *),
+    void *data)
+{
+    ToplevelClose(data, NULL);
+}
+
+static void
+FrameCommit(
+    TCL_UNUSED(struct libdecor_frame *),
+    void *data)
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+
+    wl_surface_commit(win->surface);
+}
+
+static void
+FrameDismissPopup(
+    TCL_UNUSED(struct libdecor_frame *),
+    TCL_UNUSED(const char *),	/* seat name */
+    TCL_UNUSED(void *))
+{
+}
+
+static struct libdecor_frame_interface frameInterface = {
+    FrameConfigure,
+    FrameClose,
+    FrameCommit,
+    FrameDismissPopup,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+};
+
+static void
+CreateShellObjects(
+    TkWlWindow *win)
+{
+    if (tkWl.libdecor && !tkWl.decorationManager) {
+	win->frame = libdecor_decorate(tkWl.libdecor, win->surface,
+		&frameInterface, win);
+	if (win->frame) {
+	    if (win->title) {
+		libdecor_frame_set_title(win->frame, win->title);
+	    }
+	    if (win->appId) {
+		libdecor_frame_set_app_id(win->frame, win->appId);
+	    }
+	    UpdateSizeLimits(win);
+	    SetDecorationMode(win);
+	    if (win->monitor) {
+		libdecor_frame_set_fullscreen(win->frame,
+			TkWlOutputProxy(win->monitor));
+	    } else if (win->maximized) {
+		libdecor_frame_set_maximized(win->frame);
+	    }
+	    libdecor_frame_map(win->frame);
+	    return;
+	}
+    }
+    win->xdgSurface = xdg_wm_base_get_xdg_surface(tkWl.wmBase, win->surface);
+    xdg_surface_add_listener(win->xdgSurface, &xdgSurfaceListener, win);
+    win->xdgToplevel = xdg_surface_get_toplevel(win->xdgSurface);
+    xdg_toplevel_add_listener(win->xdgToplevel, &toplevelListener, win);
+    if (win->title) {
+	xdg_toplevel_set_title(win->xdgToplevel, win->title);
+    }
+    if (win->appId) {
+	xdg_toplevel_set_app_id(win->xdgToplevel, win->appId);
+    }
+    if (win->monitor) {
+	xdg_toplevel_set_fullscreen(win->xdgToplevel,
+		TkWlOutputProxy(win->monitor));
+    } else if (win->maximized) {
+	xdg_toplevel_set_maximized(win->xdgToplevel);
+    }
+    UpdateSizeLimits(win);
+    if (tkWl.decorationManager) {
+	win->decoration = zxdg_decoration_manager_v1_get_toplevel_decoration(
+		tkWl.decorationManager, win->xdgToplevel);
+	zxdg_toplevel_decoration_v1_add_listener(win->decoration,
+		&decorationListener, win);
+	SetDecorationMode(win);
+    }
+}
+
+static void
+DestroyShellObjects(
+    TkWlWindow *win)
+{
+    if (win->frame) {
+	libdecor_frame_unref(win->frame);
+	win->frame = NULL;
+    }
+    if (win->decoration) {
+	zxdg_toplevel_decoration_v1_destroy(win->decoration);
+	win->decoration = NULL;
+    }
+    if (win->xdgToplevel) {
+	xdg_toplevel_destroy(win->xdgToplevel);
+	win->xdgToplevel = NULL;
+    }
+    if (win->xdgSurface) {
+	xdg_surface_destroy(win->xdgSurface);
+	win->xdgSurface = NULL;
+    }
+}
+
+static int
+HasRole(
+    TkWlWindow *win)
+{
+    return win->xdgToplevel != NULL || win->frame != NULL;
+}
+
+static void
+DestroyScaleObjects(
+    TkWlWindow *win)
+{
+    if (win->fractionalScale) {
+	wp_fractional_scale_v1_destroy(win->fractionalScale);
+	win->fractionalScale = NULL;
+    }
+    if (win->viewport) {
+	wp_viewport_destroy(win->viewport);
+	win->viewport = NULL;
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlCreateWindow --
+ *
+ *	Creates a hidden window with a GL context.  The context shares its
+ *	objects with the context of share, if share is not NULL.
+ *
+ * Results:
+ *	The window, or NULL on failure.
+ *
+ * Side effects:
+ *	Makes the surface of the window and adds the window to the list of
+ *	windows.
+ *
+ *----------------------------------------------------------------------
+ */
+
+TkWlWindow *
+TkWlCreateWindow(
+    int width,
+    int height,
+    const char *title,
+    const char *appId,
+    TkWlWindow *share)
+{
+    static const EGLint contextAttribs[] = {
+	EGL_CONTEXT_CLIENT_VERSION, 2,
+	EGL_NONE
+    };
+    TkWlWindow *win;
+
+    if (tkWl.display == NULL || !InitEGL()) {
+	return NULL;
+    }
+    win = (TkWlWindow *) Tcl_Alloc(sizeof(TkWlWindow));
+    memset(win, 0, sizeof(TkWlWindow));
+    win->width = width > 0 ? width : 1;
+    win->height = height > 0 ? height : 1;
+    win->bufferScale = 1;
+    win->fbWidth = win->width;
+    win->fbHeight = win->height;
+    win->minWidth = win->minHeight = TKWL_DONT_CARE;
+    win->maxWidth = win->maxHeight = TKWL_DONT_CARE;
+    win->aspectNumer = win->aspectDenom = TKWL_DONT_CARE;
+    win->resizable = 1;
+    win->decorated = 1;
+    if (title) {
+	win->title = (char *) Tcl_Alloc(strlen(title) + 1);
+	strcpy(win->title, title);
+    }
+    if (appId) {
+	win->appId = (char *) Tcl_Alloc(strlen(appId) + 1);
+	strcpy(win->appId, appId);
+    }
+
+    win->surface = wl_compositor_create_surface(tkWl.compositor);
+    wl_surface_add_listener(win->surface, &surfaceListener, win);
+    SetOpaqueRegion(win);
+    if (tkWl.fractionalScaleManager && tkWl.viewporter) {
+	win->viewport = wp_viewporter_get_viewport(tkWl.viewporter,
+		win->surface);
+	win->fractionalScale = wp_fractional_scale_manager_v1_get_fractional_scale(
+		tkWl.fractionalScaleManager, win->surface);
+	wp_fractional_scale_v1_add_listener(win->fractionalScale,
+		&fractionalScaleListener, win);
+    }
+
+    win->eglWindow = wl_egl_window_create(win->surface, win->fbWidth,
+	    win->fbHeight);
+    win->eglContext = eglCreateContext(eglDpy, eglCfg,
+	    share ? share->eglContext : EGL_NO_CONTEXT, contextAttribs);
+    if (win->eglWindow && win->eglContext != EGL_NO_CONTEXT) {
+	win->eglSurface = eglCreateWindowSurface(eglDpy, eglCfg,
+		(EGLNativeWindowType) win->eglWindow, NULL);
+    }
+    if (win->eglSurface == EGL_NO_SURFACE) {
+	if (win->eglContext != EGL_NO_CONTEXT) {
+	    eglDestroyContext(eglDpy, win->eglContext);
+	}
+	if (win->eglWindow) {
+	    wl_egl_window_destroy(win->eglWindow);
+	}
+	DestroyScaleObjects(win);
+	wl_surface_destroy(win->surface);
+	Tcl_Free(win->title);
+	Tcl_Free(win->appId);
+	Tcl_Free(win);
+	return NULL;
+    }
+    win->nextPtr = windowList;
+    windowList = win;
+    return win;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlDestroyWindow --
+ *
+ *	Destroys a window, its role, its EGL objects and its surface.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Removes the window from the list of windows and frees it.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlDestroyWindow(
+    TkWlWindow *win)
+{
+    TkWlWindow **linkPtr;
+
+    if (win == NULL) {
+	return;
+    }
+    for (linkPtr = &windowList; *linkPtr; linkPtr = &(*linkPtr)->nextPtr) {
+	if (*linkPtr == win) {
+	    *linkPtr = win->nextPtr;
+	    break;
+	}
+    }
+    win->callbacks = NULL;
+    TkWlSeatForgetWindow(win);
+    if (currentWindow == win) {
+	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
+		EGL_NO_CONTEXT);
+	currentWindow = NULL;
+    }
+    if (win->activationToken) {
+	xdg_activation_token_v1_destroy(win->activationToken);
+    }
+    DestroyShellObjects(win);
+    eglDestroySurface(eglDpy, win->eglSurface);
+    eglDestroyContext(eglDpy, win->eglContext);
+    wl_egl_window_destroy(win->eglWindow);
+    DestroyScaleObjects(win);
+    wl_surface_destroy(win->surface);
+    Tcl_Free(win->title);
+    Tcl_Free(win->appId);
+    Tcl_Free(win);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlShowWindow, TkWlHideWindow --
+ *
+ *	Give a window its role and wait for the first configure event; take
+ *	the role and the buffer away.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	TkWlShowWindow makes the role of the window and dispatches events
+ *	until the first configure.  TkWlHideWindow destroys the role and
+ *	detaches the buffer.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlShowWindow(
+    TkWlWindow *win)
+{
+    if (HasRole(win)) {
+	return;
+    }
+    if (win->hasBuffer) {
+	wl_surface_attach(win->surface, NULL, 0, 0);
+	wl_surface_commit(win->surface);
+	win->hasBuffer = 0;
+    }
+    CreateShellObjects(win);
+    if (!win->frame) {
+	wl_surface_commit(win->surface);
+    }
+    wl_display_roundtrip(tkWl.display);
+}
+
+void
+TkWlHideWindow(
+    TkWlWindow *win)
+{
+    if (!HasRole(win)) {
+	return;
+    }
+    DestroyShellObjects(win);
+    wl_surface_attach(win->surface, NULL, 0, 0);
+    wl_surface_commit(win->surface);
+    win->visible = 0;
+    win->hasBuffer = 0;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlFocusWindow --
+ *
+ *	Asks the compositor to activate a window, with a token of
+ *	xdg_activation_v1.  The compositor may refuse.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Asks for a token of xdg_activation_v1.  When the token comes, asks
+ *	the compositor to activate the window.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+ActivationTokenDone(
+    void *data,
+    struct xdg_activation_token_v1 *token,
+    const char *tokenString)
+{
+    TkWlWindow *win = (TkWlWindow *) data;
+
+    xdg_activation_v1_activate(tkWl.activation, tokenString, win->surface);
+    xdg_activation_token_v1_destroy(token);
+    win->activationToken = NULL;
+}
+
+static const struct xdg_activation_token_v1_listener activationTokenListener = {
+    ActivationTokenDone
+};
+
+void
+TkWlFocusWindow(
+    TkWlWindow *win)
+{
+    uint32_t serial = TkWlLastInputSerial();
+
+    if (tkWl.activation == NULL || !HasRole(win)) {
+	return;
+    }
+    if (win->activationToken) {
+	xdg_activation_token_v1_destroy(win->activationToken);
+    }
+    win->activationToken = xdg_activation_v1_get_activation_token(
+	    tkWl.activation);
+    xdg_activation_token_v1_add_listener(win->activationToken,
+	    &activationTokenListener, win);
+    if (serial && tkWl.seat) {
+	xdg_activation_token_v1_set_serial(win->activationToken, serial,
+		tkWl.seat);
+    }
+    xdg_activation_token_v1_set_surface(win->activationToken, win->surface);
+    xdg_activation_token_v1_commit(win->activationToken);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * State requests --
+ *
+ *	Iconify, restore, maximize and fullscreen.  The compositor answers
+ *	with a configure event.  Wayland does not tell a client whether it
+ *	is iconified.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlIconifyWindow(
+    TkWlWindow *win)
+{
+    if (win->frame) {
+	libdecor_frame_set_minimized(win->frame);
+    } else if (win->xdgToplevel) {
+	xdg_toplevel_set_minimized(win->xdgToplevel);
+    }
+}
+
+void
+TkWlRestoreWindow(
+    TkWlWindow *win)
+{
+    if (win->monitor) {
+	TkWlSetWindowMonitor(win, NULL, 0, 0, win->width, win->height, 0);
+    }
+    if (win->maximized) {
+	if (win->frame) {
+	    libdecor_frame_unset_maximized(win->frame);
+	} else if (win->xdgToplevel) {
+	    xdg_toplevel_unset_maximized(win->xdgToplevel);
+	} else {
+	    win->maximized = 0;
+	}
+    }
+}
+
+void
+TkWlMaximizeWindow(
+    TkWlWindow *win)
+{
+    if (win->frame) {
+	libdecor_frame_set_maximized(win->frame);
+    } else if (win->xdgToplevel) {
+	xdg_toplevel_set_maximized(win->xdgToplevel);
+    } else {
+	win->maximized = 1;
+    }
+}
+
+void
+TkWlSetWindowMonitor(
+    TkWlWindow *win,
+    TkWlOutput *output,
+    TCL_UNUSED(int),		/* x */
+    TCL_UNUSED(int),		/* y */
+    int width,
+    int height,
+    TCL_UNUSED(int))		/* refreshRate */
+{
+    if (win->monitor == output) {
+	if (output == NULL) {
+	    TkWlSetWindowSize(win, width, height);
+	}
+	return;
+    }
+    if (win->monitor && win->frame) {
+	libdecor_frame_unset_fullscreen(win->frame);
+    } else if (win->monitor && win->xdgToplevel) {
+	xdg_toplevel_unset_fullscreen(win->xdgToplevel);
+    }
+    win->monitor = output;
+    if (output) {
+	if (win->frame) {
+	    libdecor_frame_set_fullscreen(win->frame, TkWlOutputProxy(output));
+	} else if (win->xdgToplevel) {
+	    xdg_toplevel_set_fullscreen(win->xdgToplevel,
+		    TkWlOutputProxy(output));
+	}
+    } else {
+	TkWlSetWindowSize(win, width, height);
+    }
+}
+
+TkWlOutput *
+TkWlGetWindowMonitor(
+    TkWlWindow *win)
+{
+    return win->monitor;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * Title and application id --
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+ReplaceString(
+    char **strPtr,
+    const char *value)
+{
+    Tcl_Free(*strPtr);
+    *strPtr = NULL;
+    if (value) {
+	*strPtr = (char *) Tcl_Alloc(strlen(value) + 1);
+	strcpy(*strPtr, value);
+    }
+}
+
+void
+TkWlSetWindowTitle(
+    TkWlWindow *win,
+    const char *title)
+{
+    ReplaceString(&win->title, title);
+    if (win->frame && title) {
+	libdecor_frame_set_title(win->frame, title);
+    } else if (win->xdgToplevel && title) {
+	xdg_toplevel_set_title(win->xdgToplevel, title);
+    }
+}
+
+void
+TkWlSetWindowAppId(
+    TkWlWindow *win,
+    const char *appId)
+{
+    ReplaceString(&win->appId, appId);
+    if (win->frame && appId) {
+	libdecor_frame_set_app_id(win->frame, appId);
+    } else if (win->xdgToplevel && appId) {
+	xdg_toplevel_set_app_id(win->xdgToplevel, appId);
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * Size --
+ *
+ *	The size of a window in surface coordinates, the size of its
+ *	framebuffer, its scale, and its limits.  On Wayland the compositor
+ *	draws no frame for Tk, so the frame size is 0.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlGetWindowSize(
+    TkWlWindow *win,
+    int *widthPtr,
+    int *heightPtr)
+{
+    if (widthPtr) {
+	*widthPtr = win->width;
+    }
+    if (heightPtr) {
+	*heightPtr = win->height;
+    }
+}
+
+void
+TkWlSetWindowSize(
+    TkWlWindow *win,
+    int width,
+    int height)
+{
+    if (win->monitor) {
+	return;
+    }
+    ResizeWindow(win, width, height);
+    if (!win->resizable) {
+	UpdateSizeLimits(win);
+    }
+    if (win->frame) {
+	struct libdecor_state *state = libdecor_state_new(win->width,
+		win->height);
+
+	libdecor_frame_commit(win->frame, state, NULL);
+	libdecor_state_free(state);
+    }
+    if (win->visible && CALLBACK(win, refresh)) {
+	win->callbacks->refresh(win);
+    }
+}
+
+void
+TkWlGetFramebufferSize(
+    TkWlWindow *win,
+    int *widthPtr,
+    int *heightPtr)
+{
+    if (widthPtr) {
+	*widthPtr = win->fbWidth;
+    }
+    if (heightPtr) {
+	*heightPtr = win->fbHeight;
+    }
+}
+
+void
+TkWlGetWindowContentScale(
+    TkWlWindow *win,
+    float *xscale,
+    float *yscale)
+{
+    float scale = (win->fractionalScale && win->scale120 > 0)
+	    ? win->scale120 / 120.0f : (float) win->bufferScale;
+
+    if (xscale) {
+	*xscale = scale;
+    }
+    if (yscale) {
+	*yscale = scale;
+    }
+}
+
+void
+TkWlGetWindowFrameSize(
+    TCL_UNUSED(TkWlWindow *),
+    int *left,
+    int *top,
+    int *right,
+    int *bottom)
+{
+    if (left) {
+	*left = 0;
+    }
+    if (top) {
+	*top = 0;
+    }
+    if (right) {
+	*right = 0;
+    }
+    if (bottom) {
+	*bottom = 0;
+    }
+}
+
+void
+TkWlSetWindowSizeLimits(
+    TkWlWindow *win,
+    int minWidth,
+    int minHeight,
+    int maxWidth,
+    int maxHeight)
+{
+    win->minWidth = minWidth;
+    win->minHeight = minHeight;
+    win->maxWidth = maxWidth;
+    win->maxHeight = maxHeight;
+    UpdateSizeLimits(win);
+}
+
+void
+TkWlSetWindowAspectRatio(
+    TkWlWindow *win,
+    int numer,
+    int denom)
+{
+    win->aspectNumer = numer;
+    win->aspectDenom = denom;
+}
+
+/*
+ * Wayland has no opacity for a whole window.
+ */
+
+void
+TkWlSetWindowOpacity(
+    TCL_UNUSED(TkWlWindow *),
+    TCL_UNUSED(float))
+{
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlGetWindowAttrib, TkWlSetWindowAttrib --
+ *
+ *	The state of a window.  TKWL_ATTR_FLOATING has no effect: Wayland
+ *	has no stacking request for a toplevel.
+ *
+ * Results:
+ *	TkWlGetWindowAttrib gives the value of the attribute.
+ *
+ * Side effects:
+ *	TkWlSetWindowAttrib changes the attribute, and sends the new size
+ *	limits or decoration mode to the compositor.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkWlGetWindowAttrib(
+    TkWlWindow *win,
+    int attrib)
+{
+    switch (attrib) {
+    case TKWL_ATTR_VISIBLE:
+	return win->visible;
+    case TKWL_ATTR_ICONIFIED:
+	return 0;
+    case TKWL_ATTR_MAXIMIZED:
+	return win->maximized;
+    case TKWL_ATTR_RESIZABLE:
+	return win->resizable;
+    case TKWL_ATTR_DECORATED:
+	return win->decorated;
+    case TKWL_ATTR_FLOATING:
+	return win->floating;
+    }
+    return 0;
+}
+
+void
+TkWlSetWindowAttrib(
+    TkWlWindow *win,
+    int attrib,
+    int value)
+{
+    value = (value != 0);
+    switch (attrib) {
+    case TKWL_ATTR_RESIZABLE:
+	if (win->resizable != value) {
+	    win->resizable = value;
+	    UpdateSizeLimits(win);
+	}
+	break;
+    case TKWL_ATTR_DECORATED:
+	if (win->decorated != value) {
+	    win->decorated = value;
+	    SetDecorationMode(win);
+	}
+	break;
+    case TKWL_ATTR_FLOATING:
+	win->floating = value;
+	break;
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * Window data --
+ *
+ *	The close flag, the user pointer, the callbacks, the surface.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkWlWindowShouldClose(
+    TkWlWindow *win)
+{
+    return win->shouldClose;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlWindowIsLive --
+ *
+ *	Tells whether win is a window that TkWlDestroyWindow has not freed.
+ *	A pixmap keeps the window of its drawing, and the window can go
+ *	away first, for example when all the windows are destroyed at exit.
+ *
+ * Results:
+ *	1 if the window is in the list of windows, else 0.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkWlWindowIsLive(
+    TkWlWindow *win)
+{
+    TkWlWindow *w;
+
+    for (w = windowList; w != NULL; w = w->nextPtr) {
+	if (w == win) {
+	    return 1;
+	}
+    }
+    return 0;
+}
+
+void
+TkWlSetWindowShouldClose(
+    TkWlWindow *win,
+    int value)
+{
+    win->shouldClose = value;
+}
+
+void
+TkWlSetWindowUserPointer(
+    TkWlWindow *win,
+    void *pointer)
+{
+    win->userPointer = pointer;
+}
+
+void *
+TkWlGetWindowUserPointer(
+    TkWlWindow *win)
+{
+    return win->userPointer;
+}
+
+void
+TkWlSetWindowCallbacks(
+    TkWlWindow *win,
+    const TkWlCallbacks *callbacks)
+{
+    win->callbacks = callbacks;
+}
+
+const TkWlCallbacks *
+TkWlGetWindowCallbacks(
+    TkWlWindow *win)
+{
+    return win->callbacks;
+}
+
+struct wl_surface *
+TkWlGetSurface(
+    TkWlWindow *win)
+{
+    return win ? win->surface : NULL;
+}
+
+TkWlWindow *
+TkWlWindowFromSurface(
+    struct wl_surface *surface)
+{
+    TkWlWindow *win;
+
+    if (surface == NULL) {
+	return NULL;
+    }
+    for (win = windowList; win; win = win->nextPtr) {
+	if (win->surface == surface) {
+	    return win;
+	}
+    }
+    return NULL;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * EGL --
+ *
+ *	The current context, the swap of the buffers, and the swap
+ *	interval.  A swap commits the surface.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlMakeContextCurrent(
+    TkWlWindow *win)
+{
+    if (eglDpy == EGL_NO_DISPLAY) {
+	return;
+    }
+    if (win) {
+	eglMakeCurrent(eglDpy, win->eglSurface, win->eglSurface,
+		win->eglContext);
+    } else {
+	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
+		EGL_NO_CONTEXT);
+    }
+    currentWindow = win;
+}
+
+TkWlWindow *
+TkWlGetCurrentContext(void)
+{
+    return currentWindow;
+}
+
+void
+TkWlSwapBuffers(
+    TkWlWindow *win)
+{
+    eglSwapBuffers(eglDpy, win->eglSurface);
+    TkWlNoteCommit(win);
+}
+
+/*
+ * Records that EGL committed a buffer to the surface of a window, also for
+ * a swap with damage outside TkWlSwapBuffers.
+ */
+
+void
+TkWlNoteCommit(
+    TkWlWindow *win)
+{
+    if (!HasRole(win)) {
+	win->hasBuffer = 1;
+    }
+}
+
+void
+TkWlSwapInterval(
+    int interval)
+{
+    if (eglDpy != EGL_NO_DISPLAY) {
+	eglSwapInterval(eglDpy, interval);
+    }
+}
+
+EGLSurface
+TkWlGetEGLSurface(
+    TkWlWindow *win)
+{
+    return win ? win->eglSurface : EGL_NO_SURFACE;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlDestroyAllWindows --
+ *
+ *	Destroys the windows that are left, and closes EGL.  Called by
+ *	TkWlTerminate before the connection closes.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Destroys each window and closes the device.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlDestroyAllWindows(void)
+{
+    while (windowList) {
+	TkWlDestroyWindow(windowList);
+    }
+    TkWlTerminateEGL();
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlTerminateEGL --
+ *
+ *	Closes the EGL display after the last window is destroyed.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlTerminateEGL(void)
+{
+    if (eglDpy != EGL_NO_DISPLAY) {
+	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
+		EGL_NO_CONTEXT);
+	eglTerminate(eglDpy);
+	eglDpy = EGL_NO_DISPLAY;
+	currentWindow = NULL;
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * Decorations --
+ *
+ *	TkWlDecorationsInit opens libdecor if the compositor does not draw
+ *	the decorations.  libdecor reads the socket of Tk; its plugin can
+ *	have work of its own, which TkWlDecorationsDispatch does after each
+ *	read of the events.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+LibdecorError(
+    TCL_UNUSED(struct libdecor *),
+    enum libdecor_error error,
+    const char *message)
+{
+    fprintf(stderr, "libdecor error %d: %s\n", (int) error, message);
+}
+
+static struct libdecor_interface libdecorInterface = {
+    LibdecorError,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+};
+
+void
+TkWlDecorationsInit(void)
+{
+    if (tkWl.decorationManager == NULL && tkWl.libdecor == NULL) {
+	tkWl.libdecor = libdecor_new(tkWl.display, &libdecorInterface);
+    }
+}
+
+void
+TkWlDecorationsTerminate(void)
+{
+    if (tkWl.libdecor) {
+	libdecor_unref(tkWl.libdecor);
+	tkWl.libdecor = NULL;
+    }
+}
+
+void
+TkWlDecorationsDispatch(void)
+{
+    if (tkWl.libdecor) {
+	libdecor_dispatch(tkWl.libdecor, 0);
+    }
+}
+
+int
+TkWlHasServerDecorations(void)
+{
+    return tkWl.decorationManager != NULL;
+}
+
+/*
+ * Local Variables:
+ * mode: c
+ * c-basic-offset: 4
+ * fill-column: 78
+ * End:
+ */
