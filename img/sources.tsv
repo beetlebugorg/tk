@@ -80,3 +80,103 @@ img/pdone-8-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless
 img/pdone-9-before.png	uber-step-pr12 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/classic	16,28,456,646	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
 img/pdone-9-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/classic	16,28,456,646	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
 img/done-modern.png	uber-step-pr22 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,28,678,642	crop	yes: own capture at scale 2
+img/tp/bwidget-buttonbox-before.png	BWidget 1.10.1, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,588,166	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-buttonbox-after.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,588,166	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-buttonbox-after-dark.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,588,166	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-buttonbox-after-hc.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,588,166	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-listbox-before.png	BWidget 1.10.1, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,484,310	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-listbox-after.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,484,310	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-listbox-after-dark.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,484,310	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-listbox-after-hc.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,484,310	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-scrollableframe-before.png	BWidget 1.10.1, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,644,412	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-scrollableframe-after.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,644,412	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-scrollableframe-after-dark.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,644,412	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-scrollableframe-after-hc.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,644,412	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-panedwindow-before.png	BWidget 1.10.1, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,692,276	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-panedwindow-after.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,692,276	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-panedwindow-after-dark.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,692,276	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-panedwindow-after-hc.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,692,276	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-tree-before.png	BWidget 1.10.1, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,580,370	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-tree-after.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,580,370	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-tree-after-dark.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,580,370	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-tree-after-hc.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,580,370	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-combobox-before.png	BWidget 1.10.1, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,544,196	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-combobox-after.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,544,196	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-combobox-after-dark.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,544,196	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-combobox-after-hc.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,544,196	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-notebook-before.png	BWidget 1.10.1, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,816,418	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-notebook-after.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,816,418	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-notebook-after-dark.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,816,418	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/bwidget-notebook-after-hc.png	BWidget 1.10.1, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,816,418	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-swaplist-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-swaplist-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-swaplist-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-swaplist-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-getstring-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-getstring-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-getstring-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-getstring-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-ctext-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,848,424	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-ctext-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,848,424	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-ctext-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,848,424	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-ctext-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,848,424	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-dialog-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-dialog-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-dialog-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-dialog-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	0,0,2000,1520	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-datefield-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,378,150	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-datefield-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,378,150	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-datefield-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,378,150	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-datefield-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,378,150	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-tooltip-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	36,32,352,246	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-tooltip-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	36,32,352,246	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-tooltip-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	36,32,352,246	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-tooltip-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	36,32,352,246	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-chatwidget-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,1256,736	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-chatwidget-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,1256,736	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-chatwidget-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,1256,736	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-chatwidget-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,1256,736	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-mentry-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,642,338	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-mentry-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,642,338	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-mentry-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,642,338	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-mentry-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,642,338	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-plotchart-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,1296,516	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-plotchart-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,1296,516	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-plotchart-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,1296,516	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-plotchart-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,1296,516	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-toolbar-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,884,306	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-toolbar-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,884,306	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-toolbar-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,884,306	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-toolbar-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,884,306	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-ntext-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,804,352	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-ntext-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,804,352	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-ntext-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,804,352	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-ntext-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,804,352	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/scrollutil-notebook-before.png	Scrollutil 2.11, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,824,422	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/scrollutil-notebook-after.png	Scrollutil 2.11, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,824,422	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/scrollutil-notebook-after-dark.png	Scrollutil 2.11, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,824,422	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/scrollutil-notebook-after-hc.png	Scrollutil 2.11, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,824,422	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/scrollutil-scrollarea-before.png	Scrollutil 2.11, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,672,392	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/scrollutil-scrollarea-after.png	Scrollutil 2.11, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,672,392	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/scrollutil-scrollarea-after-dark.png	Scrollutil 2.11, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,672,392	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/scrollutil-scrollarea-after-hc.png	Scrollutil 2.11, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,672,392	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/img-photo-before.png	Img 2.1.2 (built from source), build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,424,342	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/img-photo-after.png	Img 2.1.2 (built from source), build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,424,342	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/img-photo-after-dark.png	Img 2.1.2 (built from source), build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,424,342	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/img-photo-after-hc.png	Img 2.1.2 (built from source), build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,424,342	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tablelist-classic-before.png	Tablelist 7.12, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,794,358	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tablelist-classic-after.png	Tablelist 7.12, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,794,358	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tablelist-classic-after-dark.png	Tablelist 7.12, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,794,358	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tablelist-classic-after-hc.png	Tablelist 7.12, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,794,358	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tablelist-tile-before.png	Tablelist 7.12, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,784,358	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tablelist-tile-after.png	Tablelist 7.12, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,784,358	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tablelist-tile-after-dark.png	Tablelist 7.12, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,784,358	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tablelist-tile-after-hc.png	Tablelist 7.12, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,784,358	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/awthemes-awdark-before.png	awthemes 10.4.0, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,744,294	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/awthemes-awdark-after.png	awthemes 10.4.0, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,744,294	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/awthemes-awdark-after-dark.png	awthemes 10.4.0, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,744,294	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/awthemes-awdark-after-hc.png	awthemes 10.4.0, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,744,294	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/awthemes-switchback-before.png	awthemes 10.4.0, build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,760,362	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/awthemes-switchback-after.png	awthemes 10.4.0, build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,760,362	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/awthemes-switchback-after-dark.png	awthemes 10.4.0, build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,760,362	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/awthemes-switchback-after-hc.png	awthemes 10.4.0, build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,760,362	copy of the crop of the test agent	yes: own capture at scale 2
