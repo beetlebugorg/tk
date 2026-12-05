@@ -979,6 +979,9 @@ static struct {
     struct wl_touch *touch;
     int fingers;		/* The number of fingers down. */
     int lead;			/* 1 while the lead finger is down. */
+    int holdsButton;		/* 1 when the lead finger set the bit of
+				 * button 1 in seat.buttonsDown: a mouse
+				 * did not hold that button already. */
     int32_t leadId;		/* The id of the lead finger. */
     TkWlWindow *win;		/* The window of the lead finger, NULL
 				 * when it was destroyed. */
@@ -1709,6 +1712,22 @@ TouchDeliver(void)
     }
 }
 
+/*
+ * The end of the lead finger.  It clears the bit of button 1 only when
+ * it set it, so a mouse that holds button 1 keeps it.
+ */
+
+static void
+TouchEndLead(void)
+{
+    touch.lead = 0;
+    if (touch.holdsButton) {
+	seat.buttonsDown &= ~1u;
+	touch.holdsButton = 0;
+    }
+    touch.pending |= TKWL_TOUCH_UP;
+}
+
 static void
 TouchDown(
     TCL_UNUSED(void *),
@@ -1739,6 +1758,7 @@ TouchDown(
      */
 
     seat.pressSerial = serial;
+    touch.holdsButton = !(seat.buttonsDown & 1);
     seat.buttonsDown |= 1;
     touch.lead = 1;
     touch.leadId = id;
@@ -1766,9 +1786,7 @@ TouchUp(
     if (!touch.lead || id != touch.leadId) {
 	return;
     }
-    touch.lead = 0;
-    seat.buttonsDown &= ~1u;
-    touch.pending |= TKWL_TOUCH_UP;
+    TouchEndLead();
 }
 
 static void
@@ -1807,9 +1825,7 @@ TouchCancel(
      */
 
     if (touch.lead) {
-	touch.lead = 0;
-	seat.buttonsDown &= ~1u;
-	touch.pending |= TKWL_TOUCH_UP;
+	TouchEndLead();
     }
     TouchDeliver();
     touch.fingers = 0;
