@@ -43,7 +43,12 @@ When --enable-wayland is given, configure:
   - links with -Wl,-Bsymbolic-functions (WAYLAND_LDFLAGS).
 
 Rendering, fonts, and text follow the same split. Drawing goes
-through NanoVG on OpenGL ES. Fonts go through fontconfig +
+through one renderer interface with two renderers: NanoVG on OpenGL ES
+(the "gl" renderer), and a renderer in software that draws into shared
+memory buffers (the "cpu" renderer, tkWaylandRenderCPU.c). The default
+is gl. Tk uses cpu when the system has no EGL driver. Set
+TK_WAYLAND_RENDERER=cpu or TK_WAYLAND_RENDERER=gl to select one; with
+gl, Tk does not start when EGL fails. Fonts go through fontconfig +
 HarfBuzz, handled by tkWaylandFont.c. Bidirectional text goes
 through the bundled SheenBidi (unix/bidi/SheenBidi.c, unity-included
 by the font code); the X11/Xft-dependent tkUnixBidiFont.c must never
@@ -400,6 +405,47 @@ variables in a production installation, as this can cause conflicts between
 different versions of the libraries. Instead, the libraries should have the
 correct locations of their associated script directories built into them.
 
+The look of Tk on Wayland
+-------------------------
+
+The default ttk theme on Wayland is "modern" (library/ttk/modernTheme.tcl,
+with its elements in ttkWaylandTheme.c). It also gives the classic
+widgets the same colors through the option database. The theme has four
+color sets: light, dark, and a high contrast set of each. It follows the
+appearance settings of the desktop from the settings portal: the color
+scheme, more contrast, the accent color, and reduced motion.
+::tk::colorscheme returns the scheme in use, and ::tk::colorscheme dark
+or ::tk::colorscheme light sets it. The X11, Windows, and macOS builds
+do not change.
+
+Debug variables
+---------------
+
+Each of these variables turns on a debug output to stderr when it is
+set:
+
+  TK_WAYLAND_DEBUG_CURSOR   a cursor name that Tk does not know
+  TK_WAYLAND_DEBUG_DAMAGE   the damage of each frame: the rectangles
+                            given to EGL (gl), or the damage regions
+                            (cpu)
+  TK_WAYLAND_DEBUG_FRAME    the times of each frame of the cpu renderer
+  TK_WAYLAND_DEBUG_LATENCY  the time from a key or button press to the
+                            first commit of the window after it
+  TK_WAYLAND_DEBUG_POPUP    the place of each popup that the compositor
+                            chose (tests/waylandPopup.test uses it)
+  TK_WAYLAND_DEBUG_SHADOW   the cpu renderer keeps a copy of what a
+                            compositor that copies only the damage has,
+                            and writes one line for each frame with the
+                            count of bad pixels
+  TK_WAYLAND_DEBUG_TIME     time marks from the start of the process
+
+TK_WAYLAND_DEBUG_SCALE120 sets a scale for each window in units of
+1/120, from 120 (scale 1) to 480 (scale 4), through the viewporter.
+tests/waylandDraw.test and tests/waylandScale.test use it.
+
+TK_SPEECHD_LIBRARY gives the path of libspeechd, which Tk loads at run
+time for the accessibility support.
+
 Test suite
 ----------
 
@@ -420,6 +466,15 @@ Wayland-specific test notes (these replace the X11 notes about
     your .Xdefaults file / entries starting with *). Also, don't try
     to do anything else with your display or keyboard while the tests
     are running, or you may get false violations.
+  - The files tests/wayland*.test test the Wayland backend: the
+    renderers, damage, frames, popups and menus, the clipboard, the
+    seat, the text input, scaling, transient windows, and the theme.
+    They run only on Wayland. tests/waylandStates.test draws each
+    widget in each state and checks the contrast of its colors; it
+    runs only when the environment has TK_WAYLAND_STATES=1.
+  - A headless compositor works for the suite, for example
+    "weston --backend=headless --socket=tk-test" with
+    WAYLAND_DISPLAY=tk-test.
   - If the test suite generates errors, most likely they are due to
     non-portable tests that are interacting badly with your system
     configuration. We are gradually eliminating the non-portable
