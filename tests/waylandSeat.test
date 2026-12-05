@@ -1,0 +1,139 @@
+# This file is a Tcl script to test the keyboard of the Wayland seat: the
+# repeat of a held key and its stop.  The test command testwaylandkeyboard
+# calls the handlers of the keyboard events as if the compositor sent them.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint keyboard [llength [info commands testwaylandkeyboard]]
+
+# The evdev code of the key A.
+set keyA 30
+
+proc wait {ms} {
+    after $ms {set ::waited 1}
+    vwait ::waited
+}
+
+# Makes an entry that counts its key presses of "a", gives it the keyboard,
+# and sets a repeat of 50 per second after 100 ms.
+proc setupKeys {} {
+    entry .e
+    pack .e
+    focus -force .e
+    update
+    set ::presses 0
+    bind .e <KeyPress-a> {incr ::presses}
+    testwaylandkeyboard .e enter
+    set ::oldRepeat [testwaylandkeyboard .e repeat 50 100]
+}
+
+proc cleanupKeys {} {
+    testwaylandkeyboard .e leave
+    testwaylandkeyboard .e repeat {*}$::oldRepeat
+    destroy .e
+    unset -nocomplain ::presses ::oldRepeat
+}
+
+test waylandSeat-1.1 {a held key repeats after the delay, at the rate} -constraints {
+    keyboard
+} -setup {
+    setupKeys
+} -body {
+    testwaylandkeyboard .e press $keyA
+    wait 50
+    set early $::presses
+    wait 300
+    testwaylandkeyboard .e release $keyA
+    set n $::presses
+    list $early [expr {$n >= 5 && $n <= 20}] [testwaylandkeyboard .e state]
+} -cleanup {
+    cleanupKeys
+} -result {1 1 {0 0}}
+
+test waylandSeat-1.2 {the release of the key stops the repeat} -constraints {
+    keyboard
+} -setup {
+    setupKeys
+} -body {
+    testwaylandkeyboard .e press $keyA
+    wait 200
+    testwaylandkeyboard .e release $keyA
+    set n $::presses
+    wait 200
+    expr {$::presses - $n}
+} -cleanup {
+    cleanupKeys
+} -result 0
+
+test waylandSeat-1.3 {a leave of the keyboard stops the repeat} -constraints {
+    keyboard
+} -setup {
+    setupKeys
+} -body {
+    testwaylandkeyboard .e press $keyA
+    wait 200
+    testwaylandkeyboard .e leave
+    set n $::presses
+    set state [testwaylandkeyboard .e state]
+    wait 200
+    list [expr {$::presses - $n}] $state
+} -cleanup {
+    cleanupKeys
+} -result {0 {0 0}}
+
+test waylandSeat-1.4 {a rate of 0 turns the repeat off} -constraints {
+    keyboard
+} -setup {
+    setupKeys
+    testwaylandkeyboard .e repeat 0 100
+} -body {
+    testwaylandkeyboard .e press $keyA
+    wait 300
+    testwaylandkeyboard .e release $keyA
+    set ::presses
+} -cleanup {
+    cleanupKeys
+} -result 1
+
+test waylandSeat-1.5 {a press of a second key moves the repeat to it} -constraints {
+    keyboard
+} -setup {
+    setupKeys
+    set ::bPresses 0
+    bind .e <KeyPress-b> {incr ::bPresses}
+} -body {
+    testwaylandkeyboard .e press $keyA
+    wait 200
+    # The evdev code of the key B.
+    testwaylandkeyboard .e press 48
+    # The repeats of "a" that are in the event queue still count.
+    update
+    set n $::presses
+    wait 200
+    testwaylandkeyboard .e release 48
+    testwaylandkeyboard .e release $keyA
+    list [expr {$::presses - $n}] [expr {$::bPresses > 1}]
+} -cleanup {
+    cleanupKeys
+    unset -nocomplain ::bPresses
+} -result {0 1}
+
+test waylandSeat-2.1 {testwaylandkeyboard: bad op} -constraints {
+    keyboard
+} -body {
+    testwaylandkeyboard . bogus
+} -returnCodes error -result {bad op "bogus": must be enter, leave, press, release, repeat, or state}
+
+rename wait {}
+rename setupKeys {}
+rename cleanupKeys {}
+unset keyA
+cleanupTests
+return

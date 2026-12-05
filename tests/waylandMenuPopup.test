@@ -1,0 +1,134 @@
+# This file is a Tcl script to test the menu popups of the Wayland port:
+# the stack of posted menus, a cascade as a child popup, and the close of
+# the popups by the compositor (popup_done).  The test command
+# testwaylandmenus gives the posted menus and can act as if the compositor
+# sent popup_done.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint menus [llength [info commands testwaylandmenus]]
+
+# Waits until the compositor placed the popups.
+proc settle {} {
+    update
+    after 200 {set ::settled 1}
+    vwait ::settled
+    update
+}
+
+update
+proc makeMenus {} {
+    menu .m -tearoff 0
+    .m add command -label One
+    .m add cascade -label More -menu .m.c
+    menu .m.c -tearoff 0
+    .m.c add command -label Inner
+}
+
+test waylandMenuPopup-1.1 {a posted menu is on the stack, and popup_done unposts it} -constraints {
+    menus
+} -setup {
+    makeMenus
+} -body {
+    .m post [expr {[winfo rootx .] + 40}] [expr {[winfo rooty .] + 40}]
+    settle
+    set out [list [lmap e [testwaylandmenus] {lindex $e 0}]]
+    testwaylandmenus done
+    settle
+    lappend out [testwaylandmenus]
+} -cleanup {
+    destroy .m
+} -result {.m {}}
+
+test waylandMenuPopup-1.2 {a cascade is a second popup beside its entry, and popup_done unposts both} -constraints {
+    menus
+} -setup {
+    makeMenus
+} -body {
+    .m post [expr {[winfo rootx .] + 40}] [expr {[winfo rooty .] + 40}]
+    settle
+    .m postcascade 1
+    settle
+    set stack [testwaylandmenus]
+    lassign [lindex $stack 0] p0 x0 y0
+    lassign [lindex $stack 1] p1 x1 y1
+    set out [list $p0 $p1 [expr {$x1 >= $x0 + [winfo reqwidth .m] - 8}] \
+	    [expr {abs($y1 - ($y0 + [.m yposition 1])) <= 8}]]
+    testwaylandmenus done
+    settle
+    lappend out [llength [testwaylandmenus]]
+} -cleanup {
+    destroy .m
+} -result {.m .m.c 1 1 0}
+
+test waylandMenuPopup-1.3 {unpost of the cascade keeps its parent posted} -constraints {
+    menus
+} -setup {
+    makeMenus
+} -body {
+    .m post [expr {[winfo rootx .] + 40}] [expr {[winfo rooty .] + 40}]
+    settle
+    .m postcascade 1
+    settle
+    .m postcascade none
+    settle
+    set out [lmap e [testwaylandmenus] {lindex $e 0}]
+    .m unpost
+    settle
+    lappend out [llength [testwaylandmenus]]
+} -cleanup {
+    destroy .m
+} -result {.m 0}
+
+test waylandMenuPopup-1.4 {a destroyed posted menu leaves the stack} -constraints {
+    menus
+} -setup {
+    makeMenus
+} -body {
+    .m post [expr {[winfo rootx .] + 40}] [expr {[winfo rooty .] + 40}]
+    settle
+    .m postcascade 1
+    settle
+    destroy .m
+    settle
+    testwaylandmenus
+} -result {}
+
+test waylandMenuPopup-1.5 {a menu of a toplevel that is not mapped yet is not posted} -constraints {
+    menus
+} -setup {
+    toplevel .top -width 200 -height 100
+    menu .top.m -tearoff 0
+    .top.m add command -label One
+} -body {
+    # The toplevel maps at idle time: here it has no surface role yet.
+    .top.m post 40 40
+    set out [list [llength [testwaylandmenus]]]
+    settle
+    .top.m post [expr {[winfo rootx .top] + 20}] [expr {[winfo rooty .top] + 20}]
+    settle
+    lappend out [lmap e [testwaylandmenus] {lindex $e 0}]
+    .top.m unpost
+    settle
+    set out
+} -cleanup {
+    destroy .top
+} -result {0 .top.m}
+
+test waylandMenuPopup-2.1 {testwaylandmenus: usage} -constraints {
+    menus
+} -body {
+    testwaylandmenus bogus
+} -returnCodes error -result {wrong # args: should be "testwaylandmenus ?done?"}
+
+rename settle {}
+rename makeMenus {}
+cleanupTests
+return

@@ -4207,6 +4207,57 @@ MenuPopupDone(
 /*
  *---------------------------------------------------------------------------
  *
+ * TkWlTestMenus --
+ *
+ *     The test command "testwaylandmenus": gives the posted menus, from
+ *     the bottom of the stack up.  With DONE set, it first acts as if the
+ *     compositor closed the menu popups (popup_done).
+ *
+ * Results:
+ *     A list with one element for each posted menu: its path name, the
+ *     place of its popup in the toplevel surface (x y), and 1 for an xdg
+ *     popup or 0 for a subsurface.
+ *
+ * Side effects:
+ *     With DONE, the menus are unposted at idle time.
+ *
+ *---------------------------------------------------------------------------
+ */
+
+Tcl_Obj *
+TkWlTestMenus(
+    int done)
+{
+    Tcl_Obj *listPtr = Tcl_NewListObj(0, NULL);
+    int i;
+
+    if (done) {
+        MenuPopupDone(NULL);
+    }
+    for (i = 0; i < menuStackDepth; i++) {
+        Tcl_Obj *elem[4];
+        int x = menuStack[i].x, y = menuStack[i].y;
+
+        if (menuStack[i].menuPtr == NULL
+                || menuStack[i].menuPtr->tkwin == NULL) {
+            continue;
+        }
+        if (menuStack[i].popup) {
+            TkWaylandPopupGetPosition(menuStack[i].popup, &x, &y);
+        }
+        elem[0] = Tcl_NewStringObj(Tk_PathName(menuStack[i].menuPtr->tkwin),
+                TCL_INDEX_NONE);
+        elem[1] = Tcl_NewWideIntObj(x);
+        elem[2] = Tcl_NewWideIntObj(y);
+        elem[3] = Tcl_NewWideIntObj(TkWaylandPopupIsXdg(menuStack[i].popup));
+        Tcl_ListObjAppendElement(NULL, listPtr, Tcl_NewListObj(4, elem));
+    }
+    return listPtr;
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
  * TkWaylandPostMenuAtAnchor --
  *
  *     Core menu posting routine.
@@ -4271,6 +4322,26 @@ TkWaylandPostMenuAtAnchor(
         Tcl_SetObjResult(interp, Tcl_NewStringObj(
             "TkWaylandPostMenuAtAnchor: no Wayland window", -1));
         return TCL_ERROR;
+    }
+
+    /*
+     * A root menu needs a mapped toplevel under it.  Before the toplevel
+     * of the menu maps, its surface has no role yet: a popup on it would
+     * be a subsurface of a surface that has no buffer, and Weston aborts
+     * on that.  The menu then stays unposted, as if the user closed it.
+     */
+
+    if (isRoot) {
+        Tk_Window owner = Tk_Parent(menuPtr->tkwin);
+
+        while (owner != NULL && !Tk_IsTopLevel(owner)) {
+            owner = Tk_Parent(owner);
+        }
+        if (owner != NULL && !Tk_IsMapped(owner)) {
+            DEBUG_LOG("TkWaylandPostMenuAtAnchor: %s is not mapped",
+                    Tk_PathName(owner));
+            return TCL_OK;
+        }
     }
 
     postX = anchorX;
@@ -4382,26 +4453,6 @@ TkWaylandPostMenuAtAnchor(
     if (!popup) {
         Tcl_SetObjResult(interp, Tcl_NewStringObj(
             "TkWaylandPostMenuAtAnchor: could not create subsurface", -1));
-    /*
-     * A root menu needs a mapped toplevel under it.  Before the toplevel
-     * of the menu maps, its surface has no role yet: a popup on it would
-     * be a subsurface of a surface that has no buffer, and Weston aborts
-     * on that.  The menu then stays unposted, as if the user closed it.
-     */
-
-    if (isRoot) {
-        Tk_Window owner = Tk_Parent(menuPtr->tkwin);
-
-        while (owner != NULL && !Tk_IsTopLevel(owner)) {
-            owner = Tk_Parent(owner);
-        }
-        if (owner != NULL && !Tk_IsMapped(owner)) {
-            DEBUG_LOG("TkWaylandPostMenuAtAnchor: %s is not mapped",
-                    Tk_PathName(owner));
-            return TCL_OK;
-        }
-    }
-
         return TCL_ERROR;
     }
 

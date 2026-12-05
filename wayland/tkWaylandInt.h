@@ -782,6 +782,11 @@ extern DLLEXPORT int	TkWlTestKey(Tk_Window tkwin, int code, int mods);
 extern DLLEXPORT int	TkWlTestScale(Tk_Window tkwin, int scale120);
 MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
 MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
+extern DLLEXPORT Tcl_Obj *TkWlTestKeyboard(Tk_Window tkwin, const char *op,
+			    int a, int b);
+extern DLLEXPORT Tcl_Obj *TkWlTestMenus(int done);
+extern DLLEXPORT int TkWlTestTextInput(Tk_Window tkwin, const char *op,
+			    const char *arg);
 MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int keyMods);
 MODULE_SCOPE void  TkWaylandStoreText(TkWindow *winPtr, unsigned int codepoint);
 char* TkWaylandGetStoredText(TkWindow *winPtr);
@@ -832,12 +837,12 @@ MODULE_SCOPE TkWaylandPopup *TkWaylandXdgPopupCreate(
 MODULE_SCOPE void TkWaylandPopupSetDoneProc(TkWaylandPopup *popup,
     void (*proc)(void *clientData), void *clientData);
 MODULE_SCOPE int TkWaylandPopupIsXdg(TkWaylandPopup *popup);
+MODULE_SCOPE int TkWaylandPopupIsShown(TkWaylandPopup *popup);
 MODULE_SCOPE void TkWaylandPopupGetRequest(TkWaylandPopup *popup,
     int *xOut, int *yOut);
 
 /* Destroy a popup. */
 MODULE_SCOPE void TkWaylandPopupDestroy(TkWaylandPopup *popup);
-MODULE_SCOPE int TkWaylandPopupIsShown(TkWaylandPopup *popup);
 
 /* Reconfigure a subsurface (move/resize). */
 MODULE_SCOPE void TkWaylandSubsurfaceReconfigure(
