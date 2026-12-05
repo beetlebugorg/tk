@@ -285,10 +285,10 @@ TK_WAYLAND_DEBUG_LATENCY=1 <span class="cm"># key or button to commit</span></co
 <figcaption>A settings panel in the light scheme, GL device, scale 1.5.</figcaption>
 <div class="bacol"><p class="balbl">Before, light</p>
 <a class="zl" href="img/pr22b-before.png"><img src="img/pr22b-before.png" width="1360" height="1080" alt="Before, light: a settings panel with an entry, a combobox, check and radio buttons, a scale, a progress bar, a segmented control, tabs, and buttons" loading="lazy"></a></div>
-<div class="bacol"><p class="balbl">After, light <span class="muted">· marked: Focus ring with a gap; Steel blue-green accent</span></p>
-<div class="hlwrap"><a class="zl" href="img/pr22b-after.png"><img src="img/pr22b-after.png" width="1360" height="1080" alt="After, light: a settings panel with an entry, a combobox, check and radio buttons, a scale, a progress bar, a segmented control, tabs, and buttons. Marked: Focus ring with a gap; Steel blue-green accent." loading="lazy"></a><span class="hl" style="--d:0;left:3.38%;top:13.52%;width:41.03%;height:10.56%"><span class="hlt">Focus ring with a gap</span></span><span class="hl b r" style="--d:1;left:72.94%;top:80.74%;width:22.35%;height:8.52%"><span class="hlt">Steel blue-green accent</span></span></div></div>
-<div class="zoom"><p class="balbl">Zoom ×3: Focus ring with a gap</p>
-<a class="zl" href="img/pr22b-zoom.png"><img src="img/pr22b-zoom.png" width="600" height="186" alt="After, light, 3 times larger: Focus ring with a gap" loading="lazy"></a></div>
+<div class="bacol"><p class="balbl">After, light</p>
+<div class="hlwrap"><a class="zl" href="img/pr22b-after.png"><img src="img/pr22b-after.png" width="1360" height="1080" alt="After, light: a settings panel with an entry, a combobox, check and radio buttons, a scale, a progress bar, a segmented control, tabs, and buttons. Marked: Focus ring, set apart from the field; Steel blue-green accent." loading="lazy"></a><span class="hl" style="--d:0;left:3.38%;top:13.52%;width:41.03%;height:10.56%"></span><span class="hln" aria-hidden="true" style="--d:0;left:23.90%">1</span><span class="hl" style="--d:1;left:72.94%;top:80.74%;width:22.35%;height:8.52%"></span><span class="hln" aria-hidden="true" style="--d:1;left:84.12%">2</span></div><ol class="hlleg"><li><span class="hln2" aria-hidden="true">1</span> Focus ring, set apart from the field</li><li><span class="hln2" aria-hidden="true">2</span> Steel blue-green accent</li></ol></div>
+<div class="zoom"><p class="balbl">Zoom ×3: Focus ring, set apart from the field</p>
+<a class="zl" href="img/pr22b-zoom.png"><img src="img/pr22b-zoom.png" width="600" height="186" alt="After, light, 3 times larger: Focus ring, set apart from the field" loading="lazy"></a></div>
 </figure>
 <section class="scr" aria-labelledby="sc-22"><h3 id="sc-22">For scripts</h3><ul class="sklist" aria-label="New"><li><span class="sk sk-new">New</span> <code>::tk::colorscheme</code>: get or set the color scheme (light, dark).</li><li><span class="sk sk-new">New</span> <code>::tk::wayland::appearance</code> and <code>::tk::wayland::appearance watch</code>: read the settings of the desktop.</li><li><span class="sk sk-new">New</span> The ttk theme <code>modern</code>, with <code>ttk::theme::modern::setContrast</code> and <code>setAccent</code>.</li><li><span class="sk sk-new">New</span> <code>TK_COLOR_SCHEME</code>, <code>TK_CONTRAST</code>, <code>TK_ACCENT_COLOR</code>, <code>TK_REDUCED_MOTION</code>: environment variables.</li><li><span class="sk sk-new">New</span> The man page <code>doc/colorscheme.n</code>.</li></ul><ul class="sklist" aria-label="Changed, Needs a TIP"><li><span class="sk sk-chg">Changed</span> On Wayland, the default ttk theme is <code>modern</code>. Before, it was <code>default</code>.</li></ul><p class="skbadge">The changes above: <span class="badge b-need">Needs a TIP</span></p><details><summary>The commands in detail</summary><h4>The appearance commands and variables</h4><h5>Tcl</h5><pre class="code"><code>tk::colorscheme                         <span class="cm">;# → light or dark</span>
 tk::colorscheme dark                    <span class="cm">;# restyle at run time</span>
@@ -316,8 +316,8 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <figcaption>Top: an option menu in the light scheme. Bottom: a menu in the dark scheme. GL device.</figcaption>
 <div class="bacol"><p class="balbl">Before</p>
 <a class="zl" href="img/pr23b-before.png"><img src="img/pr23b-before.png" width="786" height="884" alt="Before: Option menus and a combobox list in light and dark, before and after" loading="lazy"></a></div>
-<div class="bacol"><p class="balbl">After <span class="muted">· marked: As wide as its button; Smaller shadow, crisp edge</span></p>
-<div class="hlwrap"><a class="zl" href="img/pr23b-after.png"><img src="img/pr23b-after.png" width="786" height="884" alt="After: Option menus and a combobox list in light and dark, before and after. Marked: As wide as its button; Smaller shadow, crisp edge." loading="lazy"></a><span class="hl" style="--d:0;left:5.85%;top:0.45%;width:73.79%;height:39.82%"><span class="hlt">As wide as its button</span></span><span class="hl b" style="--d:1;left:5.85%;top:52.04%;width:36.90%;height:28.51%"><span class="hlt">Smaller shadow, crisp edge</span></span></div></div>
+<div class="bacol"><p class="balbl">After</p>
+<div class="hlwrap"><a class="zl" href="img/pr23b-after.png"><img src="img/pr23b-after.png" width="786" height="884" alt="After: Option menus and a combobox list in light and dark, before and after. Marked: Smaller shadow, crisp edge; As wide as its button." loading="lazy"></a><span class="hl" style="--d:0;left:5.85%;top:52.04%;width:36.90%;height:28.51%"></span><span class="hln" aria-hidden="true" style="--d:0;left:24.30%">1</span><span class="hl" style="--d:1;left:5.85%;top:0.45%;width:73.79%;height:39.82%"></span><span class="hln" aria-hidden="true" style="--d:1;left:42.75%">2</span></div><ol class="hlleg"><li><span class="hln2" aria-hidden="true">1</span> Smaller shadow, crisp edge</li><li><span class="hln2" aria-hidden="true">2</span> As wide as its button</li></ol></div>
 <div class="zoom"><p class="balbl">Zoom ×3: As wide as its button</p>
 <a class="zl" href="img/pr23b-zoom.png"><img src="img/pr23b-zoom.png" width="870" height="390" alt="After, 3 times larger: As wide as its button" loading="lazy"></a></div>
 </figure>
@@ -340,8 +340,8 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <figcaption>The widget demo at scale 1.5 in the dark scheme, after three scrolls, on each device.</figcaption>
 <div class="bacol"><p class="balbl">After, GL device</p>
 <a class="zl" href="img/pr24b-before.png"><img src="img/pr24b-before.png" width="840" height="624" alt="After, GL device: The Tk widget demo in dark at scale 1.5 after three scrolls, GL left and CPU right" loading="lazy"></a></div>
-<div class="bacol"><p class="balbl">After, CPU device <span class="muted">· marked: Whole underlines</span></p>
-<div class="hlwrap"><a class="zl" href="img/pr24b-after.png"><img src="img/pr24b-after.png" width="840" height="624" alt="After, CPU device: The Tk widget demo in dark at scale 1.5 after three scrolls, GL left and CPU right. Marked: Whole underlines." loading="lazy"></a><span class="hl" style="--d:0;left:10.00%;top:23.72%;width:69.52%;height:63.46%"><span class="hlt">Whole underlines</span></span></div></div>
+<div class="bacol"><p class="balbl">After, CPU device</p>
+<div class="hlwrap"><a class="zl" href="img/pr24b-after.png"><img src="img/pr24b-after.png" width="840" height="624" alt="After, CPU device: The Tk widget demo in dark at scale 1.5 after three scrolls, GL left and CPU right. Marked: Whole underlines." loading="lazy"></a><span class="hl" style="--d:0;left:10.00%;top:23.72%;width:69.52%;height:63.46%"></span><span class="hln" aria-hidden="true" style="--d:0;left:44.76%">1</span></div><ol class="hlleg"><li><span class="hln2" aria-hidden="true">1</span> Whole underlines</li></ol></div>
 <div class="zoom"><p class="balbl">Zoom ×3: Whole underlines</p>
 <a class="zl" href="img/pr24b-zoom.png"><img src="img/pr24b-zoom.png" width="600" height="240" alt="After, CPU device, 3 times larger: Whole underlines" loading="lazy"></a></div>
 </figure>
@@ -365,8 +365,8 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <figcaption>Buttons, check buttons, and lists of the widget gallery. Light scheme, GL device.</figcaption>
 <div class="bacol"><p class="balbl">Before</p>
 <a class="zl" href="img/pr25b-before.png"><img src="img/pr25b-before.png" width="800" height="540" alt="Before: The widget gallery in light and dark, with the classic look on the left and the modern look on the right" loading="lazy"></a></div>
-<div class="bacol"><p class="balbl">After <span class="muted">· marked: Modern check boxes</span></p>
-<div class="hlwrap"><a class="zl" href="img/pr25b-after.png"><img src="img/pr25b-after.png" width="800" height="540" alt="After: The widget gallery in light and dark, with the classic look on the left and the modern look on the right. Marked: Modern check boxes." loading="lazy"></a><span class="hl" style="--d:0;left:5.50%;top:33.33%;width:48.50%;height:28.15%"><span class="hlt">Modern check boxes</span></span></div></div>
+<div class="bacol"><p class="balbl">After</p>
+<div class="hlwrap"><a class="zl" href="img/pr25b-after.png"><img src="img/pr25b-after.png" width="800" height="540" alt="After: The widget gallery in light and dark, with the classic look on the left and the modern look on the right. Marked: Modern check boxes." loading="lazy"></a><span class="hl" style="--d:0;left:5.50%;top:33.33%;width:48.50%;height:28.15%"></span><span class="hln" aria-hidden="true" style="--d:0;left:29.75%">1</span></div><ol class="hlleg"><li><span class="hln2" aria-hidden="true">1</span> Modern check boxes</li></ol></div>
 <div class="zoom"><p class="balbl">Zoom ×3: Modern check boxes</p>
 <a class="zl" href="img/pr25b-zoom.png"><img src="img/pr25b-zoom.png" width="582" height="228" alt="After, 3 times larger: Modern check boxes" loading="lazy"></a></div>
 </figure>
@@ -408,8 +408,8 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <figcaption>Top: radio buttons with -indicatoron 0, light scheme. Bottom: canvas text in the dark scheme.</figcaption>
 <div class="bacol"><p class="balbl">Before</p>
 <a class="zl" href="img/pr27b-before.png"><img src="img/pr27b-before.png" width="760" height="404" alt="Before: The gallery in light and dark: segments and canvas text, before and after" loading="lazy"></a></div>
-<div class="bacol"><p class="balbl">After <span class="muted">· marked: One segmented control; Readable text</span></p>
-<div class="hlwrap"><a class="zl" href="img/pr27b-after.png"><img src="img/pr27b-after.png" width="760" height="404" alt="After: The gallery in light and dark: segments and canvas text, before and after. Marked: One segmented control; Readable text." loading="lazy"></a><span class="hl" style="--d:0;left:1.05%;top:42.57%;width:32.63%;height:12.87%"><span class="hlt">One segmented control</span></span><span class="hl b" style="--d:1;left:24.21%;top:88.61%;width:18.95%;height:9.90%"><span class="hlt">Readable text</span></span></div></div>
+<div class="bacol"><p class="balbl">After</p>
+<div class="hlwrap"><a class="zl" href="img/pr27b-after.png"><img src="img/pr27b-after.png" width="760" height="404" alt="After: The gallery in light and dark: segments and canvas text, before and after. Marked: One segmented control; Readable text." loading="lazy"></a><span class="hl" style="--d:0;left:1.05%;top:42.57%;width:32.63%;height:12.87%"></span><span class="hln" aria-hidden="true" style="--d:0;left:17.37%">1</span><span class="hl" style="--d:1;left:24.21%;top:88.61%;width:18.95%;height:9.90%"></span><span class="hln" aria-hidden="true" style="--d:1;left:33.68%">2</span></div><ol class="hlleg"><li><span class="hln2" aria-hidden="true">1</span> One segmented control</li><li><span class="hln2" aria-hidden="true">2</span> Readable text</li></ol></div>
 <div class="zoom"><p class="balbl">Zoom ×3: One segmented control</p>
 <a class="zl" href="img/pr27b-zoom.png"><img src="img/pr27b-zoom.png" width="384" height="90" alt="After, 3 times larger: One segmented control" loading="lazy"></a></div>
 </figure>
@@ -432,8 +432,8 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <figcaption>Top: after Alt+I. Bottom: after Escape once in a submenu. Dark scheme, GL device.</figcaption>
 <div class="bacol"><p class="balbl">Before</p>
 <a class="zl" href="img/pr28b-before.png"><img src="img/pr28b-before.png" width="900" height="1164" alt="Before: The menu demo: Alt+I, F10 twice, Escape three times, and Escape in a submenu, before and after" loading="lazy"></a></div>
-<div class="bacol"><p class="balbl">After <span class="muted">· marked: Alt+I posts Icons; Escape closes one level</span></p>
-<div class="hlwrap"><a class="zl" href="img/pr28b-after.png"><img src="img/pr28b-after.png" width="1120" height="1164" alt="After: The menu demo: Alt+I, F10 twice, Escape three times, and Escape in a submenu, before and after. Marked: Alt+I posts Icons; Escape closes one level." loading="lazy"></a><span class="hl r" style="--d:0;left:42.50%;top:0.34%;width:56.07%;height:42.61%"><span class="hlt">Alt+I posts Icons</span></span><span class="hl b" style="--d:1;left:21.79%;top:52.92%;width:56.07%;height:46.74%"><span class="hlt">Escape closes one level</span></span></div></div>
+<div class="bacol"><p class="balbl">After</p>
+<div class="hlwrap"><a class="zl" href="img/pr28b-after.png"><img src="img/pr28b-after.png" width="1120" height="1164" alt="After: The menu demo: Alt+I, F10 twice, Escape three times, and Escape in a submenu, before and after. Marked: Escape closes one level; Alt+I posts Icons." loading="lazy"></a><span class="hl" style="--d:0;left:21.79%;top:52.92%;width:56.07%;height:46.74%"></span><span class="hln" aria-hidden="true" style="--d:0;left:49.82%">1</span><span class="hl" style="--d:1;left:42.50%;top:0.34%;width:56.07%;height:42.61%"></span><span class="hln" aria-hidden="true" style="--d:1;left:70.54%">2</span></div><ol class="hlleg"><li><span class="hln2" aria-hidden="true">1</span> Escape closes one level</li><li><span class="hln2" aria-hidden="true">2</span> Alt+I posts Icons</li></ol></div>
 <div class="zoom"><p class="balbl">Zoom ×3: Alt+I posts Icons</p>
 <a class="zl" href="img/pr28b-zoom.png"><img src="img/pr28b-zoom.png" width="270" height="96" alt="After, 3 times larger: Alt+I posts Icons" loading="lazy"></a></div>
 </figure>
@@ -456,8 +456,8 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <figcaption>Top: the keyboard on Cascades, dark scheme, GL device. Bottom: the closed menubar, light scheme, CPU device.</figcaption>
 <div class="bacol"><p class="balbl">Before</p>
 <a class="zl" href="img/pr29b-before.png"><img src="img/pr29b-before.png" width="960" height="824" alt="Before: The menubar of the menu demo closed and open, in dark GL and light CPU, before and after" loading="lazy"></a></div>
-<div class="bacol"><p class="balbl">After <span class="muted">· marked: Round accent fill</span></p>
-<div class="hlwrap"><a class="zl" href="img/pr29b-after.png"><img src="img/pr29b-after.png" width="960" height="844" alt="After: The menubar of the menu demo closed and open, in dark GL and light CPU, before and after. Marked: Round accent fill." loading="lazy"></a><span class="hl" style="--d:0;left:32.08%;top:0.95%;width:27.92%;height:9.95%"><span class="hlt">Round accent fill</span></span></div></div>
+<div class="bacol"><p class="balbl">After</p>
+<div class="hlwrap"><a class="zl" href="img/pr29b-after.png"><img src="img/pr29b-after.png" width="960" height="844" alt="After: The menubar of the menu demo closed and open, in dark GL and light CPU, before and after. Marked: Round accent fill." loading="lazy"></a><span class="hl" style="--d:0;left:32.08%;top:0.95%;width:27.92%;height:9.95%"></span><span class="hln" aria-hidden="true" style="--d:0;left:46.04%">1</span></div><ol class="hlleg"><li><span class="hln2" aria-hidden="true">1</span> Round accent fill</li></ol></div>
 <div class="zoom"><p class="balbl">Zoom ×3: Round accent fill</p>
 <a class="zl" href="img/pr29b-zoom.png"><img src="img/pr29b-zoom.png" width="432" height="150" alt="After, 3 times larger: Round accent fill" loading="lazy"></a></div>
 </figure>
@@ -480,8 +480,8 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <figcaption>The gallery at scale 1.5. Light scheme, CPU device.</figcaption>
 <div class="bacol"><p class="balbl">Before</p>
 <a class="zl" href="img/pr30b-before.png"><img src="img/pr30b-before.png" width="1080" height="760" alt="Before: The gallery at scale 1.5 on CPU, before and after: text no longer cut at the right" loading="lazy"></a></div>
-<div class="bacol"><p class="balbl">After <span class="muted">· marked: Whole text</span></p>
-<div class="hlwrap"><a class="zl" href="img/pr30b-after.png"><img src="img/pr30b-after.png" width="1080" height="760" alt="After: The gallery at scale 1.5 on CPU, before and after: text no longer cut at the right. Marked: Whole text." loading="lazy"></a><span class="hl" style="--d:0;left:7.41%;top:77.11%;width:45.37%;height:10.00%"><span class="hlt">Whole text</span></span></div></div>
+<div class="bacol"><p class="balbl">After</p>
+<div class="hlwrap"><a class="zl" href="img/pr30b-after.png"><img src="img/pr30b-after.png" width="1080" height="760" alt="After: The gallery at scale 1.5 on CPU, before and after: text no longer cut at the right. Marked: Whole text." loading="lazy"></a><span class="hl" style="--d:0;left:7.41%;top:77.11%;width:45.37%;height:10.00%"></span><span class="hln" aria-hidden="true" style="--d:0;left:30.09%">1</span></div><ol class="hlleg"><li><span class="hln2" aria-hidden="true">1</span> Whole text</li></ol></div>
 <div class="zoom"><p class="balbl">Zoom ×3: Whole text</p>
 <a class="zl" href="img/pr30b-zoom.png"><img src="img/pr30b-zoom.png" width="735" height="114" alt="After, 3 times larger: Whole text" loading="lazy"></a></div>
 </figure>

@@ -223,6 +223,12 @@ figure.one img { max-width: 100%; height: auto; border: 1px solid var(--line); b
 .skbadge { font-size: .9rem; margin: .2rem 0 .6rem; }
 figure.one { max-width: 40rem; margin: 1rem 0; }
 
+.hlwrap { margin-top: 2rem; margin-bottom: .4rem; }
+.hl { pointer-events: none; }
+.hln, .hln2 { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--acc); color: #1B2129; font: 700 .85rem var(--sans); }
+.hln { position: absolute; top: -1.9rem; transform: translateX(-50%); animation: hlin 400ms both; animation-delay: calc(300ms + var(--d) * 150ms); }
+.hlleg { list-style: none; padding: 0; margin: .2rem 0 1rem; font-size: .92rem; } .hlleg li { margin: .25rem 0; display: flex; gap: .4rem; align-items: center; }
+
 /* Diagrams: the shared rules of the slides, scoped */
 .deck {
   --ink: #161B22;
