@@ -2044,6 +2044,31 @@ TkpDrawMenuEntry(
         if (fgX) {
             textColor = TkWaylandXColorToColor(fgX);
         }
+
+        /*
+         * An entry with its own -background and no -foreground: the text
+         * color of the menu can be light on a light background in the
+         * dark scheme (the colors of the menu demo).  Use a dark or a
+         * light text, whichever the background shows best.
+         */
+        if (mePtr->borderPtr != NULL && mePtr->fgPtr == NULL) {
+            Tk_3DBorder border = Tk_Get3DBorderFromObj(mePtr->menuPtr->tkwin,
+                    mePtr->borderPtr);
+            XColor *bgX = border ? Tk_3DBorderColor(border) : NULL;
+
+            if (bgX != NULL) {
+                double bgLuma = (0.299 * bgX->red + 0.587 * bgX->green
+                        + 0.114 * bgX->blue) / 65535.0;
+                double fgLuma = 0.299 * textColor.r + 0.587 * textColor.g
+                        + 0.114 * textColor.b;
+
+                if (bgLuma > 0.5 && fgLuma > 0.5) {
+                    textColor = TkWlRGBA(0x1f, 0x1f, 0x1f, 255);
+                } else if (bgLuma <= 0.5 && fgLuma <= 0.5) {
+                    textColor = TkWlRGBA(0xff, 0xff, 0xff, 255);
+                }
+            }
+        }
     }
 
     if (mePtr->state == ENTRY_DISABLED) {

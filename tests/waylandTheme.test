@@ -516,6 +516,56 @@ test waylandTheme-6.4 {a segmented control: one edge round the group, no divider
     unset -nocomplain saved s c out scheme contrast sel h x0 xm div prev want ::v ::wt64Done
 } -result {}
 
+# For each entry of a torn-off menu, finds the pixel inside the entry (not
+# on its edges) that differs most in luma from the background of the entry
+# (the color at its left edge).  Returns "dark" when that pixel is darker
+# than the background, else "light".
+proc entryInk {t} {
+    image create photo wtSnap
+    testsnapshot $t wtSnap
+    set out {}
+    set last [$t index end]
+    for {set i 1} {$i <= $last} {incr i} {
+	set y0 [$t yposition $i]
+	set y1 [expr {$i == $last ? [image height wtSnap]
+		: [$t yposition [expr {$i + 1}]]}]
+	lassign [wtSnap get 2 [expr {($y0 + $y1) / 2}]] r g b
+	set bg [expr {0.299*$r + 0.587*$g + 0.114*$b}]
+	set best 0
+	for {set y [expr {$y0 + 2}]} {$y < $y1 - 2} {incr y} {
+	    for {set x 4} {$x < [image width wtSnap] - 4} {incr x} {
+		lassign [wtSnap get $x $y] r g b
+		set d [expr {0.299*$r + 0.587*$g + 0.114*$b - $bg}]
+		if {abs($d) > abs($best)} {
+		    set best $d
+		}
+	    }
+	}
+	lappend out [expr {$best < 0 ? "dark" : "light"}]
+    }
+    image delete wtSnap
+    return $out
+}
+
+test waylandTheme-7.1 {the text of an entry with its own background shows in the dark scheme} -constraints {
+    wayland
+} -setup {
+    set saved [tk::colorscheme]
+    tk::colorscheme dark
+} -body {
+    menu .wt71 -tearoff 1
+    .wt71 add command -label "WWWWWWWW" -background yellow
+    .wt71 add command -label "WWWWWWWW" -background navy
+    set t [tk::TearOffMenu .wt71 10 10]
+    update
+    after 300
+    update
+    entryInk $t
+} -cleanup {
+    destroy .wt71 {*}[lsearch -all -inline [winfo children .] .tearoff*]
+    tk::colorscheme $saved
+} -result {dark light}
+
 # Run BODY in a child process with the variables of the environment in ENV
 # set (a dict; an empty value removes the variable), and give what it
 # prints after "RESULT ".  The child has its own XDG_RUNTIME_DIR and no
