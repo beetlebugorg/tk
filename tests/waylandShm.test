@@ -1,0 +1,99 @@
+# This file is a Tcl script to test the CPU device of the Wayland port
+# (wayland/tkWaylandRenderCPU.c): the wl_shm buffers and their damage.  A
+# compositor can copy only the damaged parts of each new wl_shm buffer into
+# its own copy of the window.  Then each pixel that changed must be in the
+# damage, else the screen shows stale parts of older frames.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2; # needed in mode -singleproc 0
+source [file join [tcltest::configure -testdir] main.tcl]
+
+# The child changes many widgets in 40 steps, with one update for each
+# step, and changes the size of the window once.
+set shmScript {
+    wm geometry . 420x320
+    button .b -text Button
+    label .l -text "Label 0" -relief sunken
+    entry .e
+    ttk::progressbar .p -length 200
+    canvas .c -width 200 -height 120 -background white
+    text .t -width 20 -height 5
+    scale .s -orient horizontal -from 0 -to 100
+    listbox .lb -height 4
+    grid .b .l -sticky ew
+    grid .e .p -sticky ew
+    grid .c .t -sticky nsew
+    grid .s .lb -sticky ew
+    .c create rectangle 10 10 40 40 -fill red -tags r
+    .c create oval 60 20 100 60 -outline blue -width 3 -tags o
+    .c create line 0 100 200 0 -fill green -width 2 -tags ln
+    for {set i 0} {$i < 40} {incr i} {
+	.t insert end "line $i of the text\n"
+	.lb insert end "item $i"
+    }
+    update
+    for {set i 0} {$i < 40} {incr i} {
+	.l configure -text "Label $i"
+	.p configure -value [expr {$i * 2}]
+	.c move r 2 1
+	.c move o -1 1
+	.c coords ln 0 [expr {100 - $i}] 200 $i
+	.t yview scroll 1 units
+	.lb see $i
+	.s set $i
+	.e insert end x
+	event generate .b [expr {$i % 2 ? "<Enter>" : "<Leave>"}]
+	if {$i == 20} {
+	    wm geometry . 460x340
+	}
+	update
+	after 20
+	update
+    }
+    exit
+}
+
+# Runs the child on the CPU device with TK_WAYLAND_DEBUG_SHADOW, and returns
+# the number of presented frames and the number of bad frames.  A frame is
+# bad if the model of the copy of the compositor differs from the frame, or
+# if the wl_shm buffer differs from the frame anywhere.
+proc shmCounts {} {
+    set script [makeFile $::shmScript shm.tcl]
+    set ::env(TK_WAYLAND_RENDERER) cpu
+    set ::env(TK_WAYLAND_DEBUG_SHADOW) 1
+    try {
+	set out [exec [interpreter] $script 2>@1]
+    } finally {
+	unset ::env(TK_WAYLAND_RENDERER) ::env(TK_WAYLAND_DEBUG_SHADOW)
+	removeFile shm.tcl
+    }
+    set frames 0
+    set bad 0
+    foreach line [split $out \n] {
+	if {[regexp {tkWaylandShadow: frame \d+ \d+x\d+ bad (\d+) stale (\d+)} $line -> n m]} {
+	    incr frames
+	    if {$n > 0 || $m > 0} {
+		incr bad
+	    }
+	}
+    }
+    list $frames $bad
+}
+
+test waylandShm-1.1 {each presented frame is in the damage of its buffer} -constraints {
+    wayland
+} -body {
+    lassign [shmCounts] frames bad
+    list [expr {$frames > 10}] $bad
+} -result {1 0}
+
+cleanupTests
+return
+
+# Local Variables:
+# mode: tcl
+# End:

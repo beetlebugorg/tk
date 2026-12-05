@@ -2,7 +2,7 @@
  * tkWaylandMouseEvent.c --
  *
  *	This file implements functions that decode & handle mouse events on
- *	Wayland using GLFW.
+ *	Wayland.
  *
  * Copyright © 2001-2009 Apple Inc.
  * Copyright © 2005-2009 Daniel A. Steffen <das@users.sourceforge.net>
@@ -16,7 +16,6 @@
 
 #include "tkInt.h"
 #include "tkWaylandInt.h"
-#include <GLFW/glfw3.h>
 
 typedef struct {
     unsigned int state;
@@ -39,7 +38,7 @@ TkWindow* tkWaylandLastPointerWinPtr = NULL;
 /*
  * Set when the pointer position was set by an emulated warp (Wayland cannot
  * warp the real pointer).  While set, XQueryPointer reports the emulated
- * position instead of the GLFW cursor position.  Cleared by the next real
+ * position instead of the cursor position.  Cleared by the next real
  * cursor motion.
  */
 
@@ -61,8 +60,8 @@ static void GenerateButtonEvent(MouseEventData *medPtr);
 static void QueueButtonEvent(MouseEventData *medPtr);
 
 /* Global state maintained by notify.c */
-extern unsigned int glfwButtonState;
-extern unsigned int glfwModifierState;
+extern unsigned int tkWlButtonState;
+extern unsigned int tkWlModifierState;
 
 /*
  *----------------------------------------------------------------------
@@ -84,11 +83,11 @@ extern unsigned int glfwModifierState;
 unsigned int
 TkWaylandButtonKeyState(void)
 {
-    /* Use global state updated in callbacks, not glfwGetCurrentContext()
+    /* Use global state updated in callbacks, not TkWlGetCurrentContext()
      * which is NULL during XQueryPointer and during event generate.
      * This is why B1-Motion had state=0 and event-3.1 hung in tkTextSelectTo.
      */
-    return glfwButtonState | glfwModifierState;
+    return tkWlButtonState | tkWlModifierState;
 }
 
 /*
@@ -127,7 +126,7 @@ XQueryPointer(
 
     /*
      * Wayland has no global pointer query. Previously this function
-     * queried glfwGetCursorPos and treated window-relative coords as root,
+     * queried TkWlGetCursorPos and treated window-relative coords as root,
      * overwriting LastRoot and breaking winfo pointerxy / winfo containing
      * which the tooltip uses as a guard. Return the cached LastRoot instead.
      */
@@ -341,7 +340,7 @@ QueueButtonEvent(MouseEventData *medPtr)
  *
  * TkWaylandHandleMouseButton --
  *
- *   GLFW mouse button callback.
+ *   mouse button callback.
  *
  * Results:
  *	None
@@ -354,24 +353,24 @@ QueueButtonEvent(MouseEventData *medPtr)
 
 void
 TkWaylandHandleMouseButton(
-			   GLFWwindow *glfwWindow,
-			   int button, /* GLFW button */
-			   int action, /* GLFW_PRESS/RELEASE */
+			   TkWlWindow *wlWindow,
+			   int button, /* button */
+			   int action, /* TKWL_PRESS/RELEASE */
 			   int mods)
 {
     TkWindow *winPtr;
     double x, y;
 
-    winPtr = TkWaylandGetTkWindow(glfwWindow);
+    winPtr = TkWaylandGetTkWindow(wlWindow);
     if (!winPtr) return;
 
-    glfwGetCursorPos(glfwWindow, &x, &y);
+    TkWlGetCursorPos(wlWindow, &x, &y);
 
     /*
      * Keep the shared pointer state current so that TkGetPointerCoords
      * (winfo pointerxy/pointerx/pointery) reports the real pointer
      * position rather than the stale initial value.
-     * glfwGetCursorPos is window-relative, so add toplevel root
+     * TkWlGetCursorPos is window-relative, so add toplevel root
      * to get emulated root for winfo pointerxy / containing.
      */
     {
@@ -394,22 +393,22 @@ TkWaylandHandleMouseButton(
     med.localY = (int)y;
     med.window = Tk_WindowId((Tk_Window)winPtr);
 
-    if (button == GLFW_MOUSE_BUTTON_LEFT) med.button = 1;
-    else if (button == GLFW_MOUSE_BUTTON_MIDDLE) med.button = 2;
-    else if (button == GLFW_MOUSE_BUTTON_RIGHT) med.button = 3;
+    if (button == TKWL_BUTTON_LEFT) med.button = 1;
+    else if (button == TKWL_BUTTON_MIDDLE) med.button = 2;
+    else if (button == TKWL_BUTTON_RIGHT) med.button = 3;
     else med.button = button + 1;
 
-    med.isPress = (action == GLFW_PRESS);
+    med.isPress = (action == TKWL_PRESS);
 
     /* Update global button state BEFORE queuing so B1-Motion sees Button1Mask. */
     if (med.isPress) {
-	if (med.button == 1) glfwButtonState |= Button1Mask;
-	if (med.button == 2) glfwButtonState |= Button2Mask;
-	if (med.button == 3) glfwButtonState |= Button3Mask;
+	if (med.button == 1) tkWlButtonState |= Button1Mask;
+	if (med.button == 2) tkWlButtonState |= Button2Mask;
+	if (med.button == 3) tkWlButtonState |= Button3Mask;
     } else {
-	if (med.button == 1) glfwButtonState &= ~Button1Mask;
-	if (med.button == 2) glfwButtonState &= ~Button2Mask;
-	if (med.button == 3) glfwButtonState &= ~Button3Mask;
+	if (med.button == 1) tkWlButtonState &= ~Button1Mask;
+	if (med.button == 2) tkWlButtonState &= ~Button2Mask;
+	if (med.button == 3) tkWlButtonState &= ~Button3Mask;
     }
     med.state = TkWaylandButtonKeyState();
 
@@ -428,7 +427,7 @@ TkWaylandHandleMouseButton(
  *
  * TkWaylandHandleMouseMove --
  *
- *   GLFW cursor position callback.
+ *   cursor position callback.
  *
  * Results:
  *	None
@@ -441,11 +440,11 @@ TkWaylandHandleMouseButton(
 
 void
 TkWaylandHandleMouseMove(
-    GLFWwindow *glfwWindow,
+    TkWlWindow *wlWindow,
     double x,
     double y)
 {
-    TkWindow *winPtr = TkWaylandGetTkWindow(glfwWindow);
+    TkWindow *winPtr = TkWaylandGetTkWindow(wlWindow);
     if (!winPtr) return;
 
     /* Real pointer motion supersedes any emulated warp position. */
@@ -456,7 +455,7 @@ TkWaylandHandleMouseMove(
      * TkGetPointerCoords (which just returns tkWaylandLastRootX/Y) reports
      * the initial 200,200 forever, so [winfo pointerxy] and anything built
      * on it (e.g. the tooltip's [winfo containing] guard) is wrong.
-     * glfwGetCursorPos is window-relative, add toplevel root for
+     * TkWlGetCursorPos is window-relative, add toplevel root for
      * emulated root coords.
      */
     {
@@ -475,7 +474,7 @@ TkWaylandHandleMouseMove(
     event.xmotion.display = winPtr->display;
     event.xmotion.window = Tk_WindowId((Tk_Window)winPtr);
     event.xmotion.root = XRootWindow(winPtr->display, 0);
-    event.xmotion.time = (Time)(glfwGetTime() * 1000.0);
+    event.xmotion.time = (Time)(TkWlGetTime() * 1000.0);
     event.xmotion.x = (int)x;
     event.xmotion.y = (int)y;
     {
@@ -842,9 +841,9 @@ TkpSetCapture(TkWindow *winPtr)
     }
     captureWinPtr = (Tk_Window)winPtr;
     /*
-     * Do not change GLFW cursor mode here. Tk grab semantics keep the
+     * Do not change cursor mode here. Tk grab semantics keep the
      * cursor visible and redirect events via captureWinPtr, unlike
-     * GLFW_CURSOR_DISABLED which hides the cursor entirely.
+     * a disabled cursor which hides the cursor entirely.
      */
 }
 /*

@@ -88,6 +88,8 @@ typedef struct {
     GC selTextGC;		/* For drawing selected text. */
     int width;			/* Desired width of window, in characters. */
     int height;			/* Desired height of window, in lines. */
+    int rowPad;			/* Space that the look of the platform adds
+				 * above and below the text of each line. */
     int lineHeight;		/* Number of pixels allocated for each line in
 				 * display. */
     int topIndex;		/* Index of top-most element visible in
@@ -1617,6 +1619,9 @@ ConfigureListbox(
 	Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->borderWidthObj, &borderWidth);
 	Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->highlightWidthObj, &highlightWidth);
 	listPtr->inset = highlightWidth + borderWidth;
+	listPtr->inset += TkpWidgetInnerPad(listPtr->tkwin,
+		TK_WIDGET_BORDER_LISTBOX, listPtr->normalBorder,
+		listPtr->relief, listPtr->borderWidthObj, listPtr->inset);
 
 	/*
 	 * Claim the selection if we've suddenly started exporting it and
@@ -1932,6 +1937,8 @@ DisplayListbox(
     }
     prevSelected = 0;
 
+    Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->borderWidthObj, &borderWidth);
+    Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->highlightWidthObj, &highlightWidth);
     for (i = listPtr->topIndex; i <= limit; i++) {
 	int width = Tk_Width(tkwin);	/* zeroth approx to silence warning */
 
@@ -2000,52 +2007,64 @@ DisplayListbox(
 		    }
 		}
 
-		Tk_Fill3DRectangle(tkwin, pixmap, selectedBg, x, y,
-			width, listPtr->lineHeight, 0, TK_RELIEF_FLAT);
-
 		/*
-		 * Draw beveled edges around the selection, if there are
-		 * visible edges next to this element. Special considerations:
-		 *
-		 * 1. The left and right bevels may not be visible if
-		 *	horizontal scrolling is enabled (the "left" & "right"
-		 *	variables are zero to indicate that the corresponding
-		 *	bevel is visible).
-		 * 2. Top and bottom bevels are only drawn if this is the
-		 *	first or last seleted item.
-		 * 3. If the left or right bevel isn't visible, then the
-		 *	"left" & "right" vars, computed above, have non-zero
-		 *	values that extend the top and bottom bevels so that
-		 *	the mitered corners are off-screen.
+		 * The look of the platform can draw the selection, for
+		 * example as one round fill across the row.  It does so only
+		 * when it gave the rows their padding.
 		 */
 
-		/* Draw left bevel */
-		if (left == 0) {
-		    Tk_3DVerticalBevel(tkwin, pixmap, selectedBg,
-			    x, y, selBorderWidth, listPtr->lineHeight,
-			    1, TK_RELIEF_RAISED);
-		}
-		/* Draw right bevel */
-		if (right == 0) {
-		    Tk_3DVerticalBevel(tkwin, pixmap, selectedBg,
-			    x + width - selBorderWidth, y,
-			    selBorderWidth, listPtr->lineHeight,
-			    0, TK_RELIEF_RAISED);
-		}
-		/* Draw top bevel */
-		if (!prevSelected) {
-		    Tk_3DHorizontalBevel(tkwin, pixmap, selectedBg,
-			    x-left, y, width+left+right,
-			    selBorderWidth,
-			    1, 1, 1, TK_RELIEF_RAISED);
-		}
-		/* Draw bottom bevel */
-		if (i + 1 == (int)listPtr->nElements ||
-			!Tcl_FindHashEntry(listPtr->selection, KEY(i + 1))) {
-		    Tk_3DHorizontalBevel(tkwin, pixmap, selectedBg, x-left,
-			    y + listPtr->lineHeight - selBorderWidth,
-			    width+left+right, selBorderWidth, 0, 0, 0,
-			    TK_RELIEF_RAISED);
+		if (listPtr->rowPad == 0 || !TkpDrawWidgetBorder(tkwin, pixmap,
+			TK_WIDGET_BORDER_LISTROW, selectedBg, listPtr->relief,
+			listPtr->borderWidthObj, borderWidth + highlightWidth,
+			y, Tk_Width(tkwin) - 2 * (borderWidth + highlightWidth),
+			listPtr->lineHeight, (listPtr->flags & GOT_FOCUS) != 0)) {
+    		Tk_Fill3DRectangle(tkwin, pixmap, selectedBg, x, y,
+    			width, listPtr->lineHeight, 0, TK_RELIEF_FLAT);
+
+    		/*
+    		 * Draw beveled edges around the selection, if there are
+    		 * visible edges next to this element. Special considerations:
+    		 *
+    		 * 1. The left and right bevels may not be visible if
+    		 *	horizontal scrolling is enabled (the "left" & "right"
+    		 *	variables are zero to indicate that the corresponding
+    		 *	bevel is visible).
+    		 * 2. Top and bottom bevels are only drawn if this is the
+    		 *	first or last seleted item.
+    		 * 3. If the left or right bevel isn't visible, then the
+    		 *	"left" & "right" vars, computed above, have non-zero
+    		 *	values that extend the top and bottom bevels so that
+    		 *	the mitered corners are off-screen.
+    		 */
+
+    		/* Draw left bevel */
+    		if (left == 0) {
+    		    Tk_3DVerticalBevel(tkwin, pixmap, selectedBg,
+    			    x, y, selBorderWidth, listPtr->lineHeight,
+    			    1, TK_RELIEF_RAISED);
+    		}
+    		/* Draw right bevel */
+    		if (right == 0) {
+    		    Tk_3DVerticalBevel(tkwin, pixmap, selectedBg,
+    			    x + width - selBorderWidth, y,
+    			    selBorderWidth, listPtr->lineHeight,
+    			    0, TK_RELIEF_RAISED);
+    		}
+    		/* Draw top bevel */
+    		if (!prevSelected) {
+    		    Tk_3DHorizontalBevel(tkwin, pixmap, selectedBg,
+    			    x-left, y, width+left+right,
+    			    selBorderWidth,
+    			    1, 1, 1, TK_RELIEF_RAISED);
+    		}
+    		/* Draw bottom bevel */
+    		if (i + 1 == (int)listPtr->nElements ||
+    			!Tcl_FindHashEntry(listPtr->selection, KEY(i + 1))) {
+    		    Tk_3DHorizontalBevel(tkwin, pixmap, selectedBg, x-left,
+    			    y + listPtr->lineHeight - selBorderWidth,
+    			    width+left+right, selBorderWidth, 0, 0, 0,
+    			    TK_RELIEF_RAISED);
+    		}
 		}
 		prevSelected = 1;
 	    } else {
@@ -2095,7 +2114,7 @@ DisplayListbox(
 	textWidth = Tk_TextWidth(listPtr->tkfont, stringRep, stringLen);
 
 	Tk_GetFontMetrics(listPtr->tkfont, &fm);
-	y += fm.ascent + selBorderWidth;
+	y += fm.ascent + selBorderWidth + listPtr->rowPad;
 
 	if (listPtr->justify == TK_JUSTIFY_CENTER) {
 	    x = (Tk_Width(tkwin) - textWidth)/2
@@ -2158,22 +2177,27 @@ DisplayListbox(
 
     Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->borderWidthObj, &borderWidth);
     Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->highlightWidthObj, &highlightWidth);
-    Tk_Draw3DRectangle(tkwin, pixmap, listPtr->normalBorder,
-	    highlightWidth, highlightWidth,
-	    Tk_Width(tkwin) - 2 * highlightWidth,
-	    Tk_Height(tkwin) - 2 * highlightWidth,
-	    borderWidth, listPtr->relief);
-    if (highlightWidth > 0) {
-	GC fgGC, bgGC;
+    if (!TkpDrawWidgetBorder(tkwin, pixmap, TK_WIDGET_BORDER_LISTBOX,
+	    listPtr->normalBorder, listPtr->relief, listPtr->borderWidthObj,
+	    0, 0, Tk_Width(tkwin), Tk_Height(tkwin),
+	    (listPtr->flags & GOT_FOCUS) != 0)) {
+	Tk_Draw3DRectangle(tkwin, pixmap, listPtr->normalBorder,
+		highlightWidth, highlightWidth,
+		Tk_Width(tkwin) - 2 * highlightWidth,
+		Tk_Height(tkwin) - 2 * highlightWidth,
+		borderWidth, listPtr->relief);
+	if (highlightWidth > 0) {
+	    GC fgGC, bgGC;
 
-	bgGC = Tk_GCForColor(listPtr->highlightBgColorPtr, pixmap);
-	if (listPtr->flags & GOT_FOCUS) {
-	    fgGC = Tk_GCForColor(listPtr->highlightColorPtr, pixmap);
-	    Tk_DrawHighlightBorder(tkwin, fgGC, bgGC,
-		    highlightWidth, pixmap);
-	} else {
-	    Tk_DrawHighlightBorder(tkwin, bgGC, bgGC,
-		    highlightWidth, pixmap);
+	    bgGC = Tk_GCForColor(listPtr->highlightBgColorPtr, pixmap);
+	    if (listPtr->flags & GOT_FOCUS) {
+		fgGC = Tk_GCForColor(listPtr->highlightColorPtr, pixmap);
+		Tk_DrawHighlightBorder(tkwin, fgGC, bgGC,
+			highlightWidth, pixmap);
+	    } else {
+		Tk_DrawHighlightBorder(tkwin, bgGC, bgGC,
+			highlightWidth, pixmap);
+	    }
 	}
     }
 #ifndef TK_NO_DOUBLE_BUFFERING
@@ -2251,7 +2275,11 @@ ListboxComputeGeometry(
 
     Tk_GetFontMetrics(listPtr->tkfont, &fm);
     Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->selBorderWidthObj, &selBorderWidth);
-    listPtr->lineHeight = fm.linespace + 1 + 2 * selBorderWidth;
+    listPtr->rowPad = TkpWidgetInnerPad(listPtr->tkwin,
+	    TK_WIDGET_BORDER_LISTROW, listPtr->normalBorder, listPtr->relief,
+	    listPtr->borderWidthObj, selBorderWidth);
+    listPtr->lineHeight = fm.linespace + 1 + 2 * selBorderWidth
+	    + 2 * listPtr->rowPad;
     width = listPtr->width;
     if (width <= 0) {
 	width = (listPtr->maxWidth + listPtr->xScrollUnit - 1)
