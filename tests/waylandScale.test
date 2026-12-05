@@ -300,6 +300,164 @@ test waylandScale-3.3 {a text draws the same after a scroll at scale 1.25 (CPU)}
     scaleResult cpu $scrollScript 0 150
 } -result {0 0 0 0 0 0 0 0 0}
 
+# The child shows a label at scale 1, then gets the scale 1.5.  The width
+# of a text depends on the scale, so the label must take the width of its
+# text at the new scale.  It prints whether the label is as wide as its
+# text, and whether the width of the text changed.
+set measureScript {
+    set s "Fine detail of the folders, and the Airplane mode."
+    label .l -text $s -padx 0 -pady 0 -borderwidth 0 -highlightthickness 0
+    pack .l
+    update
+    after 300
+    update
+    set m1 [font measure TkDefaultFont $s]
+    set r1 [expr {[winfo reqwidth .l] == $m1}]
+    testwaylandscale . 180
+    update
+    after 300
+    update
+    set m2 [font measure TkDefaultFont $s]
+    puts "RESULT $r1 [expr {[winfo reqwidth .l] == $m2}] [expr {$m1 != $m2}]"
+    exit
+}
+
+test waylandScale-4.1 {a label takes the width of its text at a new scale} -constraints {
+    weston
+} -body {
+    scaleResult cpu $measureScript 0 120
+} -result {1 1 1}
+
+# The label measures its text before the first frame, while the window is
+# withdrawn, and the first frame then has the scale 1.5.  The label must
+# take the width of its text at that scale.
+set firstMeasureScript {
+    set s "Fine detail of the folders, and the Airplane mode."
+    wm withdraw .
+    label .l -text $s -padx 0 -pady 0 -borderwidth 0 -highlightthickness 0
+    pack .l
+    update idletasks
+    set m1 [font measure TkDefaultFont $s]
+    testwaylandscale . 180
+    wm deiconify .
+    update
+    after 300
+    update
+    set m2 [font measure TkDefaultFont $s]
+    puts "RESULT [expr {[winfo reqwidth .l] == $m2}] [expr {$m1 != $m2}]"
+    exit
+}
+
+test waylandScale-4.2 {a text measured before the first frame gets the scale of that frame} -constraints {
+    weston
+} -body {
+    scaleResult cpu $firstMeasureScript 0 120
+} -result {1 1}
+
+# Counts the commits of surfaces in the protocol log between the lines
+# MARK1 and MARK2 of the child.
+proc idleCommits {out} {
+    if {![regexp {MARK1(.*)MARK2} $out -> part]} {
+	return "no marks"
+    }
+    return [regexp -all {wl_surface#[0-9]+\.commit\(\)} $part]
+}
+
+# Two toplevels have different scales: 1.5 and the scale 2 of the output.
+# A draw at one scale must not make the widgets measure again, and the
+# windows must not draw again and again while nothing changes.  The wait
+# before MARK1 is longer than the one second that a present can wait for
+# the frame callback of a window that the kiosk shell does not show.
+set twoScalesScript {
+    ttk::label .l -text "Option one and more text"
+    pack .l
+    toplevel .t
+    ttk::label .t.l -text "Second window"
+    pack .t.l
+    update
+    testwaylandscale . 180
+    after 1500 {set ::go 1}
+    vwait ::go
+    puts stderr MARK1
+    after 1000 {set ::go 2}
+    vwait ::go
+    puts stderr MARK2
+    puts "RESULT ok"
+    exit
+}
+
+test waylandScale-4.3 {two toplevels at two scales do not draw while idle} -constraints {
+    weston
+} -body {
+    lassign [scaleResult cpu $twoScalesScript 1 120] res out
+    list $res [idleCommits $out]
+} -result {ok 0}
+
+# An override-redirect toplevel, a tooltip, draws at the scale of its
+# parent from its first frame: its buffer has the size of the popup at
+# the scale 1.5, and nothing draws while it is idle.
+set tooltipScript {
+    label .l -text "A label"
+    pack .l
+    update
+    testwaylandscale . 180
+    update
+    after 300
+    toplevel .tip
+    wm overrideredirect .tip 1
+    label .tip.l -text "The text of a tooltip" -background #ffffe0
+    pack .tip.l
+    wm geometry .tip +20+20
+    after 1500 {set ::go 1}
+    vwait ::go
+    puts stderr MARK1
+    after 1000 {set ::go 2}
+    vwait ::go
+    puts stderr MARK2
+    puts "RESULT [winfo width .tip] [winfo height .tip]"
+    exit
+}
+
+test waylandScale-4.4 {a tooltip draws at the scale of its parent} -constraints {
+    weston
+} -body {
+    lassign [scaleResult cpu $tooltipScript 1 120] res out
+    lassign $res w h
+    # The popup is the last xdg_popup; its buffer is the next wl_buffer.
+    set start [string last get_popup $out]
+    regexp -start $start {create_buffer\(new id wl_buffer#[0-9]+, 0, ([0-9]+), ([0-9]+),} \
+	    $out -> bw bh
+    list [expr {$bw == round($w * 1.5)}] [expr {$bh == round($h * 1.5)}] \
+	    [idleCommits $out]
+} -result {1 1 0}
+
+# An application withdraws "." and shows its widgets in another
+# toplevel.  The scale of that toplevel is the scale of the measures.
+set withdrawnScript {
+    set s "Fine detail of the folders, and the Airplane mode."
+    wm withdraw .
+    toplevel .t
+    label .t.l -text $s -padx 0 -pady 0 -borderwidth 0 -highlightthickness 0
+    pack .t.l
+    update
+    after 300
+    update
+    set m1 [font measure TkDefaultFont $s]
+    testwaylandscale .t 180
+    update
+    after 300
+    update
+    set m2 [font measure TkDefaultFont $s]
+    puts "RESULT [expr {[winfo reqwidth .t.l] == $m2}] [expr {$m1 != $m2}]"
+    exit
+}
+
+test waylandScale-4.5 {a withdrawn main window: a shown toplevel gives the scale} -constraints {
+    weston
+} -body {
+    scaleResult cpu $withdrawnScript 0 120
+} -result {1 1}
+
 cleanupTests
 return
 

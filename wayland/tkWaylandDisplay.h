@@ -55,6 +55,9 @@ struct TkWlWindow {
 				 * or 0 before the compositor sent one. */
     char *title;
     char *appId;
+    struct TkWlWindow *scaleParent;
+				/* A hidden window that draws for a popup
+				 * takes the scale of this window, or NULL. */
     int minWidth, minHeight;	/* Size limits, or TKWL_DONT_CARE. */
     int maxWidth, maxHeight;
     int aspectNumer, aspectDenom;
@@ -292,6 +295,10 @@ MODULE_SCOPE void	TkWlSetWindowMonitor(TkWlWindow *window,
 			    TkWlOutput *output, int x, int y, int width,
 			    int height, int refreshRate);
 MODULE_SCOPE TkWlOutput *TkWlGetWindowMonitor(TkWlWindow *window);
+MODULE_SCOPE int	TkWlTestSetWindowScale(TkWlWindow *window,
+			    int scale120);
+MODULE_SCOPE void	TkWlSetWindowScaleParent(TkWlWindow *window,
+			    TkWlWindow *parent);
 MODULE_SCOPE void	TkWlApplyBufferScale(TkWlWindow *window);
 MODULE_SCOPE void	TkWlSetWindowTitle(TkWlWindow *window,
 			    const char *title);
