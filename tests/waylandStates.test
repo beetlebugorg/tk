@@ -168,14 +168,14 @@ proc ::states::row {name kind create states} {
 ::states::row TButton {text round} {ttk::button %W -text Button} $::states::ttkButton
 ::states::row Derived.TButton {text round} {ttk::button %W -text Apply -style States.TButton} \
 	$::states::ttkButton
-::states::row Toolbutton {text round} {ttk::checkbutton %W -text Tool -style Toolbutton -variable ::states::v(%W)} \
+::states::row Toolbutton {text round} {ttk::checkbutton %W -text Tool -style Toolbutton -variable ::states::v(%W); set ::states::v(%W) 0} \
 	[dict merge $::states::ttkButton {selected {%W state selected}}]
-::states::row TCheckbutton text {ttk::checkbutton %W -text Check -variable ::states::v(%W)} \
+::states::row TCheckbutton text {ttk::checkbutton %W -text Check -variable ::states::v(%W); set ::states::v(%W) 0} \
 	[dict merge $::states::ttkButton {selected {%W state selected}
 	    alternate {%W state alternate}}]
-::states::row Switch {text round} {ttk::checkbutton %W -text Switch -style Switch.TCheckbutton -variable ::states::v(%W)} \
+::states::row Switch {text round} {ttk::checkbutton %W -text Switch -style Switch.TCheckbutton -variable ::states::v(%W); set ::states::v(%W) 0} \
 	[dict merge $::states::ttkButton {selected {%W state selected}}]
-::states::row TRadiobutton text {ttk::radiobutton %W -text Radio -value 1 -variable ::states::v(%W)} \
+::states::row TRadiobutton text {ttk::radiobutton %W -text Radio -value 1 -variable ::states::v(%W); set ::states::v(%W) 0} \
 	[dict merge $::states::ttkButton {selected {%W state selected}
 	    alternate {%W state alternate}}]
 ::states::row TMenubutton {text round} {ttk::menubutton %W -text Menu} \
@@ -198,7 +198,7 @@ proc ::states::row {name kind create states} {
     focus {focus -force %W; event generate %W <<TraverseIn>>}
     disabled {%W state disabled}
 }
-::states::row TScrollbar {graphic round} {ttk::scrollbar %W -orient horizontal; %W set 0.2 0.6} {
+::states::row TScrollbar {graphic round} {ttk::scrollbar %W -orient horizontal; %W set 0.2 0.6; pack configure %W -fill x -ipadx 40} {
     normal {}
     hover {%W state {active hover}}
     pressed {%W state pressed}
