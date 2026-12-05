@@ -1760,6 +1760,7 @@ TkWmMapWindow(TkWindow *winPtr)
         mapEvent.xmap.window = Tk_WindowId((Tk_Window)winPtr);
         mapEvent.xmap.override_redirect = winPtr->atts.override_redirect;
         Tk_HandleEvent(&mapEvent);
+        TkWaylandMenubarMapped(winPtr);
 
         /*
          * Tk_MapWindow never calls XMapWindow for a toplevel, so nothing

@@ -2160,6 +2160,47 @@ TkpGetEventTime(void)
 }
 
 /*
+ *----------------------------------------------------------------------
+ *
+ * TkWlTestKey --
+ *
+ *	For the command testwaylandkey of tkTest.c.  Sends a press and a
+ *	release of the key with the evdev code "code" to the toplevel of
+ *	tkwin, through the same path as a key of the compositor: the
+ *	menubar keys (F10, Alt), the keys of an open menu, and the events of
+ *	Tk.  "mods" is the mask of TKWL_MOD_* bits.
+ *
+ * Results:
+ *	1, or 0 when the toplevel has no Wayland window.
+ *
+ * Side effects:
+ *	The effects of the key.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkWlTestKey(
+    Tk_Window tkwin,
+    int code,
+    int mods)
+{
+    TkWlWindow *wlWindow;
+
+    while (!Tk_IsTopLevel(tkwin) && Tk_Parent(tkwin) != NULL) {
+	tkwin = Tk_Parent(tkwin);
+    }
+    wlWindow = TkWaylandGetWlWindow((TkWindow *) tkwin);
+    if (wlWindow == NULL) {
+	return 0;
+    }
+    TkWaylandKeyCallback(wlWindow, 0, code, TKWL_PRESS, mods);
+    TkWaylandKeyCallback(wlWindow, 0, code, TKWL_RELEASE, mods);
+    TkWaylandUpdateKeyboardModifiers(0);
+    return 1;
+}
+
+/*
  * Local Variables:
  * mode: c
  * c-basic-offset: 4
