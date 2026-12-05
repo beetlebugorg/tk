@@ -415,6 +415,35 @@ main:has(> .tl) { max-width: 100em; }
 .dlbs .dlp { margin-left: .2rem; }
 .tlki { white-space: nowrap; }
 
+/* the rail: a fixed geometry; the content never sizes it */
+@media (min-width: 60em) {
+  .rail { position: static; height: auto; }
+  .rail .pv { position: fixed; top: 12rem; height: 30rem; width: 30rem; }
+}
+.rail .pv { display: grid; grid-template-rows: 1.6em minmax(0, 1fr) 3.2em 1.5em; gap: .4rem; overflow: hidden; }
+.pv.fade { animation: none; }
+.pvh { margin: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.6em; }
+.pvslots { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; min-height: 0; }
+.pvs { display: grid; grid-template-rows: 1.5em minmax(0, 1fr); min-height: 0; }
+.pvw, .pvmsg { position: absolute; inset: 0; }
+.pvl { font-weight: 700; font-size: 0.9375rem; line-height: 1.5em; }
+.pvbox { min-height: 0; background: var(--bg2, rgba(127,127,127,.08)); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; }
+.pvbox img { display: block; width: 100%; height: 100%; object-fit: scale-down; object-position: center; border: 0; background: none; max-width: none; max-height: none; }
+.pvmsg { display: flex; align-items: center; justify-content: center; text-align: center; padding: 1rem; background: var(--bg2, rgba(127,127,127,.08)); border: 1px dashed var(--line); border-radius: 8px; }
+.pvmsg p { margin: 0; color: var(--mu); font-size: 1.1rem; }
+.pvcap { margin: 0; font-weight: 600; line-height: 1.6em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pvnote { margin: 0; font-size: 0.9375rem; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.5em; }
+.pv[data-kind="pair"] .pvw, .pv[data-kind="pair"] .pvmsg { visibility: hidden; }
+.pv[data-kind="one"] .pvb, .pv[data-kind="one"] .pva, .pv[data-kind="one"] .pvmsg { visibility: hidden; }
+.pv[data-kind="none"] .pvb, .pv[data-kind="none"] .pva, .pv[data-kind="none"] .pvw { visibility: hidden; }
+.pv[data-kind="one"] .pvw { background: var(--card); }
+@media (min-width: 60em) { .wgrid { grid-template-columns: minmax(0, 56fr) minmax(0, 44fr); gap: 2rem; } }
+.rail .pv { padding: .75rem; grid-template-rows: 1.6em minmax(0, 1fr) 2.9em 1.4em; gap: .35rem; }
+.pvcap { font-size: 0.9rem; }
+.pvnote { font-size: 0.9rem; }
+.pvslots { gap: .35rem; }
+@media (min-width: 60em) { html.js .side-btn { display: none !important; } }
+
 /* Diagrams: the shared rules of the slides, scoped */
 .deck {
   --ink: #161B22;

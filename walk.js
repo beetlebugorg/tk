@@ -35,29 +35,44 @@
   var loaded = {};
   function pre(f) { if (f && !loaded[f]) { var im = new Image(); im.src = 'img/' + f; loaded[f] = im; } }
   function preload(i) { [i - 1, i + 1].forEach(function (k) { var st = pvd[ids[k]]; if (!st) return; if (st.ps) { pre(st.ps[0].b); pre(st.ps[0].a); } else pre(st.a); }); }
-  function setImg(fig, f, w, h, dd, alt) {
-    var im = fig.querySelector('img');
-    im.src = 'img/' + f; im.alt = alt;
-    if (dd === 1 || /\.svg$/.test(f)) im.removeAttribute('srcset'); else im.srcset = 'img/' + f + ' ' + dd + 'x';
-    im.width = Math.round(w / dd); im.height = Math.round(h / dd);
-    im.style.maxWidth = 'min(100%, ' + Math.round(w / dd) + 'px)';
+  // The rail has a fixed geometry: it is measured on resize only, never per step.
+  var aside = d.querySelector('.rail'), tlkey = d.querySelector('.tlkey');
+  function sizeRail() {
+    if (!rail) return;
+    if (getComputedStyle(aside).display === 'none') return;
+    var ar = aside.getBoundingClientRect(), kb = tlkey.getBoundingClientRect().bottom + scrollY;
+    var top = Math.round(Math.max(kb, hdr.offsetHeight + tlbar.offsetHeight) + 8);
+    var max = 56 * parseFloat(getComputedStyle(d.documentElement).fontSize);
+    var s = rail.style;
+    s.top = top + 'px'; s.left = Math.round(ar.left) + 'px'; s.width = Math.round(ar.width) + 'px';
+    s.height = Math.round(Math.min(innerHeight - top - 16, max)) + 'px';
   }
+  sizeRail(); addEventListener('resize', sizeRail); addEventListener('load', sizeRail);
+  var ver = 0;
+  function srcOf(f, dd) { var u = 'img/' + f; return { src: u, srcset: dd > 1 && !/\.svg$/.test(f) ? u + ' ' + dd + 'x' : '' }; }
   function railShow(i, k) {
     if (!rail) return;
     var st = pvd[ids[i]]; if (!st) return;
-    var b = rail.querySelector('.pvb'), a = rail.querySelector('.pva'), none = rail.querySelector('.pvnone'), cap = rail.querySelector('.pvcap');
-    rail.classList.remove('fade'); void rail.offsetWidth; if (!still) rail.classList.add('fade');
-    if (st.kind === 'none') { b.hidden = a.hidden = true; none.hidden = false; none.textContent = st.cap; cap.textContent = ''; return; }
-    none.hidden = true;
-    if (st.kind === 'one') {
-      b.hidden = true; a.hidden = false; cap.textContent = st.cap;
-      a.querySelector('.pval').textContent = st.lab; a.querySelector('.anote').hidden = true;
-      setImg(a, st.a, st.w, st.h, st.d, st.cap); return;
-    }
-    var p = st.ps[k || 0];
-    b.hidden = a.hidden = false; cap.textContent = p.cap;
-    a.querySelector('.pval').textContent = 'After'; a.querySelector('.anote').hidden = false;
-    setImg(b, p.b, p.w, p.h, p.d, 'Before: ' + p.cap); setImg(a, p.a, p.w, p.h, p.d, 'After: ' + p.cap);
+    var v = ++ver, jobs = [], q = function (sel) { return rail.querySelector(sel); };
+    var p = st.kind === 'pair' ? st.ps[k || 0] : null;
+    var want = [];
+    if (p) { want.push([q('.pvb img'), p.b, p.d, 'Before: ' + p.cap], [q('.pva img'), p.a, p.d, 'After: ' + p.cap]); }
+    else if (st.kind === 'one') want.push([q('.pvw img'), st.a, st.d, st.cap]);
+    want.forEach(function (w) {
+      var t = new Image(), s = srcOf(w[1], w[2]);
+      if (s.srcset) t.srcset = s.srcset; t.src = s.src;
+      jobs.push((t.decode ? t.decode() : Promise.resolve()).catch(function () { }).then(function () { return [w, s]; }));
+    });
+    Promise.all(jobs).then(function (done) {
+      if (v !== ver) return;
+      done.forEach(function (x) { var im = x[0][0]; im.srcset = x[1].srcset; im.src = x[1].src; im.alt = x[0][3]; });
+      rail.dataset.kind = st.kind;
+      q('.pvh').textContent = st.head;
+      q('.pvcap').textContent = p ? p.cap : st.kind === 'one' ? st.cap : '';
+      q('.pvmsg p').textContent = st.kind === 'none' ? st.cap : '';
+      q('.pvnote').textContent = p ? 'After: from the build before the review fixes.' : '';
+      if (st.kind === 'one') q('.pvw .pvl').textContent = st.lab;
+    });
   }
   d.addEventListener('click', function (e) {
     var bt = e.target.closest && e.target.closest('.pvbtn'); if (!bt) return;
