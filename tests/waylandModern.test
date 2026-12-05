@@ -261,6 +261,41 @@ proc waitDraw {} {
     vwait ::lookDone
 }
 
+test waylandModern-8.1 {the focus ring of a segmented control goes round the whole group} -constraints {
+    modern
+} -setup {
+    frame .seg -padx 10 -pady 10
+    pack .seg
+    set ::segv b
+    foreach v {a b c} {
+	radiobutton .seg.$v -text "Item $v" -indicatoron 0 -variable ::segv \
+	    -value $v
+	pack .seg.$v -side left
+    }
+    focus -force .seg.c
+    waitDraw
+    image create photo segShot
+} -body {
+    set ring [optRgb .seg.a ringColor]
+    set out {}
+    foreach v {a b c} {
+	testsnapshot .seg.$v segShot
+	set w [image width segShot]
+	# The ring is on the top row of each segment, and not in the
+	# middle row between two segments.
+	lappend out [nearRgb [segShot get [expr {$w / 2}] 0] $ring]
+	if {$v ne "a"} {
+	    set h [image height segShot]
+	    lappend out [nearRgb [segShot get 0 [expr {$h / 2}]] $ring]
+	}
+    }
+    set out
+} -cleanup {
+    image delete segShot
+    destroy .seg
+    unset -nocomplain ::segv ring out
+} -result {1 1 0 1 0}
+
 test waylandModern-8.2 {a pressed button has the accent fill, as a pressed ttk button} -constraints {
     modern
 } -setup {

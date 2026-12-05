@@ -2118,6 +2118,13 @@ Tk's canvas widget is a blatant ripoff of ideas from Joel Bartlett's
 environment and preceded canvases by a year or two. Its simple
 mechanisms for placing and animating graphical objects inspired the
 functions of canvases.
+.SH "PLATFORM NOTES"
+.PP
+On Wayland, while the ttk theme \fBmodern\fR is in use with a dark color
+scheme, a canvas with the default \fB\-background\fR draws a text or a line
+item with the default \fB\-fill\fR in the text color of the theme, not in
+black. The value of \fB\-fill\fR does not change: \fBitemcget\fR and
+\fBpostscript\fR give black. See \fBcolorscheme\fR(n).
 .SH "SEE ALSO"
 bind(n), font(n), image(n), scrollbar(n)
 .SH KEYWORDS
