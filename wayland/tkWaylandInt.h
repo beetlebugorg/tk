@@ -18,7 +18,6 @@
 #include "tkInt.h"
 #include "tkUnixInt.h"
 #include "tkFont.h"
-#include <GLES3/gl3.h>
 #include <xkbcommon/xkbcommon.h>
 #include "tkWaylandDisplay.h"
 #include "tkIntPlatDecls.h"
@@ -36,20 +35,10 @@ extern sd_bus *ibus_bus;
 #endif
 
 /*
- * NanoVG headers - MUST be included before any usage of NVGcontext or NVGcolor.
+ * The renderer interface.  Only the renderer files include NanoVG and the
+ * headers of OpenGL ES and EGL.
  */
-#define NANOVG_GLES3 1
-#include "nanovg.h"
 #include "tkWaylandRender.h"
-#include "nanovg_gl.h"
-#include "nanovg_gl_utils.h"
-
-typedef struct NVGLUframebuffer NVGLUframebuffer;
-
-/* Forward declarations for utils. */
-NVGLUframebuffer* nvgluCreateFramebuffer(NVGcontext* ctx, int w, int h, int imageFlags);
-void nvgluBindFramebuffer(NVGLUframebuffer* fb);
-void nvgluDeleteFramebuffer(NVGLUframebuffer* fb);
 
 /*
  * Opaque forward declaration for the Wayland subsurface popup primitive
@@ -128,11 +117,11 @@ typedef struct WaylandFtFace {
 } WaylandFtFace;
 
 /*
- * Per-NVG-context font registration.
- * NanoVG font IDs are context-local.
+ * Per-renderer font registration.
+ * NanoVG font IDs are local to the NanoVG context of a renderer.
  */
 typedef struct NvgFontContext {
-    NVGcontext *vg;
+    TkWlRenderer *vg;
     int fontId;
     struct NvgFontContext *next;
 } NvgFontContext;
@@ -250,36 +239,6 @@ MODULE_SCOPE int TkWaylandClusterBoundaryAtOrBefore(Tk_Font tkfont,
 /*
  *----------------------------------------------------------------------
  *
- * Core Context Structure
- *
- *	Global state for the Wayland backend.
- *	This structure holds the shared GL context window, the global
- *	NanoVG context, and state tracking for nested drawing operations.
- *
- *----------------------------------------------------------------------
- */
-
-typedef struct TkWaylandContext {
-    TkWlWindow *mainWindow;      /* Hidden shared context window - all
-                                   * application windows share this context */
-    NVGcontext *vg;               /* Global NanoVG context - created once
-                                   * and shared by all windows */
-    int initialized;              /* Wayland initialized flag - 1 if TkWlInit()
-                                   * has been called successfully */
-    /* The rest of these fields are probably not needed, but leave just in case. */
-    int nvgFrameActive;           /* Flag indicating if a NanoVG frame is
-                                   * currently active */
-    TkWlWindow *activeWindow;     /* Window that has the current active
-                                   * NanoVG frame (if any) */
-    int fbWidth;                  /* Framebuffer width of mainWindow
-                                   * (cached for performance) */
-    int fbHeight;                 /* Framebuffer height of mainWindow
-                                   * (cached for performance) */
-} TkWaylandContext;
-
-/*
- *----------------------------------------------------------------------
- *
  * WmAttributes – per-window wm attribute state.
  *
  *----------------------------------------------------------------------
@@ -324,7 +283,7 @@ extern const char *const WmAttributeNames[];
 typedef struct TkWlInfo {
     TkWlWindow *wlWindow;
     TkWindow *winPtr;
-    NVGcontext *vg;
+    TkWlRenderer *r;		/* The renderer of the window. */
     unsigned int flags;
     int damageCount;		/* Number of rectangles in damage. */
     XRectangle damage[TKWL_MAX_DAMAGE];
@@ -348,8 +307,7 @@ typedef struct TkWlInfo {
  */
 
 typedef struct {
-    NVGcontext *vg;          /* NanoVG context for this draw */
-    TkWlRenderer *r;         /* The renderer of vg (tkWaylandRender.h). */
+    TkWlRenderer *r;         /* The renderer of this draw. */
     Drawable    drawable;    /* Target drawable */
     TkWlWindow *wlWindow;  /* Associated Wayland window */
     int         width;       /* Drawable width */
@@ -358,7 +316,7 @@ typedef struct {
     int         offsetY;     /* Offset of child widget */
     int         nestedFrame; /* Frame within frame */
     int         isPixmap;   /* Set to 1 if drawing to an off-screen FBO, 0 for Window */
-    GLuint      pixmapFbo;  /* Stores the active Pixmap FBO handle id */
+    TkWlTarget *target;     /* The target of the draw. */
     void		*winPtr;    /* TkWindow pointer. */
 } TkWaylandDrawingContext;
 
@@ -397,24 +355,24 @@ typedef struct TkWaylandGC {
  *
  * Pixmap Structure
  *
- *	A Pixmap is a wrapper for an NVGLUframebuffer, with optional
+ *	A Pixmap is a wrapper for a target of a renderer, with optional
  *	storage for 1‑bit bitmap data used by XCopyPlane.
  *
  *----------------------------------------------------------------------
  */
 
 typedef struct TkWaylandPixmap {
-    NVGLUframebuffer *fb;           /* OpenGL framebuffer object */
-    TkWlWindow *wlWindow;         /* Window whose GL context owns the fbo */
+    TkWlTarget *target;             /* The pixels of the pixmap. */
+    TkWlWindow *wlWindow;         /* Window whose renderer owns the target */
     int width;                      /* Pixmap width in pixels */
     int height;                     /* Pixmap height in pixels */
     int depth;                      /* Pixel depth (1 for bitmaps, 24/32 for colour) */
     int isBitmap;                   /* 1 if this is a 1‑bit bitmap pixmap */
     unsigned char *bitmapData;      /* Stored bitmap bits (only for isBitmap) */
     int bitmapBytesPerLine;         /* Bytes per row in bitmapData */
-    int stippleImage;               /* Cached NanoVG stipple mask image id
+    int stippleImage;               /* Cached stipple mask image id
                                      * (0 = none); see TkWaylandGetStippleImage */
-    NVGcontext *stippleVg;          /* NanoVG context that owns stippleImage */
+    TkWlRenderer *stippleVg;        /* The renderer that owns stippleImage */
 } TkWaylandPixmap;
 
 /*
@@ -435,7 +393,7 @@ MODULE_SCOPE void TkWaylandSetBitmapData(
     int height);
 
 /* Stippling (X11 FillStippled / FillOpaqueStippled) support. */
-MODULE_SCOPE int   TkWaylandGetStippleImage(NVGcontext *vg,
+MODULE_SCOPE int   TkWaylandGetStippleImage(TkWlRenderer *r,
                        TkWaylandPixmap *pixmapPtr);
 MODULE_SCOPE void  TkWaylandFreeStippleImage(TkWaylandPixmap *pixmapPtr);
 MODULE_SCOPE float TkWaylandStippleDensity(GC gc);
@@ -445,7 +403,7 @@ MODULE_SCOPE float TkWaylandStippleDensity(GC gc);
  *
  * The TkWindow structure contains a pointer to a struct TkWindowPrivate for
  * storing information specific to a port of Tk.  We use it for the Wayland client and
- * OpenGL objects associated to the window and for storing a string
+ * the backing store of the window and for storing a string
  * for TkpGetString.
  *
  *----------------------------------------------------------------------
@@ -463,16 +421,14 @@ typedef struct {
 
 typedef struct TkWindowPrivate {
     TkWlWindow *wlWindow;
-    NVGLUframebuffer *fb;
+    TkWlTarget *target;		/* The backing store of a toplevel. */
     Tcl_DString pendingText;
     /* Support for subwindow clipping. */
     clipRect *clipRectBuffer;
     int clipRectBufferSize;
     int clipRectCount;
-    GLuint clipVAO;
-    GLuint clipVBO;
-    GLuint clipShader;
-    GLint fbSizeUniform;
+    TkWlRect *maskRects;	/* The clip mask: the clip rectangles and */
+    int maskRectCount;		/* the parts outside the bounds. */
     int flags;
     int clipDirty;
     Window container;		/* ID of the window whose clipping rectangles
@@ -481,10 +437,6 @@ typedef struct TkWindowPrivate {
 				 * destroyed: see TkWaylandGetContainer. */
     clipRect containerRect;
     clipRect boundsRect;
-    GLuint scrollScratchFBO;
-    GLuint scrollScratchTex;
-    int scrollScratchW;
-    int scrollScratchH;
 } TkWlWindowData;
 
 /*
@@ -634,11 +586,11 @@ MODULE_SCOPE void        TkWaylandResizeWindow(TkWlWindow *w,
 
 MODULE_SCOPE int         TkWaylandBeginDraw(Drawable drawable, GC gc, TkWaylandDrawingContext *dcPtr);
 MODULE_SCOPE void        TkWaylandEndDraw(TkWaylandDrawingContext *dcPtr);
-MODULE_SCOPE NVGcontext *TkWaylandGetNVGContext(Drawable drawable);
-MODULE_SCOPE NVGcontext *TkWaylandGetNVGContextForMeasure(void);
+MODULE_SCOPE TkWlRenderer *TkWaylandGetRenderer(Drawable drawable);
+MODULE_SCOPE TkWlRenderer *TkWaylandGetRendererForMeasure(void);
 MODULE_SCOPE void        TkWaylandFlushConfigures(void);
 MODULE_SCOPE int         tkWaylandServerDecorations;
-MODULE_SCOPE void        createClipShaders(TkWindow *winPtr);
+MODULE_SCOPE void        tkWaylandInitClipMask(TkWindow *winPtr);
 
 /*
  *----------------------------------------------------------------------
@@ -718,7 +670,7 @@ extern sd_bus *ibus_bus;
  */
 
 /* Ensure all faces of a font are loaded into NanoVG and return primary ID. */
-MODULE_SCOPE int EnsureNvgFont(WaylandFont *fontPtr, NVGcontext *vg);
+MODULE_SCOPE int EnsureNvgFont(WaylandFont *fontPtr, TkWlRenderer *vg);
 
 /* Shape a string into a ShapedGlyphBuffer with full HarfBuzz + Bidi support. */
 MODULE_SCOPE bool WaylandShaper_ShapeString(
@@ -734,7 +686,7 @@ MODULE_SCOPE void WaylandShaper_Init(WaylandShaper *s);
 
 /* Destroy a shaper structure and free resources. */
 MODULE_SCOPE void WaylandShaper_Destroy(WaylandShaper *s);
-MODULE_SCOPE void TkWaylandFontContextDestroyed(NVGcontext *vg);
+MODULE_SCOPE void TkWaylandFontContextDestroyed(TkWlRenderer *vg);
 
 /* Get the pixel size of a WaylandFont. */
 MODULE_SCOPE int TkpGetFontPixelSize(Tk_Font tkfont);
@@ -748,14 +700,9 @@ MODULE_SCOPE int TkpGetFontPixelSize(Tk_Font tkfont);
  *----------------------------------------------------------------------
  */
 
-MODULE_SCOPE NVGcolor TkWaylandXColorToNVG(XColor *xcolor);
-MODULE_SCOPE NVGcolor TkWaylandPixelToNVG(unsigned long pixel);
 MODULE_SCOPE TkWlColor TkWaylandPixelToColor(unsigned long pixel);
 MODULE_SCOPE TkWlColor TkWaylandXColorToColor(XColor *xcolor);
 MODULE_SCOPE void TkWaylandRApplyGC(TkWlRenderer *r, GC gc);
-MODULE_SCOPE TkWlRenderer *TkWlNVGRenderer(NVGcontext *vg);
-MODULE_SCOPE NVGcontext *TkWlNVGContext(TkWlRenderer *r);
-MODULE_SCOPE void     TkWaylandApplyGC(NVGcontext *vg, GC gc);
 
 /*
  *----------------------------------------------------------------------
@@ -839,7 +786,7 @@ MODULE_SCOPE void TkWaylandSubsurfacePlaceAbove(
 MODULE_SCOPE int TkWaylandPopupResize(TkWaylandPopup *popup, int width, int height);
 
 /* Rendering. */
-MODULE_SCOPE NVGcontext *TkWaylandPopupGetNVGContext(TkWaylandPopup *popup);
+MODULE_SCOPE TkWlRenderer *TkWaylandPopupGetRenderer(TkWaylandPopup *popup);
 MODULE_SCOPE int          TkWaylandPopupBeginDraw(TkWaylandPopup *popup);
 MODULE_SCOPE void         TkWaylandPopupEndDraw(TkWaylandPopup *popup);
 MODULE_SCOPE void         TkWaylandPopupDrawBorderWithShadow(TkWaylandPopup *popup);

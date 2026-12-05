@@ -109,23 +109,23 @@ MenuIndicatorSize(int isCheck, int entryHeight)
 
 MODULE_SCOPE int TkWaylandPopupBeginDraw(TkWaylandPopup *popup);
 MODULE_SCOPE void TkWaylandPopupEndDraw(TkWaylandPopup *popup);
-MODULE_SCOPE NVGcontext* TkWaylandPopupGetNVGContext(TkWaylandPopup *popup);
+MODULE_SCOPE TkWlRenderer* TkWaylandPopupGetRenderer(TkWaylandPopup *popup);
 MODULE_SCOPE void TkWaylandPopupGetSize(TkWaylandPopup *popup, int *width, int *height);
 MODULE_SCOPE int TkWaylandPopupResize(TkWaylandPopup *popup, int width, int height);
 MODULE_SCOPE TkWaylandPopup* TkWaylandSubsurfaceCreate(TkWlWindow *window, int x, int y, int width, int height);
 MODULE_SCOPE void TkWaylandSubsurfacePlaceAbove(TkWaylandPopup *popup, TkWaylandPopup *above);
 MODULE_SCOPE void TkWaylandPopupDestroy(TkWaylandPopup *popup);
-MODULE_SCOPE int EnsureNvgFont(WaylandFont *fontPtr, NVGcontext *vg);
+MODULE_SCOPE int EnsureNvgFont(WaylandFont *fontPtr, TkWlRenderer *vg);
 MODULE_SCOPE TkWlWindow* TkWaylandGetWlWindow(TkWindow *winPtr);
 MODULE_SCOPE TkWaylandPopup *TkWaylandFindMenubarPopup(Tk_Window menubarWin);
 MODULE_SCOPE void TkpDisplayMenuButton(void *clientData);
-MODULE_SCOPE NVGcontext* TkWaylandGetNVGContext(Drawable d);
-MODULE_SCOPE NVGcolor TkWaylandXColorToNVG(XColor *xcolor);
-MODULE_SCOPE NVGcolor TkWaylandPixelToNVG(unsigned long pixel);
+MODULE_SCOPE TkWlRenderer* TkWaylandGetRenderer(Drawable d);
+MODULE_SCOPE TkWlColor TkWaylandXColorToColor(XColor *xcolor);
+MODULE_SCOPE TkWlColor TkWaylandPixelToColor(unsigned long pixel);
 MODULE_SCOPE void TkWaylandMenubarDestroy(TkWindow *winPtr);
-MODULE_SCOPE int TkWaylandLoadNamedFontIntoContext(NVGcontext *vg, const char *tkFontName);
-MODULE_SCOPE void TkWaylandDrawMenuText(NVGcontext *vg, Tk_Font tkfont,
-                float x, float y, const char *text, int len, NVGcolor color);
+MODULE_SCOPE int TkWaylandLoadNamedFontIntoContext(TkWlRenderer *rd, const char *tkFontName);
+MODULE_SCOPE void TkWaylandDrawMenuText(TkWlRenderer *rd, Tk_Font tkfont,
+                float x, float y, const char *text, int len, TkWlColor color);
 MODULE_SCOPE void TkWaylandPopupDrawBorderWithShadow(TkWaylandPopup *popup);
 MODULE_SCOPE int TkWaylandMenubarActivateFirst(TkWindow *winPtr);
 MODULE_SCOPE void TkWaylandMenubarMove(TkWindow *winPtr, int direction);
@@ -219,8 +219,8 @@ static int MenuInteractiveDepth(void);
 static int MenuScrollBy(int level, int delta);
 static void MenuEnsureActiveVisible(TkMenu *menuPtr);
 static int MenuTranslateYForHitTest(MenuStackEntry *entry, int y);
-static void MenuDrawScrollIndicators(NVGcontext *vg, MenuStackEntry *entry,
-    NVGcolor bgColor);
+static void MenuDrawScrollIndicators(TkWlRenderer *rd, MenuStackEntry *entry,
+    TkWlColor bgColor);
 
 /* Menu helpers. */
 static void SetHelpMenu(TkMenu *menuPtr);
@@ -239,28 +239,28 @@ static void GetMenuLabelGeometry(TkMenuEntry *mePtr, Tk_Font tkfont,
 
 /* Drawing helpers. */
 static void DrawMenuEntryBackground(TkMenu *menuPtr, TkMenuEntry *mePtr,
-    NVGcontext *vg, Tk_3DBorder activeBorder, Tk_3DBorder bgBorder,
+    TkWlRenderer *rd, Tk_3DBorder activeBorder, Tk_3DBorder bgBorder,
     int x, int y, int width, int height);
 static void DrawMenuEntryAccelerator(TkMenu *menuPtr, TkMenuEntry *mePtr,
-    NVGcontext *vg, Tk_Font tkfont, const Tk_FontMetrics *fmPtr,
+    TkWlRenderer *rd, Tk_Font tkfont, const Tk_FontMetrics *fmPtr,
     Tk_3DBorder activeBorder, Tk_3DBorder bgBorder,
     int x, int y, int width, int height, bool drawArrow,
-    NVGcolor textColor);
+    TkWlColor textColor);
 static void DrawMenuEntryIndicator(TkMenu *menuPtr, TkMenuEntry *mePtr,
-    NVGcontext *vg, Tk_3DBorder border, XColor *indicatorColor,
+    TkWlRenderer *rd, Tk_3DBorder border, XColor *indicatorColor,
     XColor *disableColor, Tk_Font tkfont, const Tk_FontMetrics *fmPtr,
-    int x, int y, int width, int height, NVGcolor textColor);
+    int x, int y, int width, int height, TkWlColor textColor);
 static void DrawMenuSeparator(TkMenu *menuPtr, TkMenuEntry *mePtr,
-    NVGcontext *vg, Tk_Font tkfont, const Tk_FontMetrics *fmPtr,
+    TkWlRenderer *rd, Tk_Font tkfont, const Tk_FontMetrics *fmPtr,
     int x, int y, int width, int height);
 static void DrawMenuEntryLabel(TkMenu *menuPtr, TkMenuEntry *mePtr,
-    NVGcontext *vg, Tk_Font tkfont, const Tk_FontMetrics *fmPtr,
-    int x, int y, int width, int height, NVGcolor textColor);
+    TkWlRenderer *rd, Tk_Font tkfont, const Tk_FontMetrics *fmPtr,
+    int x, int y, int width, int height, TkWlColor textColor);
 static void DrawMenuUnderline(TkMenu *menuPtr, TkMenuEntry *mePtr,
-    NVGcontext *vg, Tk_Font tkfont, const Tk_FontMetrics *fmPtr,
-    int x, int y, int width, int height, NVGcolor textColor);
+    TkWlRenderer *rd, Tk_Font tkfont, const Tk_FontMetrics *fmPtr,
+    int x, int y, int width, int height, TkWlColor textColor);
 static void DrawTearoffEntry(TkMenu *menuPtr, TkMenuEntry *mePtr,
-    NVGcontext *vg, Tk_Font tkfont, const Tk_FontMetrics *fmPtr,
+    TkWlRenderer *rd, Tk_Font tkfont, const Tk_FontMetrics *fmPtr,
     int x, int y, int width, int height);
 
 /* Menu rendering entry points. */
@@ -302,7 +302,7 @@ static void MenuBarDeferredSetup(void *clientData);
 static void MenubarResizeIdleProc(void *clientData);
 
 /* Pending image management (used during drawing). */
-static void MenuPendingImageAdd(NVGcontext *vg, int imgId);
+static void MenuPendingImageAdd(TkWlRenderer *rd, int imgId);
 static void MenuPendingImagesFlush(void);
 
 /* Additional functions. */
@@ -326,8 +326,8 @@ MODULE_SCOPE void TkWaylandMenuInvokeTearoff(TkMenu *menuPtr);
 MODULE_SCOPE void TkWaylandPostVirtualEvent(TkWindow *winPtr, const char *eventName);
 
 /*
- * NanoVG image IDs created while drawing a menu frame.  nvgFill() only
- * queues the textured path; the real GL draw happens inside nvgEndFrame()
+ * NanoVG image IDs created while drawing a menu frame.  TkWlRFill() only
+ * queues the textured path; the real draw happens at the end of the frame
  * (called from TkWaylandPopupEndDraw).  Deleting the image before that
  * destroys the texture mid-frame, so we hold the IDs and flush them after
  * EndDraw.
@@ -335,17 +335,17 @@ MODULE_SCOPE void TkWaylandPostVirtualEvent(TkWindow *winPtr, const char *eventN
 #define MENU_PENDING_NVG_IMAGES_MAX 64
 static int          menuPendingNvgImages[MENU_PENDING_NVG_IMAGES_MAX];
 static int          menuPendingNvgImageCount = 0;
-static NVGcontext  *menuPendingNvgImagesVg  = NULL;
+static TkWlRenderer *menuPendingNvgImagesVg = NULL;
 
 static void
-MenuPendingImageAdd(NVGcontext *vg, int imgId)
+MenuPendingImageAdd(TkWlRenderer *rd, int imgId)
 {
-    if (imgId <= 0 || vg == NULL) {
+    if (imgId <= 0 || rd == NULL) {
         return;
     }
     if (menuPendingNvgImageCount < MENU_PENDING_NVG_IMAGES_MAX) {
         menuPendingNvgImages[menuPendingNvgImageCount++] = imgId;
-        menuPendingNvgImagesVg = vg;
+        menuPendingNvgImagesVg = rd;
     }
     /* On overflow we simply leak the texture for this frame. */
 }
@@ -357,7 +357,7 @@ MenuPendingImagesFlush(void)
 
     if (menuPendingNvgImagesVg != NULL) {
         for (i = 0; i < menuPendingNvgImageCount; i++) {
-            nvgDeleteImage(menuPendingNvgImagesVg, menuPendingNvgImages[i]);
+            TkWlRDeleteImage(menuPendingNvgImagesVg, menuPendingNvgImages[i]);
         }
     }
     menuPendingNvgImageCount = 0;
@@ -1772,7 +1772,7 @@ TkpDrawMenuEntry(
 {
     Tk_3DBorder bgBorder = NULL;
     Tk_3DBorder activeBorder = NULL;
-    NVGcontext *vg = NULL;
+    TkWlRenderer *rd = NULL;
     int isMenubar = 0;
     TkWaylandDrawingContext dc;
     int inFrame = 0;
@@ -1840,21 +1840,21 @@ TkpDrawMenuEntry(
     }
 
     if (popup) {
-        vg = TkWaylandPopupGetNVGContext(popup);
+        rd = TkWaylandPopupGetRenderer(popup);
     } else if (mePtr->menuPtr->menuType == TEAROFF_MENU) {
         /*
          * A tear-off menu is an ordinary toplevel; draw into it.
          */
         if (TkWaylandBeginDraw(d, NULL, &dc) == TCL_OK) {
-            vg = dc.vg;
+            rd = dc.r;
             inFrame = 1;
         }
     } else {
         DEBUG_LOG("TkpDrawMenuEntry: no popup found for menu %p!", (void*)mePtr->menuPtr);
         return;
     }
-    if (!vg) {
-        DEBUG_LOG("TkpDrawMenuEntry: no NVG context available");
+    if (!rd) {
+        DEBUG_LOG("TkpDrawMenuEntry: no renderer available");
         return;
     }
 
@@ -1876,7 +1876,7 @@ TkpDrawMenuEntry(
      * take priority over the menu-wide -foreground/-activeforeground,
      * mirroring tkUnixMenu.c's fallback chain.
      */
-    NVGcolor textColor = nvgRGBA(0, 0, 0, 255);
+    TkWlColor textColor = TkWlRGBA(0, 0, 0, 255);
     if (mePtr->state == ENTRY_ACTIVE) {
         XColor *activeFgX = NULL;
         if (mePtr->activeFgPtr) {
@@ -1886,7 +1886,7 @@ TkpDrawMenuEntry(
                                             mePtr->menuPtr->activeFgPtr);
         }
         if (activeFgX) {
-            textColor = TkWaylandXColorToNVG(activeFgX);
+            textColor = TkWaylandXColorToColor(activeFgX);
         }
     } else {
         XColor *fgX = NULL;
@@ -1896,7 +1896,7 @@ TkpDrawMenuEntry(
             fgX = Tk_GetColorFromObj(mePtr->menuPtr->tkwin, mePtr->menuPtr->fgPtr);
         }
         if (fgX) {
-            textColor = TkWaylandXColorToNVG(fgX);
+            textColor = TkWaylandXColorToColor(fgX);
         }
     }
 
@@ -1906,13 +1906,13 @@ TkpDrawMenuEntry(
             disabledFgX = Tk_GetColorFromObj(mePtr->menuPtr->tkwin,
                                               mePtr->menuPtr->disabledFgPtr);
         }
-        textColor = disabledFgX ? TkWaylandXColorToNVG(disabledFgX)
-                                 : nvgRGBA(128, 128, 128, 255);
+        textColor = disabledFgX ? TkWaylandXColorToColor(disabledFgX)
+                                 : TkWlRGBA(128, 128, 128, 255);
     }
 
     /* Make sure text color is visible. */
     if (textColor.r == 0 && textColor.g == 0 && textColor.b == 0 && textColor.a == 0) {
-        textColor = nvgRGBA(0, 0, 0, 255);
+        textColor = TkWlRGBA(0, 0, 0, 255);
     }
 
     /*
@@ -1931,7 +1931,7 @@ TkpDrawMenuEntry(
                                                        mePtr->menuPtr->disabledFgPtr);
     }
 
-    DrawMenuEntryBackground(mePtr->menuPtr, mePtr, vg,
+    DrawMenuEntryBackground(mePtr->menuPtr, mePtr, rd,
                             activeBorder, bgBorder, x, y, width, height);
 
     /* For menubar entries, force label drawing. */
@@ -1940,38 +1940,38 @@ TkpDrawMenuEntry(
                  mePtr->labelPtr ? Tcl_GetString(mePtr->labelPtr) : "(null)");
 
         /* Draw the label. */
-        DrawMenuEntryLabel(mePtr->menuPtr, mePtr, vg, entryFont, entryFmPtr,
+        DrawMenuEntryLabel(mePtr->menuPtr, mePtr, rd, entryFont, entryFmPtr,
                            x, y, width, height, textColor);
 
         /* Draw accelerator/cascade arrow if needed. */
-        DrawMenuEntryAccelerator(mePtr->menuPtr, mePtr, vg, entryFont, entryFmPtr,
+        DrawMenuEntryAccelerator(mePtr->menuPtr, mePtr, rd, entryFont, entryFmPtr,
                                  activeBorder, bgBorder, x, y, width, height,
                                  (drawingParameters & DRAW_MENU_ENTRY_ARROW) != 0, textColor);
 
         if (!mePtr->hideMargin) {
-            DrawMenuEntryIndicator(mePtr->menuPtr, mePtr, vg,
+            DrawMenuEntryIndicator(mePtr->menuPtr, mePtr, rd,
                                    bgBorder, indicatorColorX, disabledIndicatorColorX,
                                    entryFont, entryFmPtr, x, y, width, height,
                                    textColor);
         }
     } else if (mePtr->type == SEPARATOR_ENTRY) {
         /* For non-menubar entries, use type-based drawing. */
-        DrawMenuSeparator(mePtr->menuPtr, mePtr, vg,
+        DrawMenuSeparator(mePtr->menuPtr, mePtr, rd,
                           entryFont, entryFmPtr, x, y, width, height);
     } else if (mePtr->type == TEAROFF_ENTRY) {
-        DrawTearoffEntry(mePtr->menuPtr, mePtr, vg,
+        DrawTearoffEntry(mePtr->menuPtr, mePtr, rd,
                          entryFont, entryFmPtr, x, y, width, height);
     } else {
         DEBUG_LOG("TkpDrawMenuEntry: drawing label for menuType=%d, type=%d",
                  mePtr->menuPtr->menuType, mePtr->type);
 
-        DrawMenuEntryLabel(mePtr->menuPtr, mePtr, vg, entryFont, entryFmPtr,
+        DrawMenuEntryLabel(mePtr->menuPtr, mePtr, rd, entryFont, entryFmPtr,
                            x, y, width, height, textColor);
-        DrawMenuEntryAccelerator(mePtr->menuPtr, mePtr, vg, entryFont, entryFmPtr,
+        DrawMenuEntryAccelerator(mePtr->menuPtr, mePtr, rd, entryFont, entryFmPtr,
                                  activeBorder, bgBorder, x, y, width, height,
                                  (drawingParameters & DRAW_MENU_ENTRY_ARROW) != 0, textColor);
         if (!mePtr->hideMargin) {
-            DrawMenuEntryIndicator(mePtr->menuPtr, mePtr, vg,
+            DrawMenuEntryIndicator(mePtr->menuPtr, mePtr, rd,
                                    bgBorder, indicatorColorX, disabledIndicatorColorX,
                                    entryFont, entryFmPtr, x, y, width, height,
                                    textColor);
@@ -2002,7 +2002,7 @@ static void
 DrawMenuEntryBackground(
     TkMenu *menuPtr,
     TkMenuEntry *mePtr,
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     Tk_3DBorder activeBorder,
     Tk_3DBorder bgBorder,
     int x,
@@ -2011,22 +2011,22 @@ DrawMenuEntryBackground(
     int height)
 {
     Tk_3DBorder border = bgBorder;
-    NVGcolor fillColor;
-    NVGcolor defaultBg = nvgRGB(240, 240, 240);
-    NVGcolor defaultActive = nvgRGB(200, 200, 220);
+    TkWlColor fillColor;
+    TkWlColor defaultBg = TkWlRGB(240, 240, 240);
+    TkWlColor defaultActive = TkWlRGB(200, 200, 220);
 
     if (mePtr->state == ENTRY_ACTIVE) {
         border = activeBorder ? activeBorder : bgBorder;
-        fillColor = border ? TkWaylandXColorToNVG(Tk_3DBorderColor(border)) : defaultActive;
+        fillColor = border ? TkWaylandXColorToColor(Tk_3DBorderColor(border)) : defaultActive;
     } else {
-        fillColor = border ? TkWaylandXColorToNVG(Tk_3DBorderColor(border)) : defaultBg;
+        fillColor = border ? TkWaylandXColorToColor(Tk_3DBorderColor(border)) : defaultBg;
     }
 
     /* Fill background. */
-    nvgBeginPath(vg);
-    nvgRect(vg, x, y, width, height);
-    nvgFillColor(vg, fillColor);
-    nvgFill(vg);
+    TkWlRBeginPath(rd);
+    TkWlRRect(rd, x, y, width, height);
+    TkWlRFillColor(rd, fillColor);
+    TkWlRFill(rd);
 
     /* Draw border if needed. */
     if (menuPtr->menuType != MENUBAR || mePtr->state == ENTRY_ACTIVE) {
@@ -2045,11 +2045,11 @@ DrawMenuEntryBackground(
         }
 
         if (relief != TK_RELIEF_FLAT && activeBorderWidth > 0) {
-            nvgBeginPath(vg);
-            nvgRect(vg, x, y, width, height);
-            nvgStrokeWidth(vg, activeBorderWidth);
-            nvgStrokeColor(vg, border ? TkWaylandXColorToNVG(Tk_3DBorderColor(border)) : nvgRGB(150, 150, 150));
-            nvgStroke(vg);
+            TkWlRBeginPath(rd);
+            TkWlRRect(rd, x, y, width, height);
+            TkWlRStrokeWidth(rd, activeBorderWidth);
+            TkWlRStrokeColor(rd, border ? TkWaylandXColorToColor(Tk_3DBorderColor(border)) : TkWlRGB(150, 150, 150));
+            TkWlRStroke(rd);
         }
     }
 }
@@ -2074,7 +2074,7 @@ static void
 DrawMenuEntryAccelerator(
     TkMenu *menuPtr,
     TkMenuEntry *mePtr,
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     Tk_Font tkfont,
     const Tk_FontMetrics *fmPtr,
     Tk_3DBorder activeBorder,
@@ -2084,7 +2084,7 @@ DrawMenuEntryAccelerator(
     int width,
     int height,
     bool drawArrow,
-    NVGcolor textColor)
+    TkWlColor textColor)
 {
     int borderWidth;
     int activeBorderWidth;
@@ -2109,11 +2109,11 @@ DrawMenuEntryAccelerator(
         py = y + (height - arrowH)/2;
 
         /* Draw cascade arrow as filled triangle using NanoVG. */
-        nvgBeginPath(vg);
-        nvgMoveTo(vg, px, py);
-        nvgLineTo(vg, px, py + arrowH);
-        nvgLineTo(vg, px + arrowW, py + arrowH/2);
-        nvgClosePath(vg);
+        TkWlRBeginPath(rd);
+        TkWlRMoveTo(rd, px, py);
+        TkWlRLineTo(rd, px, py + arrowH);
+        TkWlRLineTo(rd, px + arrowW, py + arrowH/2);
+        TkWlRClosePath(rd);
 
         /*
          * Always use textColor here -- it's already resolved by the
@@ -2124,8 +2124,8 @@ DrawMenuEntryAccelerator(
          * fill in DrawMenuEntryBackground, making it invisible exactly
          * when the entry became highlighted.
          */
-        nvgFillColor(vg, textColor);
-        nvgFill(vg);
+        TkWlRFillColor(rd, textColor);
+        TkWlRFill(rd);
 
     } else if (mePtr->accelPtr != NULL) {
         const char *accel = Tcl_GetString(mePtr->accelPtr);
@@ -2142,21 +2142,21 @@ DrawMenuEntryAccelerator(
         /* Always use NVG directly. */
         WaylandFont *fontPtr = (WaylandFont *)tkfont;
 
-        int fontId = EnsureNvgFont(fontPtr, vg);
+        int fontId = EnsureNvgFont(fontPtr, rd);
         if (fontId >= 0) {
-            TkWaylandDrawMenuText(vg, tkfont, (float)left, (float)ty,
+            TkWaylandDrawMenuText(rd, tkfont, (float)left, (float)ty,
                     accel, (int)strlen(accel), textColor);
         } else {
-            int fallbackId = TkWaylandLoadNamedFontIntoContext(vg, "sans");
+            int fallbackId = TkWaylandLoadNamedFontIntoContext(rd, "sans");
             if (fallbackId < 0) {
-                fallbackId = TkWaylandLoadNamedFontIntoContext(vg, "TkDefaultFont");
+                fallbackId = TkWaylandLoadNamedFontIntoContext(rd, "TkDefaultFont");
             }
             if (fallbackId >= 0) {
-                nvgFontFaceId(vg, fallbackId);
-                nvgFontSize(vg, (float)fontPtr->pixelSize);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
-                nvgFillColor(vg, textColor);
-                nvgText(vg, (float)left, (float)ty, accel, NULL);
+                TkWlRFontFace(rd, fallbackId);
+                TkWlRFontSize(rd, (float)fontPtr->pixelSize);
+                TkWlRTextAlign(rd, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
+                TkWlRFillColor(rd, textColor);
+                TkWlRText(rd, (float)left, (float)ty, accel, NULL);
             }
         }
     }
@@ -2184,7 +2184,7 @@ static void
 DrawMenuEntryIndicator(
     TkMenu *menuPtr,
     TkMenuEntry *mePtr,
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     TCL_UNUSED(Tk_3DBorder),  /* border */
     XColor *indicatorColor,
     XColor *disableColor,
@@ -2194,14 +2194,14 @@ DrawMenuEntryIndicator(
     int y,
     TCL_UNUSED(int),           /* width */
     int height,
-    NVGcolor textColor)
+    TkWlColor textColor)
 {
     int top, left;
     int activeBorderWidth;
     int size;
     int radius;
-    NVGcolor markColor;
-    NVGcolor bgColor;
+    TkWlColor markColor;
+    TkWlColor bgColor;
     int isRadio = (mePtr->type == RADIO_BUTTON_ENTRY);
     int isCheck = (mePtr->type == CHECK_BUTTON_ENTRY);
 
@@ -2229,21 +2229,21 @@ DrawMenuEntryIndicator(
     /* Determine colors based on state. */
     if (mePtr->state == ENTRY_DISABLED) {
         if (disableColor) {
-            markColor = TkWaylandXColorToNVG(disableColor);
+            markColor = TkWaylandXColorToColor(disableColor);
             markColor.a = 0.5f;
         } else {
-            markColor = nvgRGBA(160, 160, 160, 180);
+            markColor = TkWlRGBA(160, 160, 160, 180);
         }
-        bgColor = nvgRGBA(240, 240, 240, 255);
+        bgColor = TkWlRGBA(240, 240, 240, 255);
     } else {
         /* Use the indicator color if specified, otherwise use text color. */
         if (indicatorColor) {
-            markColor = TkWaylandXColorToNVG(indicatorColor);
+            markColor = TkWaylandXColorToColor(indicatorColor);
         } else {
             markColor = textColor;
         }
         /* Clean white background. */
-        bgColor = nvgRGBA(255, 255, 255, 255);
+        bgColor = TkWlRGBA(255, 255, 255, 255);
     }
 
     /* Draw the indicator with white background and no outline. */
@@ -2251,49 +2251,49 @@ DrawMenuEntryIndicator(
         /* Checkbox - square with white background. */
 
         /* White background. */
-        nvgBeginPath(vg);
-        nvgRect(vg,
+        TkWlRBeginPath(rd);
+        TkWlRRect(rd,
             left - size/2,
             top - size/2,
             size, size);
-        nvgFillColor(vg, bgColor);
-        nvgFill(vg);
+        TkWlRFillColor(rd, bgColor);
+        TkWlRFill(rd);
 
         /* Draw check mark when selected. */
         if (mePtr->entryFlags & ENTRY_SELECTED) {
             float inset = size * 0.15f;
             float checkSize = size - 2 * inset;
 
-            nvgBeginPath(vg);
-            nvgMoveTo(vg,
+            TkWlRBeginPath(rd);
+            TkWlRMoveTo(rd,
                 left - checkSize/3,
                 top);
-            nvgLineTo(vg,
+            TkWlRLineTo(rd,
                 left - checkSize/8,
                 top + checkSize/2.8f);
-            nvgLineTo(vg,
+            TkWlRLineTo(rd,
                 left + checkSize/2.8f,
                 top - checkSize/3);
-            nvgStrokeWidth(vg, 2.0f);
-            nvgStrokeColor(vg, markColor);
-            nvgStroke(vg);
+            TkWlRStrokeWidth(rd, 2.0f);
+            TkWlRStrokeColor(rd, markColor);
+            TkWlRStroke(rd);
         }
     } else if (isRadio) {
         /* Radio button - circle with white background. */
 
         /* White background. */
-        nvgBeginPath(vg);
-        nvgCircle(vg, left, top, radius);
-        nvgFillColor(vg, bgColor);
-        nvgFill(vg);
+        TkWlRBeginPath(rd);
+        TkWlRCircle(rd, left, top, radius);
+        TkWlRFillColor(rd, bgColor);
+        TkWlRFill(rd);
 
         /* Draw center dot when selected. */
         if (mePtr->entryFlags & ENTRY_SELECTED) {
             float dotRadius = radius * 0.45f;
-            nvgBeginPath(vg);
-            nvgCircle(vg, left, top, dotRadius);
-            nvgFillColor(vg, markColor);
-            nvgFill(vg);
+            TkWlRBeginPath(rd);
+            TkWlRCircle(rd, left, top, dotRadius);
+            TkWlRFillColor(rd, markColor);
+            TkWlRFill(rd);
         }
     }
 }
@@ -2318,7 +2318,7 @@ static void
 DrawMenuSeparator(
     TkMenu *menuPtr,
     TCL_UNUSED(TkMenuEntry *), /* mePtr */
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     TCL_UNUSED(Tk_Font), /* tkfont */
     TCL_UNUSED(const Tk_FontMetrics *), /* fmPtr */
     int x,
@@ -2330,12 +2330,12 @@ DrawMenuSeparator(
         return;
     }
 
-    nvgBeginPath(vg);
-    nvgMoveTo(vg, x, y + height/2);
-    nvgLineTo(vg, x + width - 1, y + height/2);
-    nvgStrokeWidth(vg, 1.0f);
-    nvgStrokeColor(vg, nvgRGBA(160, 160, 160, 255));
-    nvgStroke(vg);
+    TkWlRBeginPath(rd);
+    TkWlRMoveTo(rd, x, y + height/2);
+    TkWlRLineTo(rd, x + width - 1, y + height/2);
+    TkWlRStrokeWidth(rd, 1.0f);
+    TkWlRStrokeColor(rd, TkWlRGBA(160, 160, 160, 255));
+    TkWlRStroke(rd);
 }
 
 /*
@@ -2361,14 +2361,14 @@ static void
 DrawMenuEntryLabel(
     TkMenu *menuPtr,
     TkMenuEntry *mePtr,
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     Tk_Font tkfont,
     const Tk_FontMetrics *fmPtr,
     int x,
     int y,
     int width,
     int height,
-    NVGcolor textColor)
+    TkWlColor textColor)
 {
     int indicatorSpace = mePtr->indicatorSpace;
     int activeBorderWidth;
@@ -2530,20 +2530,23 @@ DrawMenuEntryLabel(
                             }
                         }
 
-                        int nvgImg = nvgCreateImageRGBA(vg, bw, bh, 0, rgba);
+                        int nvgImg = TkWlRCreateImage(rd, bw, bh, rgba);
                         ckfree(rgba);
                         if (nvgImg != 0) {
-                            NVGpaint paint = nvgImagePattern(vg,
-                                (float)imageX, (float)imageY,
-                                (float)imageWidth, (float)imageHeight,
-                                0.0f, nvgImg, 1.0f);
-                            nvgBeginPath(vg);
-                            nvgRect(vg, (float)imageX, (float)imageY,
+                            TkWlPattern paint;
+                            paint.x = (float)imageX;
+                            paint.y = (float)imageY;
+                            paint.width = (float)imageWidth;
+                            paint.height = (float)imageHeight;
+                            paint.image = nvgImg;
+                            paint.color = TkWlRGBA(255, 255, 255, 255);
+                            TkWlRBeginPath(rd);
+                            TkWlRRect(rd, (float)imageX, (float)imageY,
                                     (float)imageWidth, (float)imageHeight);
-                            nvgFillPaint(vg, paint);
-                            nvgFill(vg);
-                            /* Defer delete until after nvgEndFrame. */
-                            MenuPendingImageAdd(vg, nvgImg);
+                            TkWlRFillPattern(rd, &paint);
+                            TkWlRFill(rd);
+                            /* Defer delete until after the end of the frame. */
+                            MenuPendingImageAdd(rd, nvgImg);
                             drewRealImage = 1;
                         }
                     }
@@ -2598,20 +2601,22 @@ DrawMenuEntryLabel(
                         }
                     }
 
-                    int nvgImg = nvgCreateImageRGBA(vg,
-                        imageWidth, imageHeight, 0, rgba);
+                    int nvgImg = TkWlRCreateImage(rd, imageWidth, imageHeight, rgba);
                     ckfree(rgba);
                     if (nvgImg != 0) {
-                        NVGpaint paint = nvgImagePattern(vg,
-                            (float)imageX, (float)imageY,
-                            (float)imageWidth, (float)imageHeight,
-                            0.0f, nvgImg, 1.0f);
-                        nvgBeginPath(vg);
-                        nvgRect(vg, (float)imageX, (float)imageY,
+                        TkWlPattern paint;
+                        paint.x = (float)imageX;
+                        paint.y = (float)imageY;
+                        paint.width = (float)imageWidth;
+                        paint.height = (float)imageHeight;
+                        paint.image = nvgImg;
+                        paint.color = TkWlRGBA(255, 255, 255, 255);
+                        TkWlRBeginPath(rd);
+                        TkWlRRect(rd, (float)imageX, (float)imageY,
                                 (float)imageWidth, (float)imageHeight);
-                        nvgFillPaint(vg, paint);
-                        nvgFill(vg);
-                        MenuPendingImageAdd(vg, nvgImg);
+                        TkWlRFillPattern(rd, &paint);
+                        TkWlRFill(rd);
+                        MenuPendingImageAdd(rd, nvgImg);
                         drewRealImage = 1;
                     }
                 }
@@ -2620,24 +2625,24 @@ DrawMenuEntryLabel(
 
         if (!drewRealImage) {
             /* Last-resort placeholder (unknown image type / missing data). */
-            nvgBeginPath(vg);
-            nvgRect(vg, (float)imageX, (float)imageY,
+            TkWlRBeginPath(rd);
+            TkWlRRect(rd, (float)imageX, (float)imageY,
                     (float)imageWidth, (float)imageHeight);
-            nvgStrokeWidth(vg, 1.0f);
-            nvgStrokeColor(vg, nvgRGBA(150, 150, 150, 255));
-            nvgStroke(vg);
+            TkWlRStrokeWidth(rd, 1.0f);
+            TkWlRStrokeColor(rd, TkWlRGBA(150, 150, 150, 255));
+            TkWlRStroke(rd);
 
-            nvgBeginPath(vg);
-            nvgMoveTo(vg, (float)(imageX + 2), (float)(imageY + 2));
-            nvgLineTo(vg, (float)(imageX + imageWidth - 2),
+            TkWlRBeginPath(rd);
+            TkWlRMoveTo(rd, (float)(imageX + 2), (float)(imageY + 2));
+            TkWlRLineTo(rd, (float)(imageX + imageWidth - 2),
                       (float)(imageY + imageHeight - 2));
-            nvgMoveTo(vg, (float)(imageX + imageWidth - 2),
+            TkWlRMoveTo(rd, (float)(imageX + imageWidth - 2),
                       (float)(imageY + 2));
-            nvgLineTo(vg, (float)(imageX + 2),
+            TkWlRLineTo(rd, (float)(imageX + 2),
                       (float)(imageY + imageHeight - 2));
-            nvgStrokeWidth(vg, 1.0f);
-            nvgStrokeColor(vg, nvgRGBA(200, 200, 200, 255));
-            nvgStroke(vg);
+            TkWlRStrokeWidth(rd, 1.0f);
+            TkWlRStrokeColor(rd, TkWlRGBA(200, 200, 200, 255));
+            TkWlRStroke(rd);
         }
     }
 
@@ -2664,35 +2669,35 @@ DrawMenuEntryLabel(
 
             if (labelLen > 0 && label != NULL && strlen(label) > 0) {
                 WaylandFont *fontPtr = (WaylandFont *)tkfont;
-                int fontId = EnsureNvgFont(fontPtr, vg);
+                int fontId = EnsureNvgFont(fontPtr, rd);
 
                 if (fontId >= 0) {
                     /*
                      * Shaped draw with color-emoji support; plain text
-                     * still ends up in nvgText() inside the helper.
+                     * still ends up in TkWlRText() inside the helper.
                      */
-                    TkWaylandDrawMenuText(vg, tkfont,
+                    TkWaylandDrawMenuText(rd, tkfont,
                             (float)(leftEdge + textXOffset), (float)textY,
                             label, labelLen, textColor);
                 } else {
                     int fallbackId =
-                        TkWaylandLoadNamedFontIntoContext(vg, "sans");
+                        TkWaylandLoadNamedFontIntoContext(rd, "sans");
                     if (fallbackId < 0) {
                         fallbackId = TkWaylandLoadNamedFontIntoContext(
-                            vg, "TkDefaultFont");
+                            rd, "TkDefaultFont");
                     }
                     if (fallbackId >= 0) {
-                        nvgFontFaceId(vg, fallbackId);
-                        nvgFontSize(vg, (float)fontPtr->pixelSize);
-                        nvgTextAlign(vg,
-                                     NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
-                        nvgFillColor(vg, textColor);
-                        nvgText(vg, (float)(leftEdge + textXOffset),
+                        TkWlRFontFace(rd, fallbackId);
+                        TkWlRFontSize(rd, (float)fontPtr->pixelSize);
+                        TkWlRTextAlign(rd,
+                                     TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
+                        TkWlRFillColor(rd, textColor);
+                        TkWlRText(rd, (float)(leftEdge + textXOffset),
                                 (float)textY, label, NULL);
                     }
                 }
 
-                DrawMenuUnderline(menuPtr, mePtr, vg, tkfont, fmPtr,
+                DrawMenuUnderline(menuPtr, mePtr, rd, tkfont, fmPtr,
                                   x + textXOffset, y + textYOffset,
                                   width, height, textColor);
             }
@@ -2701,10 +2706,10 @@ DrawMenuEntryLabel(
 
     /* Disabled overlay. */
     if (mePtr->state == ENTRY_DISABLED) {
-        nvgBeginPath(vg);
-        nvgRect(vg, (float)x, (float)y, (float)width, (float)height);
-        nvgFillColor(vg, nvgRGBA(200, 200, 200, 128));
-        nvgFill(vg);
+        TkWlRBeginPath(rd);
+        TkWlRRect(rd, (float)x, (float)y, (float)width, (float)height);
+        TkWlRFillColor(rd, TkWlRGBA(200, 200, 200, 128));
+        TkWlRFill(rd);
     }
 }
 
@@ -2728,14 +2733,14 @@ static void
 DrawMenuUnderline(
     TkMenu *menuPtr,
     TkMenuEntry *mePtr,
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     Tk_Font tkfont,
     const Tk_FontMetrics *fmPtr,
     int x,
     int y,
     TCL_UNUSED(int), /* width */
     int height,
-    NVGcolor textColor)
+    TkWlColor textColor)
 {
     if (mePtr->labelPtr != NULL) {
         int len;
@@ -2771,12 +2776,12 @@ DrawMenuUnderline(
             underlineWidth = Tk_TextWidth(tkfont, start, end - start);
 
             /* Draw underline using NanoVG. */
-            nvgBeginPath(vg);
-            nvgMoveTo(vg, underlineX, ty + 2);
-            nvgLineTo(vg, underlineX + underlineWidth, ty + 2);
-            nvgStrokeWidth(vg, 1.0f);
-            nvgStrokeColor(vg, textColor);
-            nvgStroke(vg);
+            TkWlRBeginPath(rd);
+            TkWlRMoveTo(rd, underlineX, ty + 2);
+            TkWlRLineTo(rd, underlineX + underlineWidth, ty + 2);
+            TkWlRStrokeWidth(rd, 1.0f);
+            TkWlRStrokeColor(rd, textColor);
+            TkWlRStroke(rd);
         }
     }
 }
@@ -2801,7 +2806,7 @@ static void
 DrawTearoffEntry(
     TkMenu *menuPtr,
     TCL_UNUSED(TkMenuEntry *), /* mePtr */
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     TCL_UNUSED(Tk_Font ),
     TCL_UNUSED(const Tk_FontMetrics *), /* fmPtr */
     int x,
@@ -2821,18 +2826,18 @@ DrawTearoffEntry(
     px = x;
 
     /* Draw dashed line using NanoVG. */
-    nvgStrokeWidth(vg, 1.0f);
-    nvgStrokeColor(vg, nvgRGBA(100, 100, 100, 255));
+    TkWlRStrokeWidth(rd, 1.0f);
+    TkWlRStrokeColor(rd, TkWlRGBA(100, 100, 100, 255));
 
     while (px < x + width - 1) {
         int ex = px + segmentWidth;
         if (ex > x + width - 1) {
             ex = x + width - 1;
         }
-        nvgBeginPath(vg);
-        nvgMoveTo(vg, px, py);
-        nvgLineTo(vg, ex, py);
-        nvgStroke(vg);
+        TkWlRBeginPath(rd);
+        TkWlRMoveTo(rd, px, py);
+        TkWlRLineTo(rd, ex, py);
+        TkWlRStroke(rd);
         px += 2 * segmentWidth;
     }
 }
@@ -3333,7 +3338,7 @@ MenuTranslateYForHitTest(
  *     visible viewport, plus a thin proportional scrollbar thumb on the
  *     right edge. A no-op when the menu isn't scrollable. Must be called
  *     in viewport-local coordinates (i.e. after any content-space
- *     nvgTranslate() has been popped via nvgRestore()), since the
+ *     TkWlRTranslate() has been popped via TkWlRRestore()), since the
  *     indicators live at fixed positions within the popup surface, not
  *     the scrolled content.
  *
@@ -3348,17 +3353,16 @@ MenuTranslateYForHitTest(
 
 static void
 MenuDrawScrollIndicators(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     MenuStackEntry *entry,
-    NVGcolor bgColor)
+    TkWlColor bgColor)
 {
     int w, h;
     int canScrollUp, canScrollDown;
-    NVGpaint fade;
-    NVGcolor bgTransparent;
+    TkWlColor bgTransparent;
     float cx, cy;
 
-    if (!vg || !entry || entry->contentH <= entry->viewportH) {
+    if (!rd || !entry || entry->contentH <= entry->viewportH) {
         return;
     }
 
@@ -3371,43 +3375,41 @@ MenuDrawScrollIndicators(
     bgTransparent.a = 0.0f;
 
     if (canScrollUp) {
-        fade = nvgLinearGradient(vg, 0, 0, 0, (float)MENU_SCROLL_ARROW_H,
+        TkWlRBeginPath(rd);
+        TkWlRRect(rd, 0, 0, (float)w, (float)MENU_SCROLL_ARROW_H);
+        TkWlRFillGradient(rd, 0, 0, 0, (float)MENU_SCROLL_ARROW_H,
             bgColor, bgTransparent);
-        nvgBeginPath(vg);
-        nvgRect(vg, 0, 0, (float)w, (float)MENU_SCROLL_ARROW_H);
-        nvgFillPaint(vg, fade);
-        nvgFill(vg);
+        TkWlRFill(rd);
 
         cx = w / 2.0f;
         cy = MENU_SCROLL_ARROW_H / 2.0f;
-        nvgBeginPath(vg);
-        nvgMoveTo(vg, cx - 4.0f, cy + 2.0f);
-        nvgLineTo(vg, cx,       cy - 3.0f);
-        nvgLineTo(vg, cx + 4.0f, cy + 2.0f);
-        nvgStrokeColor(vg, nvgRGBA(90, 90, 90, 255));
-        nvgStrokeWidth(vg, 1.5f);
-        nvgStroke(vg);
+        TkWlRBeginPath(rd);
+        TkWlRMoveTo(rd, cx - 4.0f, cy + 2.0f);
+        TkWlRLineTo(rd, cx,       cy - 3.0f);
+        TkWlRLineTo(rd, cx + 4.0f, cy + 2.0f);
+        TkWlRStrokeColor(rd, TkWlRGBA(90, 90, 90, 255));
+        TkWlRStrokeWidth(rd, 1.5f);
+        TkWlRStroke(rd);
     }
 
     if (canScrollDown) {
         float top = (float)(h - MENU_SCROLL_ARROW_H);
 
-        fade = nvgLinearGradient(vg, 0, top, 0, (float)h,
+        TkWlRBeginPath(rd);
+        TkWlRRect(rd, 0, top, (float)w, (float)MENU_SCROLL_ARROW_H);
+        TkWlRFillGradient(rd, 0, top, 0, (float)h,
             bgTransparent, bgColor);
-        nvgBeginPath(vg);
-        nvgRect(vg, 0, top, (float)w, (float)MENU_SCROLL_ARROW_H);
-        nvgFillPaint(vg, fade);
-        nvgFill(vg);
+        TkWlRFill(rd);
 
         cx = w / 2.0f;
         cy = top + MENU_SCROLL_ARROW_H / 2.0f;
-        nvgBeginPath(vg);
-        nvgMoveTo(vg, cx - 4.0f, cy - 2.0f);
-        nvgLineTo(vg, cx,       cy + 3.0f);
-        nvgLineTo(vg, cx + 4.0f, cy - 2.0f);
-        nvgStrokeColor(vg, nvgRGBA(90, 90, 90, 255));
-        nvgStrokeWidth(vg, 1.5f);
-        nvgStroke(vg);
+        TkWlRBeginPath(rd);
+        TkWlRMoveTo(rd, cx - 4.0f, cy - 2.0f);
+        TkWlRLineTo(rd, cx,       cy + 3.0f);
+        TkWlRLineTo(rd, cx + 4.0f, cy - 2.0f);
+        TkWlRStrokeColor(rd, TkWlRGBA(90, 90, 90, 255));
+        TkWlRStrokeWidth(rd, 1.5f);
+        TkWlRStroke(rd);
     }
 
     /* Thin proportional scrollbar thumb, right edge. */
@@ -3426,11 +3428,11 @@ MenuDrawScrollIndicators(
                 ((float)entry->scrollOffset /
                  (float)(entry->contentH - entry->viewportH));
 
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, trackX, thumbY,
+            TkWlRBeginPath(rd);
+            TkWlRRoundedRect(rd, trackX, thumbY,
                 (float)MENU_SCROLLBAR_WIDTH, thumbH, 3.0f);
-            nvgFillColor(vg, nvgRGBA(120, 120, 120, 150));
-            nvgFill(vg);
+            TkWlRFillColor(rd, TkWlRGBA(120, 120, 120, 150));
+            TkWlRFill(rd);
         }
     }
 }
@@ -4051,9 +4053,9 @@ MenuDrawIntoPopup(
         return;
     }
 
-    NVGcontext *vg = TkWaylandPopupGetNVGContext(popup);
-    if (!vg) {
-        DEBUG_LOG("MenuDrawIntoPopup: no NVG context");
+    TkWlRenderer *rd = TkWaylandPopupGetRenderer(popup);
+    if (!rd) {
+        DEBUG_LOG("MenuDrawIntoPopup: no renderer");
         TkWaylandPopupEndDraw(popup);
         return;
     }
@@ -4066,24 +4068,24 @@ MenuDrawIntoPopup(
         Tk_GetFontMetrics(menuFont, &menuMetrics);
 
         WaylandFont *fontPtr = (WaylandFont *)menuFont;
-        int fontId = EnsureNvgFont(fontPtr, vg);
+        int fontId = EnsureNvgFont(fontPtr, rd);
 
         if (fontId >= 0) {
-            nvgFontFaceId(vg, fontId);
+            TkWlRFontFace(rd, fontId);
             currentFontId = fontId;
-            nvgFontSize(vg, (float)menuMetrics.linespace);
+            TkWlRFontSize(rd, (float)menuMetrics.linespace);
         }
     }
 
     if (currentFontId < 0) {
-        int fontId = TkWaylandLoadNamedFontIntoContext(vg, "sans");
+        int fontId = TkWaylandLoadNamedFontIntoContext(rd, "sans");
         if (fontId < 0) {
-            fontId = TkWaylandLoadNamedFontIntoContext(vg, "TkDefaultFont");
+            fontId = TkWaylandLoadNamedFontIntoContext(rd, "TkDefaultFont");
         }
         if (fontId >= 0) {
-            nvgFontFaceId(vg, fontId);
+            TkWlRFontFace(rd, fontId);
             currentFontId = fontId;
-            nvgFontSize(vg, 14);
+            TkWlRFontSize(rd, 14);
             menuMetrics.linespace = 14;
             menuMetrics.ascent = 11;
             menuMetrics.descent = 3;
@@ -4094,7 +4096,7 @@ MenuDrawIntoPopup(
         }
     }
 
-    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
+    TkWlRTextAlign(rd, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
 
     /* Draw background using real Tk configuration. */
     Tk_3DBorder bgBorder = NULL;
@@ -4105,19 +4107,19 @@ MenuDrawIntoPopup(
         bgBorder = Tk_Get3DBorder(menuPtr->interp, menuPtr->tkwin, Tk_GetUid("Menu"));
     }
 
-    NVGcolor bgColor = nvgRGB(240, 240, 240);
-    NVGcolor borderColor = nvgRGB(180, 180, 180);
+    TkWlColor bgColor = TkWlRGB(240, 240, 240);
+    TkWlColor borderColor = TkWlRGB(180, 180, 180);
 
     if (bgBorder) {
         XColor *bgColorX = Tk_3DBorderColor(bgBorder);
-        bgColor = TkWaylandXColorToNVG(bgColorX);
+        bgColor = TkWaylandXColorToColor(bgColorX);
     }
 
     /* Draw background. */
-    nvgBeginPath(vg);
-    nvgRect(vg, 0, 0, (float)menuW, (float)menuH);
-    nvgFillColor(vg, bgColor);
-    nvgFill(vg);
+    TkWlRBeginPath(rd);
+    TkWlRRect(rd, 0, 0, (float)menuW, (float)menuH);
+    TkWlRFillColor(rd, bgColor);
+    TkWlRFill(rd);
 
     /*
      * Look up this menu's scroll state (if any) on the menu stack. Entries
@@ -4131,10 +4133,10 @@ MenuDrawIntoPopup(
     MenuStackEntry *stackEntry = (menuLevel >= 0) ? &menuStack[menuLevel] : NULL;
     int scrollOffset = stackEntry ? stackEntry->scrollOffset : 0;
 
-    nvgSave(vg);
-    nvgScissor(vg, 0, 0, (float)menuW, (float)menuH);
+    TkWlRSave(rd);
+    TkWlRScissor(rd, 0, 0, (float)menuW, (float)menuH);
     if (scrollOffset != 0) {
-        nvgTranslate(vg, 0, (float)-scrollOffset);
+        TkWlRTranslate(rd, 0, (float)-scrollOffset);
     }
 
     Drawable d = None;
@@ -4152,11 +4154,11 @@ MenuDrawIntoPopup(
                 Tk_GetFontMetrics(entryFont, &entryMetrics);
                 fmPtr = &entryMetrics;
                 WaylandFont *fontPtr = (WaylandFont *)entryFont;
-                int fontId = EnsureNvgFont(fontPtr, vg);
+                int fontId = EnsureNvgFont(fontPtr, rd);
                 if (fontId >= 0 && fontId != currentFontId) {
-                    nvgFontFaceId(vg, fontId);
+                    TkWlRFontFace(rd, fontId);
                     currentFontId = fontId;
-                    nvgFontSize(vg, (float)entryMetrics.linespace);
+                    TkWlRFontSize(rd, (float)entryMetrics.linespace);
                 }
             } else {
                 entryFont = menuFont;
@@ -4171,10 +4173,10 @@ MenuDrawIntoPopup(
     }
 
     /* Pop the scissor/translate before drawing viewport-fixed overlays. */
-    nvgRestore(vg);
+    TkWlRRestore(rd);
 
     if (stackEntry) {
-        MenuDrawScrollIndicators(vg, stackEntry, bgColor);
+        MenuDrawScrollIndicators(rd, stackEntry, bgColor);
     }
 
     /*
@@ -4190,12 +4192,12 @@ MenuDrawIntoPopup(
      * edges regardless of any entry-geometry margin quirks.
      */
     if (isMenubar) {
-        nvgBeginPath(vg);
-        nvgMoveTo(vg, 0, (float)menuH - 0.5f);
-        nvgLineTo(vg, (float)menuW, (float)menuH - 0.5f);
-        nvgStrokeColor(vg, borderColor);
-        nvgStrokeWidth(vg, 1.0f);
-        nvgStroke(vg);
+        TkWlRBeginPath(rd);
+        TkWlRMoveTo(rd, 0, (float)menuH - 0.5f);
+        TkWlRLineTo(rd, (float)menuW, (float)menuH - 0.5f);
+        TkWlRStrokeColor(rd, borderColor);
+        TkWlRStrokeWidth(rd, 1.0f);
+        TkWlRStroke(rd);
     } else {
         TkWaylandPopupDrawBorderWithShadow(popup);
     }
@@ -4232,8 +4234,8 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
         return;
     }
 
-    NVGcontext *vg = TkWaylandPopupGetNVGContext(popup);
-    if (!vg) {
+    TkWlRenderer *rd = TkWaylandPopupGetRenderer(popup);
+    if (!rd) {
         TkWaylandPopupEndDraw(popup);
         return;
     }
@@ -4249,13 +4251,13 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
      * resolution now happens inside TkpDrawMenuEntry, mirroring the
      * dropdown/popup entry drawing path).
      */
-    NVGcolor bgColor = nvgRGB(230, 230, 230);
+    TkWlColor bgColor = TkWlRGB(230, 230, 230);
 
     /* Normal background */
     if (menuPtr->borderPtr != NULL) {
         Tk_3DBorder border = Tk_Get3DBorderFromObj(tkwin, menuPtr->borderPtr);
         if (border) {
-            bgColor = TkWaylandXColorToNVG(Tk_3DBorderColor(border));
+            bgColor = TkWaylandXColorToColor(Tk_3DBorderColor(border));
         }
     }
 
@@ -4263,10 +4265,10 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
     int menuW, menuH;
     TkWaylandPopupGetSize(popup, &menuW, &menuH);
 
-    nvgBeginPath(vg);
-    nvgRect(vg, 0, 0, menuW, menuH);
-    nvgFillColor(vg, bgColor);
-    nvgFill(vg);
+    TkWlRBeginPath(rd);
+    TkWlRRect(rd, 0, 0, menuW, menuH);
+    TkWlRFillColor(rd, bgColor);
+    TkWlRFill(rd);
 
     /*
      * Draw each entry via the shared entry-drawing path so menubar
@@ -4300,12 +4302,12 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
     }
 
     /* Draw bottom separator line. */
-    nvgBeginPath(vg);
-    nvgMoveTo(vg, 0, (float)menuH - 0.5f);
-    nvgLineTo(vg, (float)menuW, (float)menuH - 0.5f);
-    nvgStrokeWidth(vg, 1.0f);
-    nvgStrokeColor(vg, nvgRGB(180, 180, 180));
-    nvgStroke(vg);
+    TkWlRBeginPath(rd);
+    TkWlRMoveTo(rd, 0, (float)menuH - 0.5f);
+    TkWlRLineTo(rd, (float)menuW, (float)menuH - 0.5f);
+    TkWlRStrokeWidth(rd, 1.0f);
+    TkWlRStrokeColor(rd, TkWlRGB(180, 180, 180));
+    TkWlRStroke(rd);
 
     TkWaylandPopupEndDraw(popup);
     MenuPendingImagesFlush();

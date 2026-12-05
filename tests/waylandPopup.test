@@ -110,12 +110,48 @@ test waylandPopup-1.1 {popups are placed next to their anchor} -constraints {
     unset -nocomplain places small tall over tx ty tw th
 } -result {1 {40 50 1 1} {40 51} window 0 {40 180 1 1} 1 0 {30 40 0 0} {30 40} {30 40}}
 
+test waylandPopup-4.1 {a posted menu does not keep memory after it closes} -constraints {
+    wayland
+} -setup {
+    menu .wp41 -tearoff 0
+    foreach l {One Two Three} {
+	.wp41 add command -label $l
+    }
+    proc Rss {} {
+	set f [open /proc/self/status]
+	set d [read $f]
+	close $f
+	regexp {VmRSS:\s+(\d+)} $d -> kB
+	return $kB
+    }
+} -body {
+    for {set i 0} {$i < 5} {incr i} {
+	.wp41 post 20 20
+	update
+	.wp41 unpost
+	update
+    }
+    set before [Rss]
+    for {set i 0} {$i < 20} {incr i} {
+	.wp41 post 20 20
+	update
+	.wp41 unpost
+	update
+    }
+    # Each post leaked about 9000 kB before the fix.
+    expr {([Rss] - $before) / 20 < 1000}
+} -cleanup {
+    destroy .wp41
+    rename Rss {}
+} -result 1
+
 #
 # CLEANUP
 #
 
 rename popupPlaces {}
 unset popupScript
+
 cleanupTests
 return
 

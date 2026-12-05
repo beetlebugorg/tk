@@ -831,23 +831,17 @@ TkWaylandFramebufferSizeCallback(
     }
 
     /*
-     * The FBO belongs to the GL context of this window, which need not be
-     * current: e.g. after another toplevel was destroyed.  Without it
-     * nvgluCreateFramebuffer() fails.  Even if the FBO cannot be created,
-     * Tk must still learn the new size below.
+     * The backing store belongs to the renderer of this window.  Even if
+     * a new target cannot be created, Tk must still learn the new size
+     * below.
      */
-    TkWlMakeContextCurrent(window);
-
-    NVGcontext *vg = infoPtr->vg;
-    if (vg == NULL) {
-        DEBUG_LOG("TkWaylandFramebufferSizeCallback: No NVG context!");
+    TkWlRenderer *r = infoPtr->r;
+    if (r == NULL) {
+        DEBUG_LOG("TkWaylandFramebufferSizeCallback: No renderer!");
     } else {
-	NVGLUframebuffer *oldFb = winPtr->privatePtr->fb;
-	int oldW = 0, oldH = 0;
-
-	if (oldFb) {
-	    nvgImageSize(vg, oldFb->image, &oldW, &oldH);
-	}
+	TkWlTarget *oldTarget = winPtr->privatePtr->target;
+	int oldW = oldTarget ? oldTarget->width : 0;
+	int oldH = oldTarget ? oldTarget->height : 0;
 
 	/*
 	 * Reallocate only if the size really changed.  The compositor can report the
@@ -855,66 +849,33 @@ TkWaylandFramebufferSizeCallback(
 	 * changes), and each needless reallocation used to throw away the
 	 * window contents.
 	 */
-	if (!oldFb || oldW != width || oldH != height) {
-	    NVGLUframebuffer *newFb = nvgluCreateFramebuffer(vg, width, height, 0);
-
-	    if (newFb) {
-		nvgluBindFramebuffer(newFb);
-		if (glCheckFramebufferStatus(GL_FRAMEBUFFER)
-			!= GL_FRAMEBUFFER_COMPLETE) {
-		    DEBUG_LOG("FBO incomplete, keeping the old one");
-		    nvgluDeleteFramebuffer(newFb);
-		    newFb = NULL;
-		}
-	    }
-
-	    if (newFb) {
-		GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
-
-		if (scissor) {
-		    glDisable(GL_SCISSOR_TEST);
-		}
-		glViewport(0, 0, width, height);
-
+	if (!oldTarget || oldW != width || oldH != height) {
+	    TkWlTarget *newTarget = TkWlRCreateTarget(r, width, height);
+	    if (newTarget) {
 		/*
-		 * A new color attachment holds raw GPU memory.  Fill it with
-		 * the background so a newly exposed strip is never garbage ...
+		 * A new target holds raw memory.  Fill it with the
+		 * background so a newly exposed strip is never garbage ...
 		 */
-		glClearColor(0.831f, 0.815f, 0.784f, 1.0f);
-		glClear(GL_COLOR_BUFFER_BIT);
-
+		TkWlRClearTarget(r, newTarget, TkWlRGB(212, 208, 200));
 		/*
-		 * ... then copy the old contents back over it.  Both buffers
-		 * are drawn top-left origin (nvgBeginFrame uses y-down), which
-		 * in GL's bottom-left coordinates means the content is
-		 * anchored at the top: align the copy on the top edges.  The
-		 * copy is queued behind the clear in the same GL stream, so
-		 * no intermediate state can reach the screen.
+		 * ... then copy the old contents back over it, anchored at
+		 * the top left.
 		 */
-		if (oldFb && oldW > 0 && oldH > 0) {
+		if (oldTarget && oldW > 0 && oldH > 0) {
 		    int cw = oldW < width ? oldW : width;
 		    int ch = oldH < height ? oldH : height;
-
-		    glBindFramebuffer(GL_READ_FRAMEBUFFER, oldFb->fbo);
-		    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, newFb->fbo);
-		    glBlitFramebuffer(0, oldH - ch, cw, oldH,
-			    0, height - ch, cw, height,
-			    GL_COLOR_BUFFER_BIT, GL_NEAREST);
-		    nvgluBindFramebuffer(newFb);
+		    TkWlRCopyTarget(r, oldTarget, 0, 0, cw, ch,
+			    newTarget, 0, 0);
 		}
-		if (scissor) {
-		    glEnable(GL_SCISSOR_TEST);
+		if (oldTarget) {
+		    TkWlRDeleteTarget(r, oldTarget);
 		}
-
-		if (oldFb) {
-		    nvgluDeleteFramebuffer(oldFb);
-		}
-		winPtr->privatePtr->fb = newFb;
+		winPtr->privatePtr->target = newTarget;
 		DEBUG_LOG("TkWaylandFramebufferSizeCallback: "
-			"FBO resized %dx%d -> %dx%d", oldW, oldH, width, height);
+			"backing store resized %dx%d -> %dx%d", oldW, oldH, width, height);
 	    } else {
 		DEBUG_LOG("TkWaylandFramebufferSizeCallback: "
-			"FBO resize failed; keeping old FBO");
+			"resize failed; keeping the old backing store");
 	    }
 	}
     }
@@ -947,7 +908,7 @@ TkWaylandFramebufferSizeCallback(
      * had been drawn in it is gone.  Widgets whose size did not change do
      * not redisplay on ConfigureNotify, so expose the whole mapped subtree.
      */
-    if (winPtr->privatePtr->fb) {
+    if (winPtr->privatePtr->target) {
 	tkWaylandInvalidateClipRectsForTree(winPtr);
 	ExposeSubtree(winPtr);
     }
