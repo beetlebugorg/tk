@@ -295,6 +295,24 @@ main:has(> .tl) { padding-top: 0; }
 #step-today .user, #step-done .user { font-size: 1.0625rem; }
 .wstep h2:focus-visible { outline: none; }
 
+/* sticky top bar and timeline, scrubbing */
+.top { position: sticky; top: 0; z-index: 8; background: var(--bg2); }
+.tl { position: sticky; top: var(--hdr, 52px); z-index: 6; }
+.tl ol { touch-action: pan-y; user-select: none; cursor: grab; }
+.tl ol.scrub { cursor: grabbing; }
+.dot { min-width: 2.25rem; min-height: 2.25rem; justify-content: center; }
+.dot.under { outline: 2px dashed var(--acc); outline-offset: 1px; }
+.side-btn { overflow: visible; }
+.side-btn .lab { display: none; position: absolute; top: 100%; margin-top: .4rem; white-space: nowrap; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .2rem .5rem; font: 600 .85rem var(--sans); color: var(--tx); }
+.side-btn.prev .lab { left: 0; } .side-btn.next .lab { right: 0; }
+.side-btn:hover .lab, .side-btn:focus-visible .lab { display: block; }
+.wstep h2 { scroll-margin-top: 9rem; }
+.ghl { white-space: nowrap; margin-left: .4rem; }
+.ghbtn { display: inline-block; padding: .2rem .7rem; border: 2px solid var(--link); border-radius: 8px; font-weight: 700; font-size: .9rem; text-decoration: none; }
+.ghbtn:hover { background: var(--link); color: var(--bg); }
+.cmp { font-size: .85rem; margin-left: .4rem; }
+.blob { font-size: .8rem; color: var(--mu); margin-left: .2rem; }
+
 /* Diagrams: the shared rules of the slides, scoped */
 .deck {
   --ink: #161B22;
