@@ -19,6 +19,7 @@
 
 #include "tkInt.h"
 #include "tkWaylandInt.h"
+#include <math.h>
 
 /*
  * The design of Tk takes advantage of a number of features provided by X11,
@@ -164,6 +165,32 @@ tkWaylandInvalidateClipRectsForTree(TkWindow *winPtr)
 /*
  *----------------------------------------------------------------------
  *
+ * SnapClip --
+ *
+ *	Moves each edge of a clip rectangle in framebuffer pixels to the
+ *	nearest whole pixel.  At a scale such as 1.5 an edge can fall in the
+ *	middle of a pixel.  The scissor then covers that pixel in part, and
+ *	two widgets or two lines of a text that share it both draw into it.
+ *	The result then depends on the order of the draws, and old pieces
+ *	stay on the screen.  TkWaylandSnapRect moves the edges of filled
+ *	rectangles to the same pixels.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static clipRect
+SnapClip(
+    clipRect r)
+{
+    float x0 = roundf(r.x), y0 = roundf(r.y);
+    float x1 = roundf(r.x + r.w), y1 = roundf(r.y + r.h);
+
+    return (clipRect) {.x = x0, .y = y0, .w = x1 - x0, .h = y1 - y0};
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * getBounds --
  *
  *	Computes the absolute coordinates (in the toplevel's coordinate
@@ -190,11 +217,11 @@ getBounds(
 	y += winPtr2->changes.y;
 	winPtr2 = winPtr2->parentPtr;
     }
-    return (clipRect) {
+    return SnapClip((clipRect) {
         .x = scale * x,
 	.y = scale * y,
 	.w = scale * Tk_Width(winPtr),
-	.h = scale * Tk_Height(winPtr)};
+	.h = scale * Tk_Height(winPtr)});
 }
 
 /*
@@ -482,6 +509,7 @@ void updateClipRects(
         extraRect.y *= scale;
         extraRect.w *= scale;
         extraRect.h *= scale;
+        extraRect = SnapClip(extraRect);
         intersectRectWithRect(&effectiveBounds, extraRect);
     }
 
