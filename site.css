@@ -458,11 +458,7 @@ main:has(> .tl) { max-width: 100em; }
 .tpsc input { position: absolute; opacity: 0; }
 .tpsc label:has(input:checked) { background: var(--ac, #00837e); color: #fff; border-color: transparent; }
 .tpsc label:has(input:focus-visible) { outline: 3px solid var(--ac, #00837e); outline-offset: 2px; }
-.tpa { display: grid; place-items: center; }
-.tpa img { grid-area: 1 / 1; visibility: hidden; }
-.tpa .tp-light { visibility: visible; }
-li:has(input[value="dark"]:checked) .tpa img, li:has(input[value="hc"]:checked) .tpa img { visibility: hidden; }
-li:has(input[value="dark"]:checked) .tpa .tp-dark, li:has(input[value="hc"]:checked) .tpa .tp-hc { visibility: visible; }
+html:not(.js) .tpsc { display: none; }
 .tpst { margin: .4rem 0 0; font-size: .9375rem; }
 .chip { display: inline-block; border: 1.5px solid currentColor; border-radius: 999px; padding: 0 .6em; font-weight: 700; margin-right: .5em; }
 .chip-ok { color: var(--ok, #2f6b34); } .chip-tk { color: var(--ac, #006c68); } .chip-help { color: var(--mu); } .chip-lib { color: var(--warn, #8a4b00); }
