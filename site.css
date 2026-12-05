@@ -211,7 +211,7 @@ figure.one img { max-width: 100%; height: auto; border: 1px solid var(--line); b
 .tip { position: fixed; z-index: 20; width: 17rem; background: var(--card); color: var(--tx); border: 2px solid var(--acc); border-radius: 10px; padding: .5rem .8rem; box-shadow: 0 6px 24px rgba(0,0,0,.25); font-size: .9rem; }
 .tip[hidden] { display: none; }
 .tip p { margin: .2rem 0; } .tip .tn { color: var(--mu); font-size: .8rem; } .tip .tt { font-weight: 700; font-size: 1rem; }
-.tip img { width: 100%; height: 7rem; object-fit: cover; object-position: top left; border-radius: 6px; border: 1px solid var(--line); }
+.tip img { width: 100%; height: 7rem; object-fit: none; object-position: top left; border-radius: 6px; border: 1px solid var(--line); }
 .tip .tk { color: var(--mu); font-size: .8rem; }
 .ptrow { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .dlb.pt { border-style: dashed; } .sz { font-weight: 400; font-size: .85em; }
@@ -312,6 +312,13 @@ main:has(> .tl) { padding-top: 0; }
 .ghbtn:hover { background: var(--link); color: var(--bg); }
 .cmp { font-size: .85rem; margin-left: .4rem; }
 .blob { font-size: .8rem; color: var(--mu); margin-left: .2rem; }
+
+/* pictures at their logical size: no CSS upscaling */
+.bacol .hlwrap img { width: auto; max-width: 100%; height: auto; }
+.imgbox { display: inline-block; max-width: 100%; vertical-align: top; }
+.imgbox .zl { display: block; }
+.zpair img.px { image-rendering: pixelated; width: auto; max-width: 100%; height: auto; }
+figure.one img { width: auto; }
 
 /* Diagrams: the shared rules of the slides, scoped */
 .deck {

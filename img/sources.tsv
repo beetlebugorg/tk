@@ -1,0 +1,47 @@
+file	source	rectangles	operation	full_res
+img/pr22b-before.png	theme/palette-before-after.png	0,30,680,570	crop	no: no raw capture found; retake
+img/pr22b-after.png	theme/palette-before-after.png	680,30,1360,570	crop	no: no raw capture found; retake
+img/pr22b-zoomb.png	theme/palette-before-after.png	17,97,311,168	crop, nearest x3	no: no raw capture found; retake
+img/pr22b-zoom.png	theme/palette-before-after.png	696,97,990,168	crop, nearest x3	no: no raw capture found; retake
+img/pr22c-before.png	theme/palette-before-after.png	0,600,680,1140	crop	no: no raw capture found; retake
+img/pr22c-after.png	theme/palette-before-after.png	680,600,1360,1140	crop	no: no raw capture found; retake
+img/pr22c-zoomb.png	theme/palette-before-after.png	17,667,306,730	crop, nearest x3	no: no raw capture found; retake
+img/pr22c-zoom.png	theme/palette-before-after.png	696,667,985,730	crop, nearest x3	no: no raw capture found; retake
+img/pr22d-before.png	theme/palette-before-after.png	0,1170,680,1710	crop	no: no raw capture found; retake
+img/pr22d-after.png	theme/palette-before-after.png	680,1170,1360,1710	crop	no: no raw capture found; retake
+img/pr22d-zoomb.png	theme/palette-before-after.png	391,1420,502,1480	crop, nearest x3	no: no raw capture found; retake
+img/pr22d-zoom.png	theme/palette-before-after.png	1070,1420,1181,1480	crop, nearest x3	no: no raw capture found; retake
+img/pr23b-before.png	menus/menu-look-before-after.png	0,14,393,233 0,243,393,458	crop	no: no raw capture found; retake
+img/pr23b-after.png	menus/menu-look-before-after.png	402,14,795,233 402,243,795,458	crop	no: no raw capture found; retake
+img/pr24b-before.png	scroll/demo-after-dark-gl-cpu.png	0,18,420,300	crop	no: no raw capture found; retake
+img/pr24b-after.png	scroll/demo-after-dark-gl-cpu.png	806,18,1226,300	crop	no: no raw capture found; retake
+img/pr25b-before.png	classic/gallery-before-after-gl.png	0,60,400,330	crop	no: no raw capture found; retake
+img/pr25b-after.png	classic/gallery-before-after-gl.png	804,60,1204,330	crop	no: no raw capture found; retake
+img/pr25b-zoomb.png	classic/gallery-before-after-gl.png	16,148,223,234	crop, nearest x3	no: no raw capture found; retake
+img/pr25b-zoom.png	classic/gallery-before-after-gl.png	820,148,1027,234	crop, nearest x3	no: no raw capture found; retake
+img/pr25c-before.png	classic/gallery-before-after-gl.png	0,17,796,913	crop	no: no raw capture found; retake
+img/pr25c-after.png	classic/gallery-before-after-gl.png	804,17,1600,913	crop	no: no raw capture found; retake
+img/pr25c-zoomb.png	classic/gallery-before-after-gl.png	390,328,780,386	crop, nearest x3	no: no raw capture found; retake
+img/pr25c-zoom.png	classic/gallery-before-after-gl.png	1194,328,1584,386	crop, nearest x3	no: no raw capture found; retake
+img/pr27b-before.png	gaps/gallery-segments-canvas-before-after-gl.png	390,65,700,175 0,990,380,1076	crop	no: no raw capture found; retake
+img/pr27b-after.png	gaps/gallery-segments-canvas-before-after-gl.png	1194,65,1504,175 804,990,1184,1076	crop	no: no raw capture found; retake
+img/pr27b-zoomb.png	gaps/gallery-segments-canvas-before-after-gl.png	390,142,524,176	crop, nearest x3	no: no raw capture found; retake
+img/pr27b-zoom.png	gaps/gallery-segments-canvas-before-after-gl.png	1194,143,1328,177	crop, nearest x3	no: no raw capture found; retake
+img/pr27c-before.png	gaps/menu-spacing-before-after-gl.png	20,40,560,560	crop	yes: start/menu-space-before-after.png
+img/pr27c-after.png	gaps/menu-spacing-before-after-gl.png	600,40,1140,560	crop	yes: start/menu-space-before-after.png
+img/pr28b-before.png	menus/menu-keys-before-after.png	0,36,600,366 0,1134,600,1464	crop	yes: qa/menus-gl-dark/06-esc1.png and others
+img/pr28b-after.png	menus/menu-keys-before-after.png	820,36,1420,366 820,1134,1420,1464	crop	yes: qa/menus-gl-dark/06-esc1.png and others
+img/pr29b-before.png	menus/menubar-look-before-after.png	0,150,600,490 0,522,600,616	crop	yes: qa/menus-cpu-light/05-cascade-check.png and others
+img/pr29b-after.png	menus/menubar-look-before-after.png	820,150,1420,490 820,522,1420,616	crop	yes: qa/menus-cpu-light/05-cascade-check.png and others
+img/pr29b-zoomb.png	menus/menubar-look-before-after.png	113,154,259,203	crop, nearest x3	yes: qa/menus-cpu-light/05-cascade-check.png and others
+img/pr29b-zoom.png	menus/menubar-look-before-after.png	968,160,1114,209	crop, nearest x3	yes: qa/menus-cpu-light/05-cascade-check.png and others
+img/pr30b-before.png	gaps/text-measure-before-after.png	20,290,560,530	crop	yes: qa/apps/gallery-tk-cpu-light.png and -fix.png
+img/pr30b-after.png	gaps/text-measure-before-after.png	20,887,560,1127	crop	yes: qa/apps/gallery-tk-cpu-light.png and -fix.png
+img/pr30b-zoomb.png	gaps/text-measure-before-after.png	55,439,309,487	crop, nearest x3	yes: qa/apps/gallery-tk-cpu-light.png and -fix.png
+img/pr30b-zoom.png	gaps/text-measure-before-after.png	55,1036,309,1084	crop, nearest x3	yes: qa/apps/gallery-tk-cpu-light.png and -fix.png
+img/before-light.png	palette/shots/before-light.html	0,0,600,640 at device scale 2	chromium screenshot	yes: rendered at 2x
+img/before-dark.png	palette/shots/before-dark.html	0,0,600,640 at device scale 2	chromium screenshot	yes: rendered at 2x
+img/after-light.png	palette/shots/light.html	0,0,600,640 at device scale 2	chromium screenshot	yes: rendered at 2x
+img/after-dark.png	palette/shots/dark.html	0,0,600,640 at device scale 2	chromium screenshot	yes: rendered at 2x
+img/after-hc-light.png	palette/shots/hc-light.html	0,0,600,640 at device scale 2	chromium screenshot	yes: rendered at 2x
+img/after-hc-dark.png	palette/shots/hc-dark.html	0,0,600,640 at device scale 2	chromium screenshot	yes: rendered at 2x
