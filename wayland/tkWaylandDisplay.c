@@ -1680,6 +1680,15 @@ TouchDeliver(void)
     if (win == NULL || win->callbacks == NULL) {
 	return;
     }
+    if (pending & (TKWL_TOUCH_DOWN | TKWL_TOUCH_MOTION)) {
+	/*
+	 * The enter, the press, and the release read the place of the
+	 * cursor of the window.
+	 */
+
+	win->cursorX = touch.x;
+	win->cursorY = touch.y;
+    }
     if (pending & TKWL_TOUCH_DOWN) {
 	TkWlNoteInput(touch.time, "button");
 	if (seat.pointerWin != win && win->callbacks->cursorEnter) {
@@ -1687,13 +1696,6 @@ TouchDeliver(void)
 	}
     }
     if (pending & (TKWL_TOUCH_DOWN | TKWL_TOUCH_MOTION)) {
-	/*
-	 * The press and the release read the place of the cursor of the
-	 * window.
-	 */
-
-	win->cursorX = touch.x;
-	win->cursorY = touch.y;
 	if (win->callbacks->cursorPos) {
 	    win->callbacks->cursorPos(win, touch.x, touch.y);
 	}

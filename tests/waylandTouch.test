@@ -108,7 +108,15 @@ test waylandTouch-1.6 {a finger after a cancel is the pointer again} -constraint
     lrange $::log 4 end
 } -cleanup cleanupTouch -result {enter {press 1 20 30} {release 1 20 30} leave}
 
-test waylandTouch-1.7 {a bad op} -constraints touch -body {
+test waylandTouch-1.7 {the enter has the place of the finger} -constraints touch -setup setupTouch -body {
+    bind .t.f <Enter> {lappend ::log "enter %x %y"}
+    testwaylandtouch .t down 0 50 60
+    testwaylandtouch .t frame
+    update
+    lindex $::log 0
+} -cleanup cleanupTouch -result {enter 50 60}
+
+test waylandTouch-1.8 {a bad op} -constraints touch -body {
     testwaylandtouch . swipe
 } -returnCodes error -result {bad op "swipe": must be down, motion, up, frame, or cancel}
 
