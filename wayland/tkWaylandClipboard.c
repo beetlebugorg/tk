@@ -1,11 +1,11 @@
 /*
  * tkWaylandClipboard.c --
  *
- *      Native Wayland clipboard for the Tk/GLFW backend.
+ *      Native Wayland clipboard for the Tk Wayland backend.
  *
  *      Tk owns the Wayland selection itself via wl_data_device /
  *      wl_data_source / wl_data_offer, using the same wl_display and
- *      wl_surface GLFW already owns. Supports both external integration
+ *      wl_surface that Tk already owns. Supports both external integration
  *      with Wayland system clipboard and Tk's internal clipboard.
  *
  *
@@ -18,8 +18,6 @@
 #include "tkInt.h"
 #include "tkSelect.h"
 #include "tkWaylandInt.h"
-#include <GLFW/glfw3.h>
-#include <GLFW/glfw3native.h>
 #include <wayland-client.h>
 #include <wayland-client-protocol.h>
 
@@ -51,7 +49,8 @@ typedef struct WaylandClipboard {
     struct wl_data_source *source;  /* Our current source, or NULL. */
     struct wl_data_offer *offer;    /* Current selection offer, or NULL. */
     struct wl_data_offer *incoming; /* Introduced, not yet the selection. */
-    char **offerMimes;              /* Strdup'd mime list for offer. */
+    struct wl_data_offer *dndOffer; /* Offer of a drag over a Tk window. */
+    char **offerMimes;              /* Mime list of the selection offer. */
     int numOfferMimes;
     uint32_t lastSerial;            /* Most recent keyboard enter serial. */
     int haveSerial;
@@ -68,8 +67,20 @@ typedef struct WaylandClipboard {
 
 static WaylandClipboard clip = {0};
 
+/*
+ * The mime types of one offer, the user data of the offer.  A drag sends
+ * its own offer, so each offer keeps its own list, and the list of the
+ * selection is that of the offer that "selection" names.
+ */
+
+typedef struct OfferMimes {
+    char **mimes;
+    int num;
+} OfferMimes;
+
 /* Forward declarations. */
 static void WaylandPublish(const char *text, size_t len);
+static void DestroyOffer(struct wl_data_offer *offer);
 static void WaylandClear(void);
 static void WaylandDispatch(void);
 static void ClipSourceSetup(void *clientData, int flags);
@@ -231,13 +242,144 @@ SourceCancelled(void *data, struct wl_data_source *source)
     }
 }
 
+/*
+ *----------------------------------------------------------------------
+ *
+ * The events that Tk does not use --
+ *
+ *	libwayland aborts the process when an event comes for a listener
+ *	slot that is NULL.  Tk binds wl_data_device_manager at version 3,
+ *	so the compositor sends the drag-and-drop events and the actions of
+ *	version 3, for example wl_data_offer.source_actions for each offer
+ *	of the selection.  Tk does not use them: these handlers do nothing.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+SourceTarget(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *),
+    TCL_UNUSED(const char *))
+{
+}
+
+static void
+SourceDndDropPerformed(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *))
+{
+}
+
+static void
+SourceDndFinished(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *))
+{
+}
+
+static void
+SourceAction(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_source *),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+static void
+OfferSourceActions(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_offer *),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+static void
+OfferAction(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_offer *),
+    TCL_UNUSED(uint32_t))
+{
+}
+
+/*
+ *----------------------------------------------------------------------
+ * DeviceEnter, EndDrag, DeviceLeave, DeviceMotion, DeviceDrop --
+ *      The drag-and-drop events of the data device.  Tk takes no drop
+ *      yet.  The offer of a drag is its own (it does not change the mime
+ *      list of the selection) and is destroyed when the drag leaves or
+ *      drops.
+ * Results:
+ *      None.
+ * Side effects:
+ *      Sets or destroys c->dndOffer.
+ *----------------------------------------------------------------------
+ */
+
+static void
+DeviceEnter(
+    void *data,
+    TCL_UNUSED(struct wl_data_device *),
+    TCL_UNUSED(uint32_t),	/* serial */
+    TCL_UNUSED(struct wl_surface *),
+    TCL_UNUSED(wl_fixed_t),
+    TCL_UNUSED(wl_fixed_t),
+    struct wl_data_offer *offer)
+{
+    WaylandClipboard *c = (WaylandClipboard *)data;
+
+    if (c->dndOffer != NULL && c->dndOffer != offer) {
+	DestroyOffer(c->dndOffer);
+    }
+    c->dndOffer = offer;
+    if (c->incoming == offer) {
+	c->incoming = NULL;
+    }
+}
+
+static void
+EndDrag(
+    WaylandClipboard *c)
+{
+    if (c->dndOffer != NULL) {
+	DestroyOffer(c->dndOffer);
+	c->dndOffer = NULL;
+    }
+}
+
+static void
+DeviceLeave(
+    void *data,
+    TCL_UNUSED(struct wl_data_device *))
+{
+    EndDrag((WaylandClipboard *)data);
+}
+
+static void
+DeviceMotion(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_data_device *),
+    TCL_UNUSED(uint32_t),	/* time */
+    TCL_UNUSED(wl_fixed_t),
+    TCL_UNUSED(wl_fixed_t))
+{
+}
+
+static void
+DeviceDrop(
+    void *data,
+    TCL_UNUSED(struct wl_data_device *))
+{
+    EndDrag((WaylandClipboard *)data);
+}
+
 static const struct wl_data_source_listener sourceListener = {
-    .target = NULL,
+    .target = SourceTarget,
     .send = SourceSend,
     .cancelled = SourceCancelled,
-    .dnd_drop_performed = NULL,
-    .dnd_finished = NULL,
-    .action = NULL,
+    .dnd_drop_performed = SourceDndDropPerformed,
+    .dnd_finished = SourceDndFinished,
+    .action = SourceAction,
 };
 
 /*
@@ -267,22 +409,65 @@ OfferOffer(void *data,
 	   TCL_UNUSED(struct wl_data_offer *),
 	   const char *mimeType)
 {
-    WaylandClipboard *c = (WaylandClipboard *)data;
-    DEBUG_LOG("OfferOffer: mime=%s (now %d mimes)",
-	      mimeType, c->numOfferMimes + 1);
-    c->offerMimes = (char **)ckrealloc((char *)c->offerMimes,
-				       sizeof(char *) * (size_t)(c->numOfferMimes + 1));
-    {
-	char *dup = (char *)ckalloc(strlen(mimeType) + 1);
-	strcpy(dup, mimeType);
-	c->offerMimes[c->numOfferMimes++] = dup;
+    OfferMimes *om = (OfferMimes *)data;
+    char *dup;
+
+    if (om == NULL) {
+	return;
     }
+    DEBUG_LOG("OfferOffer: mime=%s (now %d mimes)", mimeType, om->num + 1);
+    om->mimes = (char **)ckrealloc((char *)om->mimes,
+	    sizeof(char *) * (size_t)(om->num + 1));
+    dup = (char *)ckalloc(strlen(mimeType) + 1);
+    strcpy(dup, mimeType);
+    om->mimes[om->num++] = dup;
+}
+
+/*
+ *----------------------------------------------------------------------
+ * FreeMimes, DestroyOffer --
+ *      Free a list of mime types; destroy an offer with its list.
+ * Results:
+ *      None.
+ * Side effects:
+ *      Frees memory; destroys the proxy of the offer.
+ *----------------------------------------------------------------------
+ */
+
+static void
+FreeMimes(
+    char **mimes,
+    int num)
+{
+    int i;
+
+    for (i = 0; i < num; i++) {
+	ckfree(mimes[i]);
+    }
+    ckfree((char *)mimes);
+}
+
+static void
+DestroyOffer(
+    struct wl_data_offer *offer)
+{
+    OfferMimes *om;
+
+    if (offer == NULL) {
+	return;
+    }
+    om = (OfferMimes *)wl_data_offer_get_user_data(offer);
+    if (om != NULL) {
+	FreeMimes(om->mimes, om->num);
+	ckfree(om);
+    }
+    wl_data_offer_destroy(offer);
 }
 
 static const struct wl_data_offer_listener offerListener = {
     .offer = OfferOffer,
-    .source_actions = NULL,
-    .action = NULL,
+    .source_actions = OfferSourceActions,
+    .action = OfferAction,
 };
 
 /*
@@ -297,15 +482,16 @@ static const struct wl_data_offer_listener offerListener = {
  *      wl_data_device "data_offer" handler.  A new offer has been
  *      introduced.  It is not necessarily the selection (it could be
  *      drag-and-drop), so it is parked in c->incoming until a
- *      "selection" event adopts it.  An earlier offer that was never
- *      adopted is destroyed.  The mime list is reset and the offer
- *      listener attached so its types are recorded as they arrive.
+ *      "selection" or an "enter" event adopts it.  An earlier offer that
+ *      was never adopted is destroyed.  The offer gets its own mime list,
+ *      and the offer listener records its types as they arrive.
  *
  * Results:
  *      None.
  *
  * Side effects:
- *      Frees old mime strings, replaces c->incoming, registers listener.
+ *      May destroy an old offer, replaces c->incoming, registers the
+ *      listener.
  *
  *----------------------------------------------------------------------
  */
@@ -316,22 +502,19 @@ DeviceDataOffer(void *data,
 		struct wl_data_offer *offer)
 {
     WaylandClipboard *c = (WaylandClipboard *)data;
-    int i;
-    DEBUG_LOG("DeviceDataOffer: offer=%p supersedes %d old mimes",
-	      (void *)offer, c->numOfferMimes);
-    if (c->incoming != NULL && c->incoming != c->offer) {
-	wl_data_offer_destroy(c->incoming);
-    }
-    for (i = 0; i < c->numOfferMimes; i++) {
-	ckfree(c->offerMimes[i]);
-    }
-    ckfree((char *)c->offerMimes);
-    c->offerMimes = NULL;
-    c->numOfferMimes = 0;
-    c->incoming = offer;
-    wl_data_offer_add_listener(offer, &offerListener, c);
-}
+    OfferMimes *om;
 
+    DEBUG_LOG("DeviceDataOffer: offer=%p", (void *)offer);
+    if (c->incoming != NULL && c->incoming != c->offer
+	    && c->incoming != c->dndOffer) {
+	DestroyOffer(c->incoming);
+    }
+    c->incoming = offer;
+    om = (OfferMimes *)ckalloc(sizeof(OfferMimes));
+    om->mimes = NULL;
+    om->num = 0;
+    wl_data_offer_add_listener(offer, &offerListener, om);
+}
 /*
  *----------------------------------------------------------------------
  *
@@ -397,18 +580,30 @@ DeviceSelection(void *data, struct wl_data_device *device,
     }
 
     if (c->offer != NULL && c->offer != offer) {
-	wl_data_offer_destroy(c->offer);
+	DestroyOffer(c->offer);
+    }
+    if (c->incoming != NULL && c->incoming != offer
+	    && c->incoming != c->dndOffer) {
+	DestroyOffer(c->incoming);
     }
     c->offer = offer;
     c->incoming = NULL;
-    if (offer == NULL) {
-	int i;
-	for (i = 0; i < c->numOfferMimes; i++) {
-	    ckfree(c->offerMimes[i]);
+
+    /*
+     * The mime list of the selection is that of its offer.
+     */
+    FreeMimes(c->offerMimes, c->numOfferMimes);
+    c->offerMimes = NULL;
+    c->numOfferMimes = 0;
+    if (offer != NULL) {
+	OfferMimes *om = (OfferMimes *)wl_data_offer_get_user_data(offer);
+
+	if (om != NULL) {
+	    c->offerMimes = om->mimes;
+	    c->numOfferMimes = om->num;
+	    om->mimes = NULL;
+	    om->num = 0;
 	}
-	ckfree((char *)c->offerMimes);
-	c->offerMimes = NULL;
-	c->numOfferMimes = 0;
     }
     if (foreign) {
 	QueueClipboardLost();
@@ -417,10 +612,10 @@ DeviceSelection(void *data, struct wl_data_device *device,
 
 static const struct wl_data_device_listener deviceListener = {
     .data_offer = DeviceDataOffer,
-    .enter = NULL,
-    .leave = NULL,
-    .motion = NULL,
-    .drop = NULL,
+    .enter = DeviceEnter,
+    .leave = DeviceLeave,
+    .motion = DeviceMotion,
+    .drop = DeviceDrop,
     .selection = DeviceSelection,
 };
 
@@ -586,7 +781,7 @@ KeyboardModifiers(void *data,
  *      Info on keyboard repeating.
  *
  * Results:
- *      None. No-op with GLFW.
+ *      None. No-op.
  *
  * Side effects:
  *      None.
@@ -695,7 +890,7 @@ SeatCapabilities(void *data, struct wl_seat *seat, uint32_t caps)
  *      wl_seat identifier.
  *
  * Results:
- *      None. No-op with GLFW.
+ *      None. No-op.
  *
  * Side effects:
  *      None.
@@ -780,7 +975,7 @@ RegistryGlobal(void *data, struct wl_registry *registry, uint32_t name,
  *      wl_registry "global_remove" handler.
  *
  * Results:
- *      None. No-op with GLFW.
+ *      None. No-op.
  *
  * Side effects:
  *      None.
@@ -834,7 +1029,7 @@ WaylandSetupQueueAndRegistry(void)
     struct wl_display *wrapper;
 
     if (clip.display == NULL) {
-	clip.display = glfwGetWaylandDisplay();
+	clip.display = TkWlGetDisplay();
 	DEBUG_LOG("WaylandSetupQueueAndRegistry: display=%p",
 		  (void *)clip.display);
 	if (clip.display == NULL) {
@@ -875,7 +1070,7 @@ WaylandSetupQueueAndRegistry(void)
  *
  * TkWaylandClipboardEarlyInit --
  *
- *      Called from TkWaylandInitialize() right after glfwInit() and
+ *      Called from TkWaylandInitialize() right after TkWlInit() and
  *      after the wl_display is available, but BEFORE any window is
  *      created.  Bind the registry, wl_seat and wl_data_device
  *      synchronously so the data device exists before the first
@@ -883,9 +1078,9 @@ WaylandSetupQueueAndRegistry(void)
  *      what makes Mutter deliver the current selection to us when the
  *      window is focused later.
  *
- *      Uses wl_display_roundtrip() on GLFW's display; this is safe
+ *      Uses wl_display_roundtrip() on the display; this is safe
  *      here because we are on the main thread before the event loop
- *      has started and before any GLFW window exists.  The number of
+ *      has started and before any Wayland window exists.  The number of
  *      iterations is bounded; if the compositor is unusually slow the
  *      function returns 0 and the lazy path retries later.
  *
@@ -991,10 +1186,10 @@ WaylandEnsureInitialized(void)
  *
  *      Run the callbacks of events already queued for the clipboard's
  *      private queue, then flush outgoing requests.  Never reads the
- *      socket and never touches the default queue, so GLFW callbacks
+ *      socket and never touches the default queue, so window callbacks
  *      cannot run from here (e.g. inside [clipboard get]).  Events reach
  *      the clipboard queue whenever anyone reads the display fd, which
- *      GLFW/the notifier already does.
+ *      the notifier already does.
  *
  * Results:
  *      None.
@@ -1022,9 +1217,9 @@ WaylandDispatch(void)
  *
  *      Tcl event source for the clipboard queue.  Setup keeps the event
  *      loop from sleeping while events are queued (or when
- *      WaylandReadOffer left GLFW events in the default queue); check
+ *      WaylandReadOffer left Wayland events in the default queue); check
  *      dispatches the clipboard queue from Tk's event loop, never from
- *      inside glfwPollEvents().
+ *      inside TkWlPollEvents().
  *
  * Results:
  *      None.
@@ -1078,7 +1273,7 @@ ClipSourceCheck(
  *
  *      Public entry point; dispatches already-queued clipboard events.
  *      Safe to call often; never blocks, never reads the socket, never
- *      runs GLFW callbacks.
+ *      runs window callbacks.
  *
  * Results:
  *      None.
@@ -1103,11 +1298,11 @@ TkWaylandClipboardPump(void)
  *      Destroy every Wayland object the clipboard created, then its
  *      event queue, and unregister the event source.  Idempotent.
  *
- *      MUST run before glfwTerminate() closes the wl_display.  The
+ *      MUST run before TkWlTerminate() closes the wl_display.  The
  *      backend's shutdown path should call this directly, immediately
- *      before glfwTerminate(); the thread exit handler registered at
+ *      before TkWlTerminate(); the thread exit handler registered at
  *      initialization is only a safety net, and its ordering relative
- *      to glfwTerminate() is not guaranteed.
+ *      to TkWlTerminate() is not guaranteed.
  *
  * Results:
  *      None.
@@ -1139,10 +1334,14 @@ TkWaylandClipboardCleanup(void)
 	    wl_data_source_destroy(clip.source);
 	}
 	if (clip.offer != NULL) {
-	    wl_data_offer_destroy(clip.offer);
+	    DestroyOffer(clip.offer);
 	}
-	if (clip.incoming != NULL && clip.incoming != clip.offer) {
-	    wl_data_offer_destroy(clip.incoming);
+	if (clip.dndOffer != NULL) {
+	    DestroyOffer(clip.dndOffer);
+	}
+	if (clip.incoming != NULL && clip.incoming != clip.offer
+		&& clip.incoming != clip.dndOffer) {
+	    DestroyOffer(clip.incoming);
 	}
 	if (clip.keyboard != NULL) {
 	    if (wl_proxy_get_version((struct wl_proxy *)clip.keyboard) >= 3) {
@@ -1178,10 +1377,7 @@ TkWaylandClipboardCleanup(void)
 	}
     }
 
-    for (i = 0; i < clip.numOfferMimes; i++) {
-	ckfree(clip.offerMimes[i]);
-    }
-    ckfree((char *)clip.offerMimes);
+    FreeMimes(clip.offerMimes, clip.numOfferMimes);
     ckfree(clip.text);
     memset(&clip, 0, sizeof(clip));
 }
@@ -1194,7 +1390,7 @@ TkWaylandClipboardCleanup(void)
  *      Thread exit handler; a safety net that calls
  *      TkWaylandClipboardCleanup().  Direct cleanup from the shutdown
  *      path is preferred; the ordering of thread exit handlers relative
- *      to glfwTerminate() is not guaranteed.
+ *      to TkWlTerminate() is not guaranteed.
  *
  * Results:
  *      None.
@@ -1585,11 +1781,11 @@ done:
     close(pipefd[0]);
 
     /*
-     * We may have read GLFW's events off the socket while waiting for
+     * We may have read the events of the windows off the socket while waiting for
      * the clipboard data.  They now sit, undispatched, in the default
      * queue, and the socket will not look readable again.  Make the next
      * pass through Tcl's event loop run without blocking so whoever
-     * services GLFW gets to them.  Nothing is dispatched from here.
+     * services, the notifier gets to them.  Nothing is dispatched from here.
      */
     if (wl_display_prepare_read(clip.display) != 0) {
 	clip.kickLoop = 1;
@@ -1849,7 +2045,7 @@ TkSelEventProc(Tk_Window tkwin, XEvent *eventPtr)
  *
  * TkSelPropProc --
  *
- *      Stub -- not needed with GLFW/Wayland backend.
+ *      Stub -- not needed with Wayland backend.
  *
  * Results:
  *      None.

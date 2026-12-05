@@ -1,0 +1,57 @@
+# This file is a Tcl script to test the run time loading of libspeechd
+# (unix/tkUnixSpeechd.c).  Tk must start and must not speak when the
+# library is missing, or when the file has no functions of libspeechd.
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2; # needed in mode -singleproc 0
+source [file join [tcltest::configure -testdir] main.tcl]
+
+testConstraint speechd [expr {[tk windowingsystem] in {x11 wayland}
+	&& [llength [info commands ::tk::accessible::speak]]}]
+
+# The child speaks a message, lets the timer of the speech run, and
+# prints ok.
+set speakScript {
+    ::tk::accessible::speak "A message"
+    after 200 {set done 1}
+    vwait done
+    puts ok
+    exit
+}
+
+# Runs the child with TK_SPEECHD_LIBRARY set to lib and returns its
+# output.  Messages of other libraries on stderr do not count.
+proc speakResult {lib} {
+    set script [makeFile $::speakScript speak.tcl]
+    set ::env(TK_SPEECHD_LIBRARY) $lib
+    try {
+	set out [exec -ignorestderr [interpreter] $script 2>@stderr]
+    } on error msg {
+	set out $msg
+    } finally {
+	unset ::env(TK_SPEECHD_LIBRARY)
+	removeFile speak.tcl
+    }
+    return $out
+}
+
+test unixSpeechd-1.1 {Tk starts and does not speak with no libspeechd} -constraints {
+    speechd
+} -body {
+    speakResult /nonexistent/libspeechd.so.2
+} -result ok
+
+test unixSpeechd-1.2 {Tk does not speak when the library has no spd_ functions} -constraints {
+    speechd
+} -body {
+    speakResult libm.so.6
+} -result ok
+
+cleanupTests
+return
+
+# Local Variables:
+# mode: tcl
+# End:

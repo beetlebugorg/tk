@@ -507,6 +507,16 @@ TkEventuallyRedrawMenu(
 	    menuPtr->entries[i]->entryFlags |= ENTRY_NEEDS_REDISPLAY;
 	}
     }
+#ifdef TK_USE_WAYLAND
+    /*
+     * On Wayland, a posted menu is a popup surface, and its window is not
+     * mapped.  The port redraws the popup.
+     */
+    if (!Tk_IsMapped(menuPtr->tkwin)) {
+	TkWaylandMenuEventuallyRedraw(menuPtr);
+	return;
+    }
+#endif
     if (!Tk_IsMapped(menuPtr->tkwin)
 	    || (menuPtr->menuFlags & REDRAW_PENDING)) {
 	return;
@@ -1174,8 +1184,12 @@ TkPostSubmenu(
 	}
     }
 
-    if ((mePtr != NULL) && (mePtr->namePtr != NULL)
-	    && Tk_IsMapped(menuPtr->tkwin)) {
+#ifdef TK_USE_WAYLAND
+#   define MenuShown(m) (Tk_IsMapped((m)->tkwin) || TkWaylandMenuIsPosted(m))
+#else
+#   define MenuShown(m) Tk_IsMapped((m)->tkwin)
+#endif
+    if ((mePtr != NULL) && (mePtr->namePtr != NULL) && MenuShown(menuPtr)) {
 	/*
 	 * Position the cascade with its upper left corner slightly below and
 	 * to the left of the upper right corner of the menu entry (this is an

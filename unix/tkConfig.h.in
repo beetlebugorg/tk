@@ -28,9 +28,6 @@
 /* Define if OpenGL ES is available */
 #undef HAVE_GLES
 
-/* Define if glfw3 with Wayland support is available */
-#undef HAVE_GLFW
-
 /* Define if HarfBuzz is available for text shaping */
 #undef HAVE_HARFBUZZ
 
@@ -76,9 +73,6 @@
 /* Define to 1 if sd-bus (libsystemd) is available (D-Bus system tray support)
    */
 #undef HAVE_SD_BUS
-
-/* Define if libspeechd is available */
-#undef HAVE_SPEECHD
 
 /* Define to 1 if you have the <stdint.h> header file. */
 #undef HAVE_STDINT_H

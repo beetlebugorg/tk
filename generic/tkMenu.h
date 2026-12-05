@@ -562,5 +562,10 @@ MODULE_SCOPE int	TkpPostMenu(Tcl_Interp *interp, TkMenu *menuPtr,
 MODULE_SCOPE int	TkpPostTearoffMenu(Tcl_Interp *interp, TkMenu *menuPtr,
 			    int x, int y, Tcl_Size index);
 MODULE_SCOPE void	TkpSetWindowMenuBar(Tk_Window tkwin, TkMenu *menuPtr);
+#ifdef TK_USE_WAYLAND
+MODULE_SCOPE void	TkWaylandMenuEventuallyRedraw(TkMenu *menuPtr);
+MODULE_SCOPE int	TkWaylandMenuIsPosted(TkMenu *menuPtr);
+MODULE_SCOPE void	TkWaylandMenuUnpost(TkMenu *menuPtr);
+#endif
 
 #endif /* _TKMENU */

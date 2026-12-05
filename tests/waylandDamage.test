@@ -1,0 +1,134 @@
+# This file is a Tcl script to test the damage that the Wayland port reports
+# to EGL and to the compositor when it presents a window.  It runs a child
+# process and reads the damage lines of Tk and the wl_surface requests in
+# its output.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2; # needed in mode -singleproc 0
+
+# Load the main script main.tcl, which takes care of:
+# - setup for the application and the root window
+# - importing commands from the tcltest namespace
+# - loading of the testutils mechanism along with its utility procs
+# - loading of Tk specific test constraints (additionally to constraints
+#   provided by the package tcltest)
+source [file join [tcltest::configure -testdir] main.tcl]
+
+# The child shows a 300x200 frame and an entry.  For 1.5 s after it is
+# drawn, nothing changes (the idle phase).  Then the entry gets the focus.
+# After 0.5 s more, its insertion cursor blinks for 3 s (the blink phase).
+# The blink phase does not include the redraw for the change of focus.
+set damageScript {
+    frame .f -width 300 -height 200
+    entry .e
+    pack .f .e -fill x
+    update
+    after 500 {
+	puts stderr "TKMARK idle"
+	after 1500 {
+	    puts stderr "TKMARK focus"
+	    focus -force .e
+	    after 500 {
+		puts stderr "TKMARK blink"
+		after 3000 {puts stderr "TKMARK end"; exit}
+	    }
+	}
+    }
+}
+
+# Runs the child with TK_WAYLAND_DEBUG_DAMAGE and WAYLAND_DEBUG=client.  For
+# each phase, returns a dict with:
+#   swaps: for each swap, the damage in percent of the window, from the
+#	rectangles that Tk gives to EGL, or "full-" and the reason for a
+#	swap of the whole window.
+#   commits: for each wl_surface commit, the damage in percent of the
+#	window, from the wl_surface requests that EGL sends to the
+#	compositor.
+proc damageCounts {} {
+    set script [makeFile $::damageScript damage.tcl]
+    set ::env(WAYLAND_DEBUG) client
+    set ::env(TK_WAYLAND_DEBUG_DAMAGE) 1
+    try {
+	set out [exec [interpreter] $script 2>@1]
+    } finally {
+	unset ::env(WAYLAND_DEBUG) ::env(TK_WAYLAND_DEBUG_DAMAGE)
+	removeFile damage.tcl
+    }
+    set phase none
+    set area 1
+    set result {}
+    foreach line [split $out \n] {
+	if {[regexp {TKMARK (\w+)} $line -> phase]} {
+	    dict set result $phase {swaps {} commits {}}
+	    set damage 0
+	    continue
+	}
+	if {[regexp {tkWaylandDamage: (EGL [^,]*)} $line -> egl]} {
+	    dict set result egl [list $egl \
+		    {*}[regexp -all -inline {EGL_\w*damage\w*} $line]]
+	    continue
+	}
+	if {[regexp {tkWaylandDamage: (\d+)x(\d+)(.*)} $line -> w h rects]} {
+	    set area [expr {$w * $h}]
+	    if {$phase ni {idle blink}} {
+		continue
+	    }
+	    if {[lindex $rects 0] eq "full"} {
+		set p full-[lindex $rects 1]
+	    } else {
+		set p 0
+		foreach r $rects {
+		    lassign [split $r ,] x y rw rh
+		    set p [expr {max($p, round(100.0 * $rw * $rh / $area))}]
+		}
+	    }
+	    dict with result $phase {lappend swaps $p}
+	    continue
+	}
+	if {$phase ni {idle blink}} {
+	    continue
+	}
+	if {[regexp {\-> wl_surface#\d+\.commit\(\)} $line]} {
+	    dict with result $phase {lappend commits $damage}
+	    set damage 0
+	} elseif {[regexp {\-> wl_surface#\d+\.damage(?:_buffer)?\((-?\d+), (-?\d+), (\d+), (\d+)\)} \
+		$line -> x y w h]} {
+	    set p [expr {min(100, 100 * double($w) * $h / $area)}]
+	    set damage [expr {max($damage, round($p))}]
+	}
+    }
+    return $result
+}
+
+# The test checks the damage that Tk gives to EGL.  The damage that EGL
+# sends to the compositor depends on the EGL driver: the software driver of
+# Mesa damages the whole surface for each swap.  The test only prints it.
+test waylandDamage-1.1 {an idle window is not presented, and a blink damages a small part of the window} -constraints {
+    wayland
+} -body {
+    set counts [damageCounts]
+    puts "waylandDamage-1.1: $counts"
+    set swaps [dict get $counts blink swaps]
+    list [llength [dict get $counts idle swaps]] [expr {[llength $swaps] > 0}] \
+	[expr {[lsearch -glob $swaps full*] < 0
+	    && [tcl::mathfunc::max 0 {*}$swaps] < 25}]
+} -cleanup {
+    unset -nocomplain counts swaps
+} -result {0 1 1}
+
+#
+# CLEANUP
+#
+
+rename damageCounts {}
+unset damageScript
+cleanupTests
+return
+
+# Local variables:
+# mode: tcl
+# End:

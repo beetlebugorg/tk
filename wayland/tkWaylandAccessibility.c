@@ -16,12 +16,14 @@
 
 
 #include <stdlib.h>
+#include <systemd/sd-bus.h>
 #include "tkInt.h"
+#include "tkWaylandInt.h"
 
 #ifdef HAVE_ATK
 #include <atk/atk.h>
 #include <atk-bridge.h>
-#include <libspeechd.h>
+#include "tkSpeechd.h"
 
 /* Structs for custom ATK objects bound to Tk. */
 typedef struct _TkAtkAccessible {
@@ -229,7 +231,7 @@ static void tk_atk_window_interface_init(TCL_UNUSED(AtkWindowIface *)) /* iface 
  */
 #define ATK_POLL_MS 10
 #define ATK_MAX_WATCH_FDS 16
-static int atk_watched_fds[ATK_MAX_WATCH_FDS];
+static TkWlFdWatch atk_watched[ATK_MAX_WATCH_FDS];
 static int atk_n_watched = 0;
 
 /* No-op, but still a required parameter
@@ -288,20 +290,48 @@ static gint AtkWatchGLibFds(void)
 	}
     }
 
+    /*
+     * Tcl watches copies of the descriptors of GLib (TkWlWatchFd), so a
+     * descriptor that GLib closed and whose number went to a new file is
+     * dropped safely.
+     */
+    int kept = 0;
+
     for (int i = 0; i < atk_n_watched; i++) {
-	if (!AtkFdInList(newFds, nNew, atk_watched_fds[i])) {
-	    Tcl_DeleteFileHandler(atk_watched_fds[i]);
+	int keep = 0;
+
+	for (int j = 0; j < nNew; j++) {
+	    if (TkWlFdWatchIs(&atk_watched[i], newFds[j])) {
+		keep = 1;
+		break;
+	    }
+	}
+	if (keep) {
+	    atk_watched[kept++] = atk_watched[i];
+	} else {
+	    TkWlWatchFd(&atk_watched[i], -1, NULL, NULL);
 	}
     }
+    atk_n_watched = kept;
     for (int i = 0; i < nNew; i++) {
-	if (!AtkFdInList(atk_watched_fds, atk_n_watched, newFds[i])) {
-	    Tcl_CreateFileHandler(newFds[i], TCL_READABLE, AtkFdProc, NULL);
+	int have = 0;
+
+	for (int j = 0; j < atk_n_watched; j++) {
+	    if (TkWlFdWatchIs(&atk_watched[j], newFds[i])) {
+		have = 1;
+		break;
+	    }
+	}
+	if (!have && atk_n_watched < ATK_MAX_WATCH_FDS) {
+	    TkWlFdWatch *w = &atk_watched[atk_n_watched];
+
+	    w->src = w->fd = -1;
+	    TkWlWatchFd(w, newFds[i], AtkFdProc, NULL);
+	    if (w->fd >= 0) {
+		atk_n_watched++;
+	    }
 	}
     }
-    for (int i = 0; i < nNew; i++) {
-	atk_watched_fds[i] = newFds[i];
-    }
-    atk_n_watched = nNew;
     return timeout;
 }
 
@@ -2038,23 +2068,59 @@ static int IsScreenReaderRunning(
  * Helper function to determine if screen reader is running. Separate function
  * because it can be called internally as well as a Tcl command.
  */
+/*
+ *----------------------------------------------------------------------
+ *
+ * IsScreenReaderActive --
+ *
+ *	Tells if a screen reader runs: the property ScreenReaderEnabled of
+ *	org.a11y.Status on the object /org/a11y/bus of the service
+ *	org.a11y.Bus, on the session bus.  An older AT-SPI has only the
+ *	property IsEnabled, which tells that the accessibility of the desktop
+ *	is on.  Orca and the settings of the desktop set these properties.
+ *	Each call waits at most 1 second.
+ *
+ * Results:
+ *	true if the property is true, else false.  false when there is no
+ *	session bus or no AT-SPI bus.
+ *
+ * Side effects:
+ *	Opens a connection to the session bus and closes it.  D-Bus can start
+ *	the launcher of the AT-SPI bus.
+ *
+ *----------------------------------------------------------------------
+ */
+
 static bool IsScreenReaderActive(void)
 {
-    FILE *fp = popen("pgrep -x orca", "r");
-    if (!fp) return 0;
+    sd_bus *bus = NULL;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    int enabled = 0;
 
-    char buffer[16];
-    bool running = (fgets(buffer, sizeof(buffer), fp) != NULL);
-    pclose(fp);
-
-    return running;
+    if (sd_bus_open_user(&bus) < 0) {
+	return false;
+    }
+    sd_bus_set_method_call_timeout(bus, 1000000);
+    if (sd_bus_get_property_trivial(bus, "org.a11y.Bus", "/org/a11y/bus",
+	    "org.a11y.Status", "ScreenReaderEnabled", &error, 'b',
+	    &enabled) < 0) {
+	sd_bus_error_free(&error);
+	if (sd_bus_get_property_trivial(bus, "org.a11y.Bus",
+		"/org/a11y/bus", "org.a11y.Status", "IsEnabled", &error, 'b',
+		&enabled) < 0) {
+	    enabled = 0;
+	}
+    }
+    sd_bus_error_free(&error);
+    sd_bus_flush_close_unref(bus);
+    return enabled != 0;
 }
 
 /*
  * Speech-dispatcher connection used for script-level announcements
  * (::tk::accessible::speak). File-scope so StopSpeech() can reach it.
  */
-static SPDConnection *spd_conn = NULL;
+static TkSpdConnection *spd_conn = NULL;
 static char *pending_speech_msg = NULL;
 static Tcl_TimerToken speech_timer = NULL;
 
@@ -2090,8 +2156,8 @@ CancelCurrentSpeech(void)
 	speech_timer = NULL;
     }
     if (spd_conn) {
-	spd_cancel_all(spd_conn);
-	spd_stop_all(spd_conn);
+	tkSpdFns.cancelAll(spd_conn);
+	tkSpdFns.stopAll(spd_conn);
     }
 }
 
@@ -2124,7 +2190,12 @@ DelayedSpeechProc(TCL_UNUSED(void *))
     pending_speech_msg = NULL;
 
     if (!spd_conn) {
-	spd_conn = spd_open("tk", "announce", NULL, SPD_MODE_THREADED);
+	if (!TkSpeechdLoad()) {
+	    free(msg);
+	    return;
+	}
+	spd_conn = tkSpdFns.open("tk", "announce", NULL,
+		TKSPD_MODE_THREADED);
 	if (!spd_conn) {
 	    free(msg);
 	    return;
@@ -2135,7 +2206,7 @@ DelayedSpeechProc(TCL_UNUSED(void *))
      * Anything earlier was already cancelled by PostAccessibilityAnnouncement,
      * so this is the only thing speaking.
      */
-    spd_say(spd_conn, SPD_IMPORTANT, msg);
+    tkSpdFns.say(spd_conn, TKSPD_IMPORTANT, msg);
     free(msg);
 }
 
@@ -2193,7 +2264,7 @@ StopSpeech(void)
 {
     CancelCurrentSpeech();
     if (!spd_conn) return;
-    spd_close(spd_conn);
+    tkSpdFns.close(spd_conn);
     spd_conn = NULL;
 }
 

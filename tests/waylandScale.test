@@ -1,0 +1,362 @@
+# This file is a Tcl script to test the Wayland port on an output whose
+# scale is not 1.  The target of a window then has more pixels than the
+# window has logical pixels.  The test starts its own headless weston with
+# the scale 2, and runs a child process in it on each device.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2; # needed in mode -singleproc 0
+source [file join [tcltest::configure -testdir] main.tcl]
+
+testConstraint weston [expr {[testConstraint wayland]
+	&& [auto_execok weston] ne ""}]
+
+# The child draws a red square from 40 to 80, a blue line of width 3 at
+# y = 100, and a label of black text on white.  It prints the color at the
+# center of the square, next to it, and on the line, and whether the label
+# has dark pixels.
+set scaleScript {
+    wm geometry . 300x200
+    canvas .c -width 120 -height 120 -background white \
+	    -highlightthickness 0
+    .c create rectangle 40 40 80 80 -fill red -outline red
+    .c create line 10 100 110 100 -width 3 -fill blue
+    label .l -text "Hello world" -foreground black -background white
+    pack .c .l -side left -anchor nw
+    update
+    after 300
+    update
+    set dark 0
+    for {set y 0} {$y < [winfo height .l]} {incr y} {
+	for {set x 0} {$x < [winfo width .l]} {incr x} {
+	    scan [testpixel .l $x $y] #%2x r
+	    if {$r < 200} {
+		incr dark
+	    }
+	}
+    }
+    puts "RESULT [testpixel .c 60 60] [testpixel .c 30 30] [testpixel .c 60 100] [expr {$dark > 10}]"
+    exit
+}
+
+# Runs the child on the device in a headless weston with the scale 2, and
+# returns the RESULT line of the child.
+proc scaleResult {renderer {body {}} {debug 0} {scale120 0}} {
+    if {$body eq ""} {
+	set body $::scaleScript
+    }
+    set script [makeFile $body scale.tcl]
+    set sock tk-scale-test-[pid]
+    set wscale [expr {$scale120 ? 1 : 2}]
+    if {$scale120} {
+	set ::env(TK_WAYLAND_DEBUG_SCALE120) $scale120
+    }
+    # Weston gets a runtime folder of its own, so that its socket is not
+    # in the session of the desktop.  The child finds the socket by its
+    # full path.
+    set runtime [file tempdir]
+    set wpid [exec env XDG_RUNTIME_DIR=$runtime weston --backend=headless \
+	    --renderer=pixman --scale=$wscale \
+	    --width=640 --height=400 --socket=$sock --idle-time=0 \
+	    --shell=kiosk {*}[expr {$debug ? "--debug" : ""}] >& /dev/null &]
+    set path [file join $runtime $sock]
+    for {set i 0} {$i < 100 && ![file exists $path]} {incr i} {
+	after 50
+    }
+    set saved $::env(WAYLAND_DISPLAY)
+    set ::env(WAYLAND_DISPLAY) $path
+    set ::env(TK_WAYLAND_RENDERER) $renderer
+    if {$debug} {
+	set ::env(WAYLAND_DEBUG) client
+    }
+    try {
+	# The child has no session bus: it reaches no portal or
+	# accessibility bus of the desktop.
+	set out [exec env -u DISPLAY -u AT_SPI_BUS_ADDRESS \
+		XDG_RUNTIME_DIR=$runtime \
+		DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
+		[interpreter] $script 2>@1]
+    } on error msg {
+	set out $msg
+    } finally {
+	set ::env(WAYLAND_DISPLAY) $saved
+	unset ::env(TK_WAYLAND_RENDERER)
+	unset -nocomplain ::env(WAYLAND_DEBUG)
+	unset -nocomplain ::env(TK_WAYLAND_DEBUG_SCALE120)
+	exec kill $wpid
+	removeFile scale.tcl
+	file delete -force $runtime
+    }
+    if {[regexp {RESULT ([^\n]*)} $out -> res]} {
+	if {$debug} {
+	    return [list $res $out]
+	}
+	return $res
+    }
+    if {$debug} {
+	return [list "no result" $out]
+    }
+    return "no result: $out"
+}
+
+test waylandScale-1.1 {a draw covers the same logical pixels at scale 2 (CPU)} -constraints {
+    weston
+} -body {
+    scaleResult cpu
+} -result {#ff0000 #ffffff #0000ff 1}
+
+test waylandScale-1.2 {a draw covers the same logical pixels at scale 2 (GL)} -constraints {
+    weston
+} -body {
+    scaleResult gl
+} -result {#ff0000 #ffffff #0000ff 1}
+
+testConstraint screenshooter [expr {[testConstraint weston]
+	&& [auto_execok weston-screenshooter] ne ""}]
+
+# The child posts a menu with a check entry that is off, a check entry
+# that is on, and a radio entry that is on.  It takes a picture of the
+# screen, and counts the dark pixels (red < 160) in the left part of each
+# entry, where the indicator is: an indicator that is off has a border.
+# Then it activates the first entry, and checks that a pixel of that
+# entry changes.  It prints the size of the menu in logical pixels.
+set menuScript {
+    set off 0; set on 1; set r a
+    menu .m -tearoff 0
+    .m add checkbutton -label "Word wrap" -variable off
+    .m add checkbutton -label "Line numbers" -variable on
+    .m add radiobutton -label "Choice A" -variable r -value a
+    pack [frame .f -width 200 -height 150]
+    update
+    tk_popup .m 100 20
+    update
+    after 500
+    update
+    set dir [file dirname [info script]]
+    foreach f [glob -nocomplain -dir $dir wayland-screenshot*.png] {
+	file delete $f
+    }
+    exec env -u WAYLAND_DEBUG sh -c "cd '$dir' && weston-screenshooter" 2>@1
+    set shot [lindex [glob -dir $dir wayland-screenshot*.png] 0]
+    image create photo shot -file $shot
+    file delete $shot
+    set x0 [expr {2 * [winfo rootx .m]}]
+    set y0 [expr {2 * [winfo rooty .m]}]
+    set counts {}
+    for {set e 0} {$e < 3} {incr e} {
+	set ya [expr {$y0 + 2 * [.m yposition $e]}]
+	set yb [expr {$e < 2 ? $y0 + 2 * [.m yposition [expr {$e + 1}]]
+		: $y0 + 2 * [winfo height .m]}]
+	set dark 0
+	for {set y [expr {$ya + 2}]} {$y < $yb - 2} {incr y} {
+	    for {set x [expr {$x0 + 4}]} {$x < $x0 + 50} {incr x} {
+		if {[lindex [shot get $x $y] 0] < 160} {
+		    incr dark
+		}
+	    }
+	}
+	lappend counts [expr {$dark > 0}]
+    }
+    # A script activates the first entry: the popup shows its fill.
+    set hx [expr {$x0 + 2 * ([winfo width .m] - 12)}]
+    set hy [expr {$y0 + 2 * ([.m yposition 0] + 4)}]
+    set before [shot get $hx $hy]
+    .m activate 0
+    update
+    after 300
+    update
+    exec env -u WAYLAND_DEBUG sh -c "cd '$dir' && weston-screenshooter" 2>@1
+    set shot2 [lindex [glob -dir $dir wayland-screenshot*.png] 0]
+    image create photo shot2 -file $shot2
+    file delete $shot2
+    lappend counts [expr {[shot2 get $hx $hy] ne $before}]
+    puts "RESULT [winfo width .m] [winfo height .m] $counts"
+    exit
+}
+
+# Runs the menu child and returns: the results of the child, then whether
+# the viewport shows the buffer at a size that holds the menu (the menu
+# plus the room for its shadow), and the buffer has twice that size.
+proc menuResult {renderer} {
+    lassign [scaleResult $renderer $::menuScript 1] res out
+    lassign $res w h
+    set dest 0
+    set buffer 0
+    if {[regexp {set_destination\((\d+), (\d+)\)} $out -> dw dh]} {
+	set dest [expr {$dw >= $w && $dh >= $h}]
+	set buffer [regexp "create_buffer\\(new id wl_buffer#\\d+, 0, [expr {2 * $dw}], [expr {2 * $dh}]," $out]
+    }
+    list {*}[lrange $res 2 end] $buffer $dest
+}
+
+test waylandScale-2.1 {a menu draws at scale 2 with indicators that have a border (CPU)} -constraints {
+    screenshooter
+} -body {
+    menuResult cpu
+} -result {1 1 1 1 1 1}
+
+test waylandScale-2.2 {a menu draws at scale 2 with indicators that have a border (GL)} -constraints {
+    screenshooter
+} -body {
+    menuResult gl
+} -result {1 1 1 1 1 1}
+
+# The child fills a text with tags (fonts, spacing, colors, underlines, and
+# margins) and an embedded image, at the scale 1.5.  It scrolls the text by
+# lines and by pixels, and adds and removes the tag of a hovered link.
+# After each step it compares the pixels with a full redraw of the same
+# view: they must be the same.  At a fractional scale, an edge of a line
+# that falls in the middle of a pixel let one line draw into the pixels of
+# the next, and old pieces of underlines stayed on the screen.
+set scrollScript {
+    wm geometry . 360x260
+    text .t -width 40 -height 12 -font {Helvetica 11} -wrap word \
+    	-relief flat -highlightthickness 0 -padx 4 -pady 2 \
+    	-background #1e1e1e -foreground #f2f2f2
+    pack .t -fill both -expand 1
+    .t tag configure title -font {Helvetica 14 bold} -spacing1 4 -spacing3 6
+    .t tag configure link -foreground #4c8dff -underline 1 -lmargin1 30 \
+    	-lmargin2 30
+    .t tag configure hot -foreground #ffffff -background #2563eb
+    image create photo dot -width 12 -height 12
+    dot put #ff6060 -to 0 0 12 12
+    for {set s 0} {$s < 8} {incr s} {
+        .t insert end "Section $s\n" title
+        for {set i 1} {$i <= 5} {incr i} {
+    	.t insert end "$i. A link to demo $i of section $s" \
+    		[list link d$s.$i] "\n"
+        }
+        .t image create end -image dot
+        .t insert end " Text after an image, a longer line that wraps\
+    	    around the edge of the widget.\n\n"
+    }
+    update
+    after 300
+    update
+    image create photo snapA
+    image create photo snapB
+    proc Settle {} {
+        update
+        after 80
+        update
+    }
+    proc Diff {} {
+        testsnapshot .t snapA
+        # A full redraw of the same view, with no new layout.
+        event generate .t <Expose> -x 0 -y 0 -width [winfo width .t] \
+		-height [winfo height .t]
+        Settle
+        testsnapshot .t snapB
+        set w [image width snapA]
+        set h [image height snapA]
+        set n 0
+        for {set y 0} {$y < $h} {incr y} {
+    	for {set x 0} {$x < $w} {incr x} {
+    	    if {[snapA get $x $y] ne [snapB get $x $y]} {
+    		incr n
+    	    }
+    	}
+        }
+        return $n
+    }
+    set out {}
+    foreach step {
+        {.t yview scroll 1 units}
+        {.t yview scroll 3 units}
+        {.t yview scroll 10 units}
+        {.t yview scroll -7 units}
+        {.t yview scroll 17 pixels}
+        {.t yview scroll 5 pixels}
+        {.t yview scroll -11 pixels}
+        {.t tag add hot d3.2.first d3.2.last}
+        {.t tag remove hot 1.0 end}
+    } {
+        eval $step
+        Settle
+        lappend out [Diff]
+    }
+    puts "RESULT $out"
+    exit
+}
+
+test waylandScale-3.1 {a text draws the same after a scroll at scale 1.5 (CPU)} -constraints {
+    weston
+} -body {
+    scaleResult cpu $scrollScript 0 180
+} -result {0 0 0 0 0 0 0 0 0}
+
+test waylandScale-3.2 {a text draws the same after a scroll at scale 1.5 (GL)} -constraints {
+    weston
+} -body {
+    scaleResult gl $scrollScript 0 180
+} -result {0 0 0 0 0 0 0 0 0}
+
+test waylandScale-3.3 {a text draws the same after a scroll at scale 1.25 (CPU)} -constraints {
+    weston
+} -body {
+    scaleResult cpu $scrollScript 0 150
+} -result {0 0 0 0 0 0 0 0 0}
+
+# The child shows a label at scale 1, then gets the scale 1.5.  The width
+# of a text depends on the scale, so the label must take the width of its
+# text at the new scale.  It prints whether the label is as wide as its
+# text, and whether the width of the text changed.
+set measureScript {
+    set s "Fine detail of the folders, and the Airplane mode."
+    label .l -text $s -padx 0 -pady 0 -borderwidth 0 -highlightthickness 0
+    pack .l
+    update
+    after 300
+    update
+    set m1 [font measure TkDefaultFont $s]
+    set r1 [expr {[winfo reqwidth .l] == $m1}]
+    testwaylandscale . 180
+    update
+    after 300
+    update
+    set m2 [font measure TkDefaultFont $s]
+    puts "RESULT $r1 [expr {[winfo reqwidth .l] == $m2}] [expr {$m1 != $m2}]"
+    exit
+}
+
+test waylandScale-4.1 {a label takes the width of its text at a new scale} -constraints {
+    weston
+} -body {
+    scaleResult cpu $measureScript 0 120
+} -result {1 1 1}
+
+# The label measures its text before the first frame, while the window is
+# withdrawn, and the first frame then has the scale 1.5.  The label must
+# take the width of its text at that scale.
+set firstMeasureScript {
+    set s "Fine detail of the folders, and the Airplane mode."
+    wm withdraw .
+    label .l -text $s -padx 0 -pady 0 -borderwidth 0 -highlightthickness 0
+    pack .l
+    update idletasks
+    set m1 [font measure TkDefaultFont $s]
+    testwaylandscale . 180
+    wm deiconify .
+    update
+    after 300
+    update
+    set m2 [font measure TkDefaultFont $s]
+    puts "RESULT [expr {[winfo reqwidth .l] == $m2}] [expr {$m1 != $m2}]"
+    exit
+}
+
+test waylandScale-4.2 {a text measured before the first frame gets the scale of that frame} -constraints {
+    weston
+} -body {
+    scaleResult cpu $firstMeasureScript 0 120
+} -result {1 1}
+
+cleanupTests
+return
+
+# Local Variables:
+# mode: tcl
+# End:

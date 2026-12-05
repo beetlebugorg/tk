@@ -1,0 +1,42 @@
+# This file is a Tcl script to test the built-in cursors of the Wayland
+# port (wayland/tkWaylandCursor.c).  Each cursor is a glyph of the X
+# cursor font: a source and a mask, each with its own size and place.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2; # needed in mode -singleproc 0
+source [file join [tcltest::configure -testdir] main.tcl]
+
+testConstraint testwaylandcursors [llength [info commands testwaylandcursors]]
+
+test waylandCursor-1.1 {each entry has the bytes that its sizes need} -constraints {
+    wayland testwaylandcursors
+} -body {
+    testwaylandcursors
+} -result {}
+
+test waylandCursor-1.2 {the cursors of the font can be set} -constraints {
+    wayland
+} -setup {
+    frame .f -width 50 -height 50
+    pack .f
+    update
+} -body {
+    set r {}
+    foreach c {X_cursor arrow circle xterm watch boat sb_h_double_arrow
+	    top_left_corner umbrella} {
+	.f configure -cursor $c
+	update
+	lappend r [.f cget -cursor]
+    }
+    set r
+} -cleanup {
+    destroy .f
+} -result {X_cursor arrow circle xterm watch boat sb_h_double_arrow\
+	top_left_corner umbrella}
+
+cleanupTests
+return

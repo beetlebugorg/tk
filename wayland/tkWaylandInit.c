@@ -1,9 +1,9 @@
 /*
  * tkWaylandInit.c --
  *
- *   GLFW/Wayland-specific interpreter initialization: context
+ *   Wayland-specific interpreter initialization: context
  *   management, window mapping, drawing context lifecycle, color
- *   conversion, and platform init/cleanup. GLFW, NanoVG and libdecor
+ *   conversion, and platform init/cleanup. libwayland-client, NanoVG and libdecor
  *   provide the native platform on which Tk's widget set and event loop
  *   are deployed.
  *
@@ -21,15 +21,9 @@
 #define DEBUG_LABEL "init"
 */
 
-#define GL_GLEXT_PROTOTYPES
-#define NANOVG_GLES3_IMPLEMENTATION
-
 #include "tkInt.h"
 #include "tkWaylandInt.h"
-#include <GLFW/glfw3.h>
-#define GLFW_EXPOSE_NATIVE_EGL
-#include <GLFW/glfw3native.h>
-#include <wayland-egl.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,12 +48,13 @@
  */
 
 /*
- * GLFW requires all initialization and event polling to be done
+ * Wayland requires all initialization and event polling to be done
  * on the main thread.
  */
 
-static int GlfwIsInitialized = 0;
+static int wlIsInitialized = 0;
 int shutdownInProgress = 0;
+static void CheckMeasureScale(float scale);
 
 /*
  * Wayland app_id to apply to newly created toplevels - see
@@ -74,14 +69,6 @@ static void TkWaylandSyncAppId(Tcl_Interp *interp);
  * Global Wayland objects - defined here and shared with other modules.
  */
 struct wl_display *waylandDisplay = NULL;
-struct wl_compositor *waylandCompositor = NULL;
-struct wl_subcompositor *waylandSubcompositor = NULL;
-struct wl_shm *waylandShm = NULL;
-struct xdg_wm_base *waylandWmBase = NULL;
-struct wl_seat *waylandSeat = NULL;
-EGLDisplay eglDisplay = EGL_NO_DISPLAY;
-EGLContext eglContext = EGL_NO_CONTEXT;
-EGLConfig  eglConfig  = NULL;
 
 
 /*
@@ -136,113 +123,84 @@ static void freeFonts()
 }
 
 /*
- * The glfwWindow for the root window.
+ * The wlWindow for the root window.
  */
 
-GLFWwindow *mainGlfwWindow;
+TkWlWindow *mainWlWindow;
 
-/* Quick GL test .*/
-#if 0
-static void GLtest(GLFWwindow *window) {
-    int fbWidth = 0, fbHeight = 0;
-    glfwGetWindowSize(window, &fbWidth, &fbHeight);
-    glfwMakeContextCurrent(window);
-    glViewport(0, 0, fbWidth, fbHeight); // Your expected new size
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
-
-    // Disable any potential state traps
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_DEPTH_TEST);
-
-    // Draw a solid color screen-filling triangle
-    glBegin(GL_TRIANGLES);
-    glColor3f(1.0f, 0.0f, 0.0f); // Bright Red
-    glVertex2f(-1.0f, -1.0f);    // Bottom-Left
-    glVertex2f( 3.0f, -1.0f);    // Far Bottom-Right (extends past screen)
-    glVertex2f(-1.0f,  3.0f);    // Far Top-Left (extends past screen)
-    glEnd();
-}
-#endif
 
 /*
  *----------------------------------------------------------------------
- * Tk info per GLFWwindow - data and functions
+ * Tk info per TkWlWindow - data and functions
  *----------------------------------------------------------------------
  */
 
-glfwTkInfo* glfwTkInfoList = NULL;
+TkWlInfo* tkWlInfoList = NULL;
 
 /*
  *----------------------------------------------------------------------
  *
- * createGlfwTkInfo --
+ * createWlInfo --
  *
- *	Allocate and initialize a new glfwTkInfo record, link it into
- *	the global glfwTkInfoList, and create the associated NanoVG
+ *	Allocate and initialize a new TkWlInfo record, link it into
+ *	the global tkWlInfoList, and create the associated NanoVG
  *	GLES3 context. Registers the bundled sans, sans-bold, and mono
  *	fonts with the newly created NanoVG context when their data is
  *	available.
  *
- *	On failure to create the NanoVG context, the given GLFW window
- *	is destroyed, the clipboard and GLFW are torn down, and NULL is
+ *	On failure to create the NanoVG context, the given Wayland window
+ *	is destroyed, the clipboard and the connection are torn down, and NULL is
  *	returned. The partially constructed record is left on the list
  *	in that case; callers must not treat a NULL return as a usable
  *	info pointer.
  *
  * Results:
- *	Returns a pointer to the newly created glfwTkInfo record, or
+ *	Returns a pointer to the newly created TkWlInfo record, or
  *	NULL if the NanoVG context could not be created.
  *
  * Side effects:
  *	Allocates memory via Tcl_Alloc, prepends the new record to the
- *	global glfwTkInfoList, creates a NanoVG context, and registers
- *	fonts with that context. On failure, destroys the GLFW window,
- *	cleans up the Wayland clipboard, and terminates GLFW.
+ *	global tkWlInfoList, creates a NanoVG context, and registers
+ *	fonts with that context. On failure, destroys the window.
  *
  *----------------------------------------------------------------------
  */
 
-static glfwTkInfo* createGlfwTkInfo(
-    GLFWwindow* glfwWindow,
+static TkWlInfo* createWlInfo(
+    TkWlWindow* wlWindow,
     TkWindow* winPtr)
 {
-    glfwTkInfo *infoPtr = Tcl_Alloc(sizeof(glfwTkInfo));
-    *infoPtr = (glfwTkInfo) {
-	.glfwWindow = glfwWindow,
+    TkWlInfo *infoPtr = Tcl_Alloc(sizeof(TkWlInfo));
+    *infoPtr = (TkWlInfo) {
+	.wlWindow = wlWindow,
 	.winPtr = winPtr,
 	.flags = TKWL_NEVER_FOCUSED,
-	.nextPtr = glfwTkInfoList};
-    glfwTkInfoList = infoPtr;
+	.nextPtr = tkWlInfoList};
+    tkWlInfoList = infoPtr;
 
-    infoPtr->vg = nvgCreateGLES3(NVG_ANTIALIAS
-				  | NVG_STENCIL_STROKES
-				  | NVG_DEBUG);
-    if (!infoPtr->vg) {
-        DEBUG_LOG("createGlfwTkInfo: nvgCreateGLES3() failed");
-        glfwDestroyWindow(glfwWindow);
-        TkWaylandClipboardCleanup();	/* Before the display goes away. */
-        glfwTerminate();
+    infoPtr->r = TkWlCreateRenderer(wlWindow, TKWL_ANTIALIAS
+				  | TKWL_STENCIL_STROKES
+				  | TKWL_DEBUG);
+    if (!infoPtr->r) {
+        DEBUG_LOG("createWlInfo: TkWlCreateRenderer() failed");
+        TkWlDestroyWindow(wlWindow);
         return NULL;
     }
     /* Guard: readFont() can return NULL; nvgCreateFontMem derefs immediately. */
     if (sans_data && sans_size > 0) {
-        nvgCreateFontMem(infoPtr->vg, "sans", sans_data, (int)sans_size, 0);
+        TkWlRCreateFontMem(infoPtr->r, "sans", sans_data, (int)sans_size, 0, 0);
     } else {
-        DEBUG_LOG("createGlfwTkInfo: sans_data missing, skipping");
+        DEBUG_LOG("createWlInfo: sans_data missing, skipping");
     }
     if (bold_data && bold_size > 0) {
-        nvgCreateFontMem(infoPtr->vg, "sans-bold", bold_data, (int)bold_size, 0);
+        TkWlRCreateFontMem(infoPtr->r, "sans-bold", bold_data, (int)bold_size, 0, 0);
     } else {
-        DEBUG_LOG("createGlfwTkInfo: bold_data missing, skipping");
+        DEBUG_LOG("createWlInfo: bold_data missing, skipping");
     }
     if (mono_data && mono_size > 0) {
-        nvgCreateFontMem(infoPtr->vg, "mono", mono_data, (int)mono_size, 0);
+        TkWlRCreateFontMem(infoPtr->r, "mono", mono_data, (int)mono_size, 0, 0);
     } else {
-        DEBUG_LOG("createGlfwTkInfo: mono_data missing, skipping");
+        DEBUG_LOG("createWlInfo: mono_data missing, skipping");
     }
     return infoPtr;
 }
@@ -250,24 +208,24 @@ static glfwTkInfo* createGlfwTkInfo(
 /*
  *----------------------------------------------------------------------
  *
- * destroyGlfwTkInfo --
+ * destroyWlInfo --
  *
- *	Locate the glfwTkInfo record associated with the given GLFW
- *	window, unlink it from the global glfwTkInfoList, detach it
+ *	Locate the TkWlInfo record associated with the given Wayland
+ *	window, unlink it from the global tkWlInfoList, detach it
  *	from the font registry, and release its NanoVG context and
  *	memory.
  *
- *	The GLFW context is made current before the NanoVG context is
+ *	The GL context is made current before the NanoVG context is
  *	deleted, and the window user pointer is cleared. The font
  *	registry is notified via TkWaylandFontContextDestroyed() so
- *	that no stale references to the NVGcontext remain; otherwise
+ *	that no stale references to the renderer remain; otherwise
  *	subsequent windows would render without text.
  *
  * Results:
  *	None.
  *
  * Side effects:
- *	Makes the GLFW context current, clears the window user pointer,
+ *	Makes the GL context current, clears the window user pointer,
  *	unlinks and frees the info record, destroys the NanoVG context,
  *	and updates the font registry. Panics via Tcl_Panic if no record
  *	matches the given window.
@@ -275,30 +233,37 @@ static glfwTkInfo* createGlfwTkInfo(
  *----------------------------------------------------------------------
  */
 
-static void destroyGlfwTkInfo(
-    GLFWwindow* glfwWindow)
+static void destroyWlInfo(
+    TkWlWindow* wlWindow)
 {
-    DEBUG_LOG("destroyGlfwTkInfo");
-    glfwTkInfo* prev = NULL;
-    glfwTkInfo *infoPtr = glfwTkInfoList;
+    DEBUG_LOG("destroyWlInfo");
+    TkWlInfo* prev = NULL;
+    TkWlInfo *infoPtr = tkWlInfoList;
     while(infoPtr) {
-	if (infoPtr->glfwWindow == glfwWindow) {
-	    if (infoPtr == glfwTkInfoList) {
-		glfwTkInfoList = infoPtr->nextPtr;
+	if (infoPtr->wlWindow == wlWindow) {
+	    if (infoPtr == tkWlInfoList) {
+		tkWlInfoList = infoPtr->nextPtr;
 	    } else {
 		prev->nextPtr = infoPtr->nextPtr;
 	    }
-	    glfwMakeContextCurrent(glfwWindow);
-	    glfwSetWindowUserPointer(glfwWindow, NULL);
+	    TkWlMakeContextCurrent(wlWindow);
+	    TkWlSetWindowUserPointer(wlWindow, NULL);
 	    /*
-	     * Remove all references to this NVGcontext from the font
+	     * Remove all references to this renderer from the font
 	     * registry.  Without this, windows will be rendered without text!
 	     */
-	    TkWaylandFontContextDestroyed(infoPtr->vg);
-	    GL_DEBUG_LOG("destroyGlfwTkInfo: before destroying vg for %s\n",
+	    TkWaylandFontContextDestroyed(infoPtr->r);
+	    if (infoPtr->winPtr && infoPtr->winPtr->privatePtr
+		    && infoPtr->winPtr->privatePtr->wlWindow == wlWindow
+		    && infoPtr->winPtr->privatePtr->target) {
+		TkWlRDeleteTarget(infoPtr->r,
+			infoPtr->winPtr->privatePtr->target);
+		infoPtr->winPtr->privatePtr->target = NULL;
+	    }
+	    GL_DEBUG_LOG("destroyWlInfo: before destroying vg for %s\n",
 		infoPtr->winPtr ? Tk_PathName(infoPtr->winPtr) : "<bootstrap>");
-	    nvgDeleteGLES3(infoPtr->vg);
-	    GL_DEBUG_LOG("destroyGlfwTkInfo: after destroying vg for %s\n",
+	    TkWlDeleteRenderer(infoPtr->r);
+	    GL_DEBUG_LOG("destroyWlInfo: after destroying vg for %s\n",
 		infoPtr->winPtr ? Tk_PathName(infoPtr->winPtr) : "<bootstrap>");
 	    Tcl_Free(infoPtr);
 	    return;
@@ -306,19 +271,19 @@ static void destroyGlfwTkInfo(
 	prev = infoPtr;
 	infoPtr = infoPtr->nextPtr;
     }
-    Tcl_Panic("DestroyGlfwTkInfo received unknown window");
+    Tcl_Panic("destroyWlInfo received unknown window");
 }
 
 /*
  *----------------------------------------------------------------------
  *
- * getGlfwTkInfo --
+ * getWlInfo --
  *
- *	Search the global glfwTkInfoList for the record whose GLFW
+ *	Search the global tkWlInfoList for the record whose Wayland
  *	window matches the given window and return it.
  *
  * Results:
- *	Returns a pointer to the matching glfwTkInfo record. Panics via
+ *	Returns a pointer to the matching TkWlInfo record. Panics via
  *	Tcl_Panic if no record matches the given window.
  *
  * Side effects:
@@ -327,32 +292,32 @@ static void destroyGlfwTkInfo(
  *----------------------------------------------------------------------
  */
 
-static glfwTkInfo*
-getGlfwTkInfo(
-    GLFWwindow *glfwWindow)
+static TkWlInfo*
+getWlInfo(
+    TkWlWindow *wlWindow)
 {
-    for (glfwTkInfo* infoPtr = glfwTkInfoList;
+    for (TkWlInfo* infoPtr = tkWlInfoList;
 	 infoPtr != NULL;
 	 infoPtr = infoPtr->nextPtr) {
-	if (infoPtr->glfwWindow == glfwWindow) {
+	if (infoPtr->wlWindow == wlWindow) {
 	    return infoPtr;
 	}
     }
-    Tcl_Panic("GetGlfwTkInfo received unknown window");
+    Tcl_Panic("getWlInfo received unknown window");
 }
 
 /*
  *----------------------------------------------------------------------
- * isGlfwWindowValid --
+ * isWlWindowValid --
  *
- *   True if win is a non-NULL GLFW window that is still registered in
- *   the glfwTkInfoList of live windows.  Callers use this to guard
- *   against acting on a GLFWwindow pointer that has already been
+ *   True if win is a non-NULL Wayland window that is still registered in
+ *   the tkWlInfoList of live windows.  Callers use this to guard
+ *   against acting on a TkWlWindow pointer that has already been
  *   destroyed or that never belonged to this interpreter; a stale
- *   pointer would otherwise be dereferenced or passed back into GLFW.
+ *   pointer would otherwise be dereferenced or passed back into the Wayland client.
  *
  * Results:
- *   1 if win is non-NULL and present in glfwTkInfoList, 0 otherwise.
+ *   1 if win is non-NULL and present in tkWlInfoList, 0 otherwise.
  *
  * Side effects:
  *   None.
@@ -360,11 +325,11 @@ getGlfwTkInfo(
  */
 
 static int
-isGlfwWindowValid(GLFWwindow *win)
+isWlWindowValid(TkWlWindow *win)
 {
     if (!win) return 0;
-    for (glfwTkInfo *p=glfwTkInfoList; p; p=p->nextPtr)
-	if (p->glfwWindow==win) return 1;
+    for (TkWlInfo *p=tkWlInfoList; p; p=p->nextPtr)
+	if (p->wlWindow==win) return 1;
     return 0;
 }
 
@@ -377,7 +342,7 @@ isGlfwWindowValid(GLFWwindow *win)
  *   is not drawn or presented (this avoids painting a root that is about
  *   to be withdrawn).  Once TkWmMapWindow has set TK_MAPPED, an empty
  *   root must be drawn and presented like any other toplevel; otherwise
- *   no buffer is ever committed after glfwShowWindow and the compositor
+ *   no buffer is ever committed after TkWlShowWindow and the compositor
  *   never displays it.
  *
  * Results:
@@ -405,14 +370,149 @@ IsUnmappedEmptyRoot(TkWindow *winPtr)
 /*
  * ----------------------------------------------------------------------
  *
+ * TkWaylandAddDamage --
+ *
+ *      Records that a rectangle of the backing store of a toplevel changed
+ *      since the last swap.  The next swap tells the compositor that only
+ *      these rectangles changed.  A rectangle inside one of the list is
+ *      not added.  When the list is full, its rectangles are merged into
+ *      their bounding box.
+ *
+ * Results:
+ *      None.
+ *
+ * Side effects:
+ *      Adds a rectangle, in window coordinates, to infoPtr->damage.
+ *
+ * ----------------------------------------------------------------------
+ */
+
+void
+TkWaylandAddDamage(
+    TkWlInfo *infoPtr,
+    int x, int y,
+    int width, int height)
+{
+    XRectangle *r;
+    int i, x0, y0, x1, y1;
+
+    if (x < 0) {
+	width += x;
+	x = 0;
+    }
+    if (y < 0) {
+	height += y;
+	y = 0;
+    }
+    if (width <= 0 || height <= 0 || x > SHRT_MAX || y > SHRT_MAX) {
+	return;
+    }
+
+    /*
+     * Keep each box inside 0..SHRT_MAX, so that a merge of boxes (below)
+     * also has a size that fits in the unsigned short of XRectangle.
+     */
+    if (width > SHRT_MAX - x) {
+	width = SHRT_MAX - x;
+    }
+    if (height > SHRT_MAX - y) {
+	height = SHRT_MAX - y;
+    }
+    if (width <= 0 || height <= 0) {
+	return;
+    }
+    for (i = 0; i < infoPtr->damageCount; i++) {
+	r = &infoPtr->damage[i];
+	if (x >= r->x && y >= r->y && x + width <= r->x + r->width
+		&& y + height <= r->y + r->height) {
+	    return;
+	}
+    }
+    if (infoPtr->damageCount == TKWL_MAX_DAMAGE) {
+	r = infoPtr->damage;
+	x0 = r[0].x;
+	y0 = r[0].y;
+	x1 = r[0].x + r[0].width;
+	y1 = r[0].y + r[0].height;
+	for (i = 1; i < TKWL_MAX_DAMAGE; i++) {
+	    if (r[i].x < x0) x0 = r[i].x;
+	    if (r[i].y < y0) y0 = r[i].y;
+	    if (r[i].x + r[i].width > x1) x1 = r[i].x + r[i].width;
+	    if (r[i].y + r[i].height > y1) y1 = r[i].y + r[i].height;
+	}
+	r[0].x = (short) x0;
+	r[0].y = (short) y0;
+	r[0].width = (unsigned short) (x1 - x0);
+	r[0].height = (unsigned short) (y1 - y0);
+	infoPtr->damageCount = 1;
+    }
+    r = &infoPtr->damage[infoPtr->damageCount++];
+    r->x = (short) x;
+    r->y = (short) y;
+    r->width = (unsigned short) width;
+    r->height = (unsigned short) height;
+}
+
+/*
+ * ----------------------------------------------------------------------
+ *
+ * PresentWithDamage --
+ *
+ *      Presents the backing store of a window with the device of its
+ *      renderer, and tells the compositor which parts of the window
+ *      changed: the recorded damage, in framebuffer pixels.  With no
+ *      recorded damage the whole window is damaged.
+ *
+ * Results:
+ *      1 if the device presented the backing store, else 0.
+ *
+ * Side effects:
+ *      Presents the backing store.
+ *
+ * ----------------------------------------------------------------------
+ */
+
+static int
+PresentWithDamage(
+    TkWlWindow *wlWindow,
+    TkWlInfo *infoPtr,
+    int fbW, int fbH)
+{
+    TkWlRect rects[TKWL_MAX_DAMAGE];
+    float scale;
+    int i, count = 0;
+
+    if (infoPtr->damageCount > 0 && Tk_Width(infoPtr->winPtr) > 0) {
+	scale = (float) fbW / Tk_Width(infoPtr->winPtr);
+	for (i = 0; i < infoPtr->damageCount; i++) {
+	    XRectangle *r = &infoPtr->damage[i];
+	    int x0 = (int) floorf(r->x * scale);
+	    int y0 = (int) floorf(r->y * scale);
+	    int x1 = (int) ceilf((r->x + r->width) * scale);
+	    int y1 = (int) ceilf((r->y + r->height) * scale);
+
+	    if (x1 > fbW) x1 = fbW;
+	    if (y1 > fbH) y1 = fbH;
+	    rects[i].x = (float) x0;
+	    rects[i].y = (float) y0;
+	    rects[i].w = (float) (x1 > x0 ? x1 - x0 : 0);
+	    rects[i].h = (float) (y1 > y0 ? y1 - y0 : 0);
+	}
+	count = infoPtr->damageCount;
+    }
+    return TkWlRPresent(infoPtr->r, wlWindow,
+	    infoPtr->winPtr->privatePtr->target, rects, count);
+}
+
+/*
+ * ----------------------------------------------------------------------
+ *
  * renderFBO --
  *
  *      This static function is called to draw the current contents of the
- *      backing store framebuffer of a glfwWindow on the screen.  It uses the
- *      glBlitFramebuffer to blit the framebuffer to the back buffer in the
- *      window's OpenGL context and then calls glfwSwapBuffers to swap the
- *      back buffer to the screen.  The backing store FBO is left unchanged
- *      for subsequent drawing functions to modify.
+ *      backing store of a wlWindow on the screen, with the device of its
+ *      renderer.  The backing store is left unchanged for subsequent
+ *      drawing functions to modify.
  *
  * Results:
  *      None.
@@ -424,34 +524,36 @@ IsUnmappedEmptyRoot(TkWindow *winPtr)
  */
 
 static int renderFBO(
-    GLFWwindow *glfwWindow,
+    TkWlWindow *wlWindow,
     int force)			/* Swap even if the last swap was recent. */
 {
     if (shutdownInProgress) return 1;
-    if (!glfwWindow) return 1;
-    if (!isGlfwWindowValid(glfwWindow)) return 1;
-    if (glfwWindowShouldClose(glfwWindow)) return 1;
-    if (!glfwGetWindowAttrib(glfwWindow, GLFW_VISIBLE)) return 1;
-    if (glfwGetWindowAttrib(glfwWindow, GLFW_ICONIFIED)) return 1;
-    glfwTkInfo *infoPtr = glfwGetWindowUserPointer(glfwWindow);
+    if (!wlWindow) return 1;
+    if (!isWlWindowValid(wlWindow)) return 1;
+    if (TkWlWindowShouldClose(wlWindow)) return 1;
+    if (!TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_VISIBLE)) return 1;
+    if (TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_ICONIFIED)) return 1;
+    TkWlInfo *infoPtr = TkWlGetWindowUserPointer(wlWindow);
     if (!infoPtr || !infoPtr->winPtr || !infoPtr->winPtr->privatePtr) return 1;
-    NVGLUframebuffer *fb = infoPtr->winPtr->privatePtr->fb;
-    if (!fb || fb->fbo==0) return 1;
+    if (!infoPtr->winPtr->privatePtr->target) return 1;
     if (IsUnmappedEmptyRoot(infoPtr->winPtr)) return 1;
-    int fbW,fbH; glfwMakeContextCurrent(glfwWindow); glfwGetFramebufferSize(glfwWindow,&fbW,&fbH);
+
+    /*
+     * Present at most one frame for each frame callback of the
+     * compositor.  The caller keeps NEEDS_DISPLAY, and the redraws until
+     * the callback add up in the backing store and in the damage.
+     */
+    if (!force && TkWlFramePending(wlWindow)) return 0;
+    int fbW,fbH; TkWlGetFramebufferSize(wlWindow,&fbW,&fbH);
     if (fbW<=0||fbH<=0) return 1;
-    glFlush();
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->fbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) { glBindFramebuffer(GL_FRAMEBUFFER,0); return 1; }
-    glBlitFramebuffer(0,0,fbW,fbH,0,0,fbW,fbH,GL_COLOR_BUFFER_BIT,GL_NEAREST);
-    glFlush();
-    if (!isGlfwWindowValid(glfwWindow)) return 1;
-    if (!glfwGetWindowAttrib(glfwWindow, GLFW_VISIBLE)) return 1;
-    static double lastSwap=0; double now=glfwGetTime();
-    if (!force && now-lastSwap<0.008) return 0;  /* throttled: caller keeps NEEDS_DISPLAY */
-    glfwSwapBuffers(glfwWindow);
-    lastSwap=glfwGetTime();
+    if (force || fbW != infoPtr->presentWidth
+	    || fbH != infoPtr->presentHeight) {
+	infoPtr->damageCount = 0;
+    }
+    if (!PresentWithDamage(wlWindow, infoPtr, fbW, fbH)) return 1;
+    infoPtr->damageCount = 0;
+    infoPtr->presentWidth = fbW;
+    infoPtr->presentHeight = fbH;
     return 1;
 }
 
@@ -474,19 +576,19 @@ static int renderFBO(
  *      having width and height -1.
  *
  *      To make this work correctly in this port we avoid calling
- *      glfwSwapBuffers between the two calls.  In the second call
+ *      TkWlSwapBuffers between the two calls.  In the second call
  *      we blit the rectange from our backing store framebuffer and
- *      the call glfwSwapBuffers.  We don't bother clipping the
+ *      the call TkWlSwapBuffers.  We don't bother clipping the
  *      drawing operations.
  *
  * Results:
  *      None.
  *
  * Side effects:
- *      Calls to glfwSwapBuffers are blocked when a finite rectangle
+ *      Calls to TkWlSwapBuffers are blocked when a finite rectangle
  *      is passed, and when an infinite rectangle is passed the original
  *      rectangle is blitted to the backing store framebuffer and
- *      glfwSwapBuffers is called.
+ *      TkWlSwapBuffers is called.
  *
  *----------------------------------------------------------------------
  */
@@ -502,13 +604,13 @@ Tk_ClipDrawableToRect(
 	/* No-op for pixmaps. */
 	return;
     }
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindowFromDrawable(drawable);
-    if (!glfwWindow) {
-        DEBUG_LOG("Tk_ClipDrawableToRect: no glfwWindow for drawable");
+    TkWlWindow *wlWindow = TkWaylandGetWlWindowFromDrawable(drawable);
+    if (!wlWindow) {
+        DEBUG_LOG("Tk_ClipDrawableToRect: no wlWindow for drawable");
         return;
     }
-    glfwTkInfo *glfwInfoPtr = glfwGetWindowUserPointer(glfwWindow);
-    if (!glfwInfoPtr) {
+    TkWlInfo *wlInfoPtr = TkWlGetWindowUserPointer(wlWindow);
+    if (!wlInfoPtr) {
         DEBUG_LOG("Tk_ClipDrawableToRect: no infoPtr");
         return;
     }
@@ -523,25 +625,25 @@ Tk_ClipDrawableToRect(
     }
     /*
      * The backing-store framebuffer lives on the TOPLEVEL's privatePtr,
-     * not on each individual child widget's -- only InitializeGlfwWindow
-     * (called for toplevels) ever populates ->fb.  A non-toplevel widget
-     * such as a Text widget always has privatePtr->fb == NULL, so
-     * checking winPtr->privatePtr->fb directly made every clip Begin/End
-     * call for a child widget fall into the "not ready" branch below.
-     * Walk up to the toplevel here so he readiness check
-     * matches where ->fb actually lives.
+     * not on each individual child widget's -- only InitializeWlWindow
+     * (called for toplevels) ever populates ->target.  A non-toplevel
+     * widget such as a Text widget always has privatePtr->target == NULL,
+     * so checking winPtr->privatePtr->target directly made every clip
+     * Begin/End call for a child widget fall into the "not ready" branch
+     * below.  Walk up to the toplevel here so he readiness check
+     * matches where ->target actually lives.
      */
     TkWindow *toplevelPtr = winPtr;
     while (!Tk_IsTopLevel(toplevelPtr)) {
         toplevelPtr = toplevelPtr->parentPtr;
     }
-    if (!toplevelPtr->privatePtr || !toplevelPtr->privatePtr->fb) {
+    if (!toplevelPtr->privatePtr || !toplevelPtr->privatePtr->target) {
         DEBUG_LOG("Tk_ClipDrawableToRect: no fb for toplevel of %s - skipping",
                 Tk_PathName(winPtr));
         /* Still clear/set flags to avoid stale DONT_SWAP state */
         if (width == -1 || height == -1) {
-            glfwInfoPtr->flags &= ~TKWL_DONT_SWAP;
-            glfwInfoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
+            wlInfoPtr->flags &= ~TKWL_DONT_SWAP;
+            wlInfoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
         }
         return;
     }
@@ -550,14 +652,14 @@ Tk_ClipDrawableToRect(
 
     if (width == -1 || height == -1) {
 	DEBUG_LOG("Clearing clipRect for %s", Tk_PathName(winPtr));
-	glfwInfoPtr->flags &= ~TKWL_DONT_SWAP;
-	glfwInfoPtr->flags |= TKWL_NEEDS_DISPLAY;
+	wlInfoPtr->flags &= ~TKWL_DONT_SWAP;
+	wlInfoPtr->flags |= TKWL_NEEDS_DISPLAY;
 	/* deferred to DisplayAllWindows */
     } else {
 	DEBUG_LOG("Adding clipRect for %s", Tk_PathName(winPtr));
 	if (winPtr == toplevelPtr) {
-	    glfwInfoPtr->flags |= TKWL_DONT_SWAP;
-	    glfwInfoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
+	    wlInfoPtr->flags |= TKWL_DONT_SWAP;
+	    wlInfoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
 	}
     }
     winPtr->privatePtr->boundsRect = (clipRect) {
@@ -584,15 +686,15 @@ Tk_ClipDrawableToRect(
 
 MODULE_SCOPE void
 TkWaylandPresentWindow(
-    GLFWwindow *glfwWindow)
+    TkWlWindow *wlWindow)
 {
-    glfwTkInfo *infoPtr;
+    TkWlInfo *infoPtr;
 
-    if (!glfwWindow || !isGlfwWindowValid(glfwWindow)) {
+    if (!wlWindow || !isWlWindowValid(wlWindow)) {
 	return;
     }
-    infoPtr = (glfwTkInfo *) glfwGetWindowUserPointer(glfwWindow);
-    if (renderFBO(glfwWindow, 1) && infoPtr) {
+    infoPtr = (TkWlInfo *) TkWlGetWindowUserPointer(wlWindow);
+    if (renderFBO(wlWindow, 1) && infoPtr) {
 	infoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
     }
 }
@@ -605,8 +707,8 @@ TkWaylandPresentWindow(
  *	Copies the backing store of an override-redirect toplevel to its
  *	wl_subsurface popup (see the comment on override-redirect toplevels
  *	in tkWaylandWm.c).  The backing store is that of the toplevel's
- *	hidden GLFW window, and is read in that window's GL context, which
- *	owns the framebuffer object.
+ *	hidden Wayland window, and is read in that window's GL context, which
+ *	owns the backing store.
  *
  * Results:
  *	None.
@@ -619,39 +721,39 @@ TkWaylandPresentWindow(
 
 static void
 PresentOverridePopup(
-    glfwTkInfo *infoPtr)
+    TkWlInfo *infoPtr)
 {
     TkWindow *winPtr = infoPtr->winPtr;
     TkWaylandPopup *popup = TkWaylandWmGetOverridePopup(winPtr);
-    GLFWwindow *glfwWindow = infoPtr->glfwWindow;
-    NVGLUframebuffer *fb;
+    TkWlWindow *wlWindow = infoPtr->wlWindow;
+    TkWlInfo *ownerPtr;
+    TkWlTarget *target;
     unsigned char *pixels;
     int fbW = 0, fbH = 0;
 
     if (popup == NULL || shutdownInProgress
 	    || (winPtr->flags & (TK_ALREADY_DEAD | TK_MAPPED)) != TK_MAPPED
-	    || !winPtr->privatePtr || !isGlfwWindowValid(glfwWindow)) {
+	    || !winPtr->privatePtr || !isWlWindowValid(wlWindow)) {
 	return;
     }
-    fb = winPtr->privatePtr->fb;
-    if (fb == NULL || fb->fbo == 0) {
+    target = winPtr->privatePtr->target;
+    ownerPtr = getWlInfo(wlWindow);
+    if (target == NULL || ownerPtr == NULL) {
 	return;
     }
-    glfwMakeContextCurrent(glfwWindow);
-    glfwGetFramebufferSize(glfwWindow, &fbW, &fbH);
+    TkWlGetFramebufferSize(wlWindow, &fbW, &fbH);
     if (fbW <= 0 || fbH <= 0) {
 	return;
     }
+    if (fbW > target->width) fbW = target->width;
+    if (fbH > target->height) fbH = target->height;
     pixels = (unsigned char *) malloc((size_t) fbW * fbH * 4);
     if (pixels == NULL) {
 	return;
     }
-    glFlush();
-    glBindFramebuffer(GL_FRAMEBUFFER, fb->fbo);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, fbW, fbH, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    TkWaylandPopupPresentPixels(popup, pixels, fbW, fbH);
+    if (TkWlRReadTarget(ownerPtr->r, target, 0, 0, fbW, fbH, pixels)) {
+	TkWaylandPopupPresentPixels(popup, pixels, fbW, fbH);
+    }
     free(pixels);
 }
 
@@ -663,149 +765,114 @@ PresentOverridePopup(
  *	Called by TkWaylandSetupProc to display any "dirty" windows whose
  *      backing store framebuffer has been changed by a display proc run by
  *      Tcl_DoOneEvent since the last call to the SetupProc.  The framebuffer
- *      is blitted to the GL back buffer and then gflwSwapBuffers is called.
+ *      is blitted to the GL back buffer and then the buffers are swapped.
+ *      A window whose last frame callback is still to come waits for it
+ *      (see renderFBO).
  *
  * Results:
- *	1 if a visible window was left undisplayed because the last display
- *	or swap was too recent, so that the caller must call again soon;
- *	0 otherwise.
+ *	0: the caller need not call again on a timer.  The frame callbacks
+ *	arrive on the socket of the connection.
  *
  * Side effects:
  *	Updates windows on the screen.
  *----------------------------------------------------------------------
  */
 
-static int
-NeedsDisplaySoon(void)
-{
-    for (glfwTkInfo *p=glfwTkInfoList; p; p=p->nextPtr) {
-        if ((p->flags & TKWL_NEEDS_DISPLAY) && p->glfwWindow
-                && glfwGetWindowAttrib(p->glfwWindow, GLFW_VISIBLE)
-                && !glfwGetWindowAttrib(p->glfwWindow, GLFW_ICONIFIED)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 MODULE_SCOPE int
 TkWaylandDisplayAllWindows()
 {
-    static double lastDisplay=0;
-    int retry=0;
-    double nowDisp=glfwGetTime();
     if (shutdownInProgress) return 0;
-    /* Only real displays count: a call with nothing to show must not delay the next one. */
-    if (nowDisp-lastDisplay<0.005) return NeedsDisplaySoon();
-    if (glfwTkInfoList==NULL) return 0;
+    if (tkWlInfoList==NULL) return 0;
 
     /*
      * Override-redirect toplevels are shown in subsurfaces, not by
-     * swapping the buffers of their (hidden) GLFW window, so they are
+     * swapping the buffers of their (hidden) Wayland window, so they are
      * presented first and skipped by the loops below.
      */
-    for (glfwTkInfo *p=glfwTkInfoList; p; p=p->nextPtr) {
+    for (TkWlInfo *p=tkWlInfoList; p; p=p->nextPtr) {
         if (!(p->flags & TKWL_NEEDS_DISPLAY) || !p->winPtr) continue;
         if (TkWaylandWmGetOverridePopup(p->winPtr) != NULL) {
             p->flags &= ~TKWL_NEEDS_DISPLAY;
             PresentOverridePopup(p);
-            lastDisplay=nowDisp;
         }
     }
 
-    int anyMappable=0;
-    for (glfwTkInfo *p=glfwTkInfoList; p; p=p->nextPtr) {
-        if (!p->glfwWindow) continue;
-        if (glfwWindowShouldClose(p->glfwWindow)) continue;
-        if (!p->winPtr || !p->winPtr->privatePtr || !p->winPtr->privatePtr->fb) continue;
-        if (!glfwGetWindowAttrib(p->glfwWindow, GLFW_VISIBLE)) continue;
-        if (glfwGetWindowAttrib(p->glfwWindow, GLFW_ICONIFIED)) continue;
-        int w=0,h=0; glfwGetFramebufferSize(p->glfwWindow,&w,&h);
+    int anyMappable=0, throttled=0;
+    for (TkWlInfo *p=tkWlInfoList; p; p=p->nextPtr) {
+        if (!p->wlWindow) continue;
+        if (TkWlWindowShouldClose(p->wlWindow)) continue;
+        if (!p->winPtr || !p->winPtr->privatePtr || !p->winPtr->privatePtr->target) continue;
+        if (!TkWlGetWindowAttrib(p->wlWindow, TKWL_ATTR_VISIBLE)) continue;
+        if (TkWlGetWindowAttrib(p->wlWindow, TKWL_ATTR_ICONIFIED)) continue;
+        int w=0,h=0; TkWlGetFramebufferSize(p->wlWindow,&w,&h);
         if (w<=0||h<=0) continue;
         anyMappable=1; break;
     }
     if (!anyMappable) {
-        for (glfwTkInfo *p=glfwTkInfoList; p; p=p->nextPtr) {
-            if (!p->glfwWindow) continue;
-            if (!glfwGetWindowAttrib(p->glfwWindow, GLFW_VISIBLE) || glfwGetWindowAttrib(p->glfwWindow, GLFW_ICONIFIED)) {
+        for (TkWlInfo *p=tkWlInfoList; p; p=p->nextPtr) {
+            if (!p->wlWindow) continue;
+            if (!TkWlGetWindowAttrib(p->wlWindow, TKWL_ATTR_VISIBLE) || TkWlGetWindowAttrib(p->wlWindow, TKWL_ATTR_ICONIFIED)) {
                 p->flags &= ~TKWL_NEEDS_DISPLAY;
             }
         }
         return 0;
     }
-    for (glfwTkInfo *infoPtr=glfwTkInfoList; infoPtr; infoPtr=infoPtr->nextPtr) {
+    for (TkWlInfo *infoPtr=tkWlInfoList; infoPtr; infoPtr=infoPtr->nextPtr) {
         if (!(infoPtr->flags & TKWL_NEEDS_DISPLAY)) continue;
-        if (!infoPtr->winPtr || !infoPtr->winPtr->privatePtr || !infoPtr->winPtr->privatePtr->fb) { infoPtr->flags &= ~TKWL_NEEDS_DISPLAY; continue; }
-        GLFWwindow *glfwWindow=infoPtr->glfwWindow;
-        if (!glfwWindow || glfwWindowShouldClose(glfwWindow)) { infoPtr->flags &= ~TKWL_NEEDS_DISPLAY; continue; }
-        if (!glfwGetWindowAttrib(glfwWindow, GLFW_VISIBLE) || glfwGetWindowAttrib(glfwWindow, GLFW_ICONIFIED)) {
-            if (glfwWindow==mainGlfwWindow) infoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
+        if (!infoPtr->winPtr || !infoPtr->winPtr->privatePtr || !infoPtr->winPtr->privatePtr->target) { infoPtr->flags &= ~TKWL_NEEDS_DISPLAY; continue; }
+        TkWlWindow *wlWindow=infoPtr->wlWindow;
+        if (!wlWindow || TkWlWindowShouldClose(wlWindow)) { infoPtr->flags &= ~TKWL_NEEDS_DISPLAY; continue; }
+        if (!TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_VISIBLE) || TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_ICONIFIED)) {
+            if (wlWindow==mainWlWindow) infoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
             continue;
         }
-        int fbW=0,fbH=0; glfwGetFramebufferSize(glfwWindow,&fbW,&fbH);
+        int fbW=0,fbH=0; TkWlGetFramebufferSize(wlWindow,&fbW,&fbH);
         if (fbW<=0||fbH<=0) { infoPtr->flags &= ~TKWL_NEEDS_DISPLAY; continue; }
         if (infoPtr->winPtr && IsUnmappedEmptyRoot(infoPtr->winPtr)) {
             infoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
             continue;
         }
-        /* If the swap was throttled, leave NEEDS_DISPLAY set and retry. */
-        if (renderFBO(glfwWindow, 0)) {
+        /*
+         * While the frame callback of the last present is still to come,
+         * keep NEEDS_DISPLAY.
+         */
+        if (renderFBO(wlWindow, 0)) {
             infoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
-            lastDisplay=nowDisp;
         } else {
-            retry=1;
+            throttled = 1;
         }
     }
-    return retry;
+
+    /*
+     * A window waits for its frame callback.  The callback wakes the
+     * notifier, but a compositor can also drop it: then the present
+     * happens after one second (TkWlFramePending).  Give 1 so that the
+     * notifier checks again soon, and does not block until the next
+     * event.
+     */
+    return throttled;
 }
-
-/*
- *----------------------------------------------------------------------
- *
- * TkWaylandErrorCallback --
- *
- *	GLFW error callback that prints errors to stderr.
- *	Silences errors during shutdown.
- *
- * Results:
- *	None.
- *
- * Side effects:
- *	Prints error messages to stderr.
- *
- *----------------------------------------------------------------------
- */
-
-MODULE_SCOPE void
-TkWaylandErrorCallback(int error, const char *desc)
-{
-    /* Don't print errors during shutdown. */
-    if (shutdownInProgress) return;
-
-    DEBUG_LOG("GLFW Error %d: %s", error, desc);
-}
-
 
 /*
  *----------------------------------------------------------------------
  *
  * TkWaylandInitialize --
  *
- *  Initializes the GLFW library, and the Wayland protocols.
+ *  Connects to the compositor and binds the Wayland protocols.
  *  Creates a GFLWWindow to be used for the root window and its
  *  NanoVG context.
  *
  *  Takes the interpreter so it can derive a default Wayland app_id
  *  from argv0 (see TkWaylandSetAppId) before that root window is
  *  created - the only point at which the root window's app_id can be
- *  set, since stock GLFW cannot change a toplevel's app_id after
+ *  set, since a toplevel keeps a toplevel's app_id after
  *  creation. interp may be NULL (falls back to app_id "tk").
  *
  * Results:
  *	TCL_OK on success, TCL_ERROR on failure.
  *
  * Side effects:
- *	Initializes GLFW, creates a GFLWwindow for the root,
+ *	Connects to the compositor, creates a TkWlWindow for the root,
  *	and its NanoVG context.
  *
  *----------------------------------------------------------------------
@@ -814,23 +881,12 @@ TkWaylandErrorCallback(int error, const char *desc)
 MODULE_SCOPE int
 TkWaylandInitialize(Tcl_Interp *interp)
 {
-    if (GlfwIsInitialized) return TCL_OK;
+    if (wlIsInitialized) return TCL_OK;
 
-    glfwSetErrorCallback(TkWaylandErrorCallback);
-
-    if (!glfwInit()) {
-        DEBUG_LOG("TkWaylandInitialize: glfwInit() failed");
+    if (!TkWlInit()) {
+        DEBUG_LOG("TkWaylandInitialize: no Wayland compositor");
         return TCL_ERROR;
     }
-
-    /*
-     * Do not force EGL here.
-     * GLFW on Wayland will choose EGL automatically.
-     */
-    glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_WAYLAND);
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_ES_API);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 
     /*
      * Force the root window's Wayland app_id to "tk" so it matches the
@@ -839,24 +895,23 @@ TkWaylandInitialize(Tcl_Interp *interp)
      * Icon=) even when the binary is invoked as a versioned name such
      * as "wish9.1".  A later explicit [tk appname newName] is still
      * honored for subsequently created toplevels via TkWaylandSyncAppId.
-     *
-     * Stock GLFW cannot change a toplevel's app_id after creation, so
-     * this is the only point at which the root window's app_id can be set.
      */
     TkWaylandSetAppId("tk");
     
 	/* Display first, global assigned, then clipboard, then any window. */
-	waylandDisplay = glfwGetWaylandDisplay();
+	waylandDisplay = TkWlGetDisplay();
 	if (!waylandDisplay) {
-		DEBUG_LOG("TkWaylandInitialize: glfwGetWaylandDisplay() failed");
-		glfwTerminate();
+		DEBUG_LOG("TkWaylandInitialize: TkWlGetDisplay() failed");
+		TkWlTerminate();
 		return TCL_ERROR;
 	}
 	
+	TkWlTimeMark("display open");
 	if (!TkWaylandClipboardEarlyInit()) {
 		DEBUG_LOG("TkWaylandInitialize: clipboard early-init not ready");
 		/* non-fatal: lazy path retries on first clipboard op */
 	}
+	TkWlTimeMark("clipboard");
 
     /*
      * Create the bootstrap window invisible.  Showing it here (even
@@ -864,30 +919,25 @@ TkWaylandInitialize(Tcl_Interp *interp)
      * many Wayland compositors before Tk has drawn anything.  A hidden
      * window is still sufficient to obtain a valid GLES context.
      */
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
-    glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_TRUE);
-    glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);
-    glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_TRUE);
-    if (waylandAppId) {
-        glfwWindowHintString(GLFW_WAYLAND_APP_ID, waylandAppId);
-    }
-
-    mainGlfwWindow = glfwCreateWindow(200, 200, "Tk", NULL, NULL);
-    if (!mainGlfwWindow) {
+    mainWlWindow = TkWlCreateWindow(200, 200, "Tk", waylandAppId, NULL);
+    if (!mainWlWindow) {
         DEBUG_LOG("TkWaylandInitialize: failed to create root window");
-        glfwTerminate();
+        TkWaylandClipboardCleanup();
+    TkWaylandTextInputCleanup();
+        TkWlTerminate();
         return TCL_ERROR;
     }
 
     /*
      *  Make context current BEFORE any GL/EGL assumptions.
      */
-    glfwMakeContextCurrent(mainGlfwWindow);
-    glfwPollEvents();
+    TkWlTimeMark("bootstrap window");
+    TkWlMakeContextCurrent(mainWlWindow);
+    TkWlPollEvents();
+    TkWlTimeMark("context");
 
     /*
-     * Load fonts BEFORE bootstrap - createGlfwTkInfo dereferences sans_data
+     * Load fonts BEFORE bootstrap - createWlInfo dereferences sans_data
      */
     sans_data = readFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                          &sans_size);
@@ -909,47 +959,29 @@ TkWaylandInitialize(Tcl_Interp *interp)
     }
 
     /*
-     * Attach a real glfwTkInfo (and therefore a working NVG context) to
+     * Attach a real TkWlInfo (and therefore a working renderer) to
      * the bootstrap window right away. winPtr is filled in once
      * the real Tk root window exists; TkWaylandCreateWindow() updates
-     * it in place rather than creating a second NVG context.
+     * it in place rather than creating a second renderer.
      */
     {
-        glfwTkInfo *bootstrapInfo = createGlfwTkInfo(mainGlfwWindow, NULL);
+        TkWlInfo *bootstrapInfo = createWlInfo(mainWlWindow, NULL);
         if (!bootstrapInfo) {
-            DEBUG_LOG("TkWaylandInitialize: createGlfwTkInfo() failed for bootstrap window");
-            glfwTerminate();
+            DEBUG_LOG("TkWaylandInitialize: createWlInfo() failed for bootstrap window");
             return TCL_ERROR;
         }
-        glfwSetWindowUserPointer(mainGlfwWindow, bootstrapInfo);
+        TkWlSetWindowUserPointer(mainWlWindow, bootstrapInfo);
     }
-
-    /*
-     * Now GL is guaranteed valid.
-     */
-    DEBUG_LOG("GL_VENDOR   = %s", glGetString(GL_VENDOR));
-    DEBUG_LOG("GL_RENDERER = %s", glGetString(GL_RENDERER));
-    DEBUG_LOG("GL_VERSION  = %s", glGetString(GL_VERSION));
-
-    /*
-     * Clear the default framebuffer so the first swap (when the window
-     * is eventually mapped) presents a known blank colour rather than
-     * uninitialised GPU memory.
-     */
-    glClearColor(0.831f, 0.815f, 0.784f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glFlush();
+    TkWlTimeMark("renderer and font files");
 
     /*
      * Popup system only needs:
-     * - wl_display (from GLFW)
-     * - current GL context (implicit via GLFW)
+     * - wl_display (from tkWaylandDisplay.c)
+     * - current GL context (made current above)
      */
-    TkWaylandPopupSetMainWindow(mainGlfwWindow);
+    TkWaylandPopupSetMainWindow(mainWlWindow);
 
-    glfwSwapInterval(0);
-
-    GlfwIsInitialized = 1;
+    wlIsInitialized = 1;
     shutdownInProgress = 0;
 
     Tcl_CreateExitHandler(TkWaylandShutdown, NULL);
@@ -959,13 +991,46 @@ TkWaylandInitialize(Tcl_Interp *interp)
 /*
  *----------------------------------------------------------------------
  *
+ * ForgetWlWindows --
+ *
+ *	Clears the Wayland window of winPtr and of its descendants.  The
+ *	shutdown of the port calls it before it destroys the Wayland
+ *	windows.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sets privatePtr->wlWindow to NULL.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+ForgetWlWindows(
+    TkWindow *winPtr)
+{
+    TkWindow *childPtr;
+
+    if (winPtr->privatePtr != NULL) {
+	winPtr->privatePtr->wlWindow = NULL;
+    }
+    for (childPtr = winPtr->childList; childPtr != NULL;
+	    childPtr = childPtr->nextPtr) {
+	ForgetWlWindows(childPtr);
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * TkWaylandShutdown --
  *
- *	Orderly cleanup of GLFW resources on app shutdown.
+ *	Orderly cleanup of the Wayland resources on app shutdown.
  *	Now safely handles both exit command and root window closure.
  *
  * Results:
- *	GLFW is closed.
+ *	the connection is closed.
  *
  * Side effects:
  *	None.
@@ -979,7 +1044,7 @@ TkWaylandShutdown(TCL_UNUSED(void *))
     if (shutdownInProgress) return;
     shutdownInProgress = 1;
 
-    if (!GlfwIsInitialized) {
+    if (!wlIsInitialized) {
         shutdownInProgress = 0;
         return;
     }
@@ -996,48 +1061,63 @@ TkWaylandShutdown(TCL_UNUSED(void *))
     }
 
     /*
+     * Tk destroys its windows after this exit handler (TkFinalizeThread),
+     * when the Wayland windows are gone.  The Tk windows forget them now.
+     */
+    {
+	TkMainInfo *mainPtr;
+
+	for (mainPtr = TkGetMainInfoList(); mainPtr != NULL;
+		mainPtr = mainPtr->nextPtr) {
+	    if (mainPtr->winPtr != NULL) {
+		ForgetWlWindows(mainPtr->winPtr);
+	    }
+	}
+    }
+
+    /*
      * Destroy all NanoVG contexts BEFORE freeing font data.
      * nvgCreateFontMem does not copy the buffer, it keeps the pointer,
      * so freeing sans_data/bold_data/mono_data while vg is alive is
      * use-after-free.
      */
     {
-        glfwTkInfo *infoPtr = glfwTkInfoList;
+        TkWlInfo *infoPtr = tkWlInfoList;
         while (infoPtr) {
-            glfwTkInfo *next = infoPtr->nextPtr;
-            if (infoPtr->glfwWindow) {
-                glfwMakeContextCurrent(infoPtr->glfwWindow);
-                glfwSetWindowUserPointer(infoPtr->glfwWindow, NULL);
-                TkWaylandClearCallbacks(infoPtr->glfwWindow);
-                if (infoPtr->vg) {
-                    TkWaylandFontContextDestroyed(infoPtr->vg);
-                    nvgDeleteGLES3(infoPtr->vg);
+            TkWlInfo *next = infoPtr->nextPtr;
+            if (infoPtr->wlWindow) {
+                TkWlMakeContextCurrent(infoPtr->wlWindow);
+                TkWlSetWindowUserPointer(infoPtr->wlWindow, NULL);
+                TkWaylandClearCallbacks(infoPtr->wlWindow);
+                if (infoPtr->r) {
+                    TkWaylandFontContextDestroyed(infoPtr->r);
+                    TkWlDeleteRenderer(infoPtr->r);
                 }
             }
             Tcl_Free(infoPtr);
             infoPtr = next;
         }
-        glfwTkInfoList = NULL;
+        tkWlInfoList = NULL;
     }
 
-    if (mainGlfwWindow) {
-        glfwMakeContextCurrent(NULL);
-        glfwSetErrorCallback(NULL);
-        mainGlfwWindow = NULL;
-    } else {
-        glfwMakeContextCurrent(NULL);
-        glfwSetErrorCallback(NULL);
-    }
+    TkWlMakeContextCurrent(NULL);
+    mainWlWindow = NULL;
 
     /*
-     * The clipboard owns Wayland proxies on GLFW's wl_display; they must
-     * be destroyed before glfwTerminate() closes the display.
+     * The clipboard owns Wayland proxies on the wl_display; they must
+     * be destroyed before TkWlTerminate() closes the display.
      */
     TkWaylandClipboardCleanup();
 
-    if (GlfwIsInitialized) {
-        glfwTerminate();
-        GlfwIsInitialized = 0;
+    /*
+     * Posted menus and other popups: their objects go before the
+     * connection closes.
+     */
+    TkWaylandPopupDestroyAll();
+
+    if (wlIsInitialized) {
+        TkWlTerminate();
+        wlIsInitialized = 0;
     }
     freeFonts();
     TkWaylandKeyCleanup();
@@ -1048,21 +1128,21 @@ TkWaylandShutdown(TCL_UNUSED(void *))
  *
  * TkWaylandCreateWindow --
  *
- *	Create a new GLFW window sharing the global GL context.
+ *	Create a new Wayland window sharing the global GL context.
  *	Waits for the compositor's first configure event before returning
  *	so that BeginDraw always has valid dimensions.
  *
  * Results:
- *	Returns the GLFWwindow pointer on success, NULL on failure.
+ *	Returns the TkWlWindow pointer on success, NULL on failure.
  *
  * Side effects:
- *	Creates a new GLFW window and its associated GlfwTkInfo.
+ *	Creates a new Wayland window and its associated TkWlInfo.
  *
  *----------------------------------------------------------------------
  */
 
 
-MODULE_SCOPE GLFWwindow *
+MODULE_SCOPE TkWlWindow *
 TkWaylandCreateWindow(
     TkWindow   *winPtr,
     int         width,
@@ -1079,7 +1159,7 @@ TkWaylandCreateWindow(
     if (shutdownInProgress) {
         return NULL;
     }
-    if (!GlfwIsInitialized) {
+    if (!wlIsInitialized) {
         if (TkWaylandInitialize(winPtr->mainPtr->interp) != TCL_OK) {
             return NULL;
         }
@@ -1088,11 +1168,11 @@ TkWaylandCreateWindow(
     if (width  <= 1) width  = 200;
     if (height <= 1) height = 200;
 
-    GLFWwindow *glfwWindow = NULL;
+    TkWlWindow *wlWindow = NULL;
 
-    glfwTkInfo *mainInfoTmp = NULL;
-    if (mainGlfwWindow) {
-        mainInfoTmp = glfwGetWindowUserPointer(mainGlfwWindow);
+    TkWlInfo *mainInfoTmp = NULL;
+    if (mainWlWindow) {
+        mainInfoTmp = TkWlGetWindowUserPointer(mainWlWindow);
     }
     /*
      * Compare with mainPtr->winPtr, not Tk_MainWindow(): that sets an
@@ -1100,161 +1180,114 @@ TkWaylandCreateWindow(
      * which would replace the error of a failed main window creation.
      */
     if (winPtr == winPtr->mainPtr->winPtr
-        && mainGlfwWindow != NULL
+        && mainWlWindow != NULL
         && mainInfoTmp && mainInfoTmp->winPtr
         && mainInfoTmp->winPtr->mainPtr == winPtr->mainPtr) {
         /*
          * Root window: ensure we have a GL ES context and that it is current.
-         * If this is the first time, create mainGlfwWindow here.
-         * Only reuse mainGlfwWindow when it belongs to the same TkMainInfo
-         * (same interp). Child interps that load Tk get their own GLFWwindow.
+         * If this is the first time, create mainWlWindow here.
+         * Only reuse mainWlWindow when it belongs to the same TkMainInfo
+         * (same interp). Child interps that load Tk get their own TkWlWindow.
          */
-        if (mainGlfwWindow == NULL) {
-            glfwWindowHint(GLFW_CLIENT_API,            GLFW_OPENGL_ES_API);
-            glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
-            glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
-            glfwWindowHint(GLFW_VISIBLE,               GLFW_FALSE);
-            glfwWindowHint(GLFW_RESIZABLE,             GLFW_TRUE);
-            glfwWindowHint(GLFW_FOCUS_ON_SHOW,         GLFW_TRUE);
-            glfwWindowHint(GLFW_AUTO_ICONIFY,          GLFW_FALSE);
-            glfwWindowHint(GLFW_SCALE_FRAMEBUFFER,     GLFW_TRUE);
+        if (mainWlWindow == NULL) {
             TkWaylandSyncAppId(winPtr->mainPtr->interp);
-            if (waylandAppId) {
-                glfwWindowHintString(GLFW_WAYLAND_APP_ID, waylandAppId);
-            }
-            mainGlfwWindow = glfwCreateWindow(width, height,
-                                              title ? title : "",
-                                              NULL, NULL);
-            if (!mainGlfwWindow) {
+            mainWlWindow = TkWlCreateWindow(width, height,
+                                            title ? title : "",
+                                            waylandAppId, NULL);
+            if (!mainWlWindow) {
                 return NULL;
             }
         }
 
-        glfwWindow = mainGlfwWindow;
+        wlWindow = mainWlWindow;
 
 
 	   /* Make sure the root window's context is current and configured.
 	    * Keep the window hidden; TkWmMapWindow is responsible for the
 	    * first show so the user never sees an unpainted frame. */
 
-	glfwMakeContextCurrent(glfwWindow);
-        glfwSwapInterval(0);
-        glfwSetWindowTitle(glfwWindow, title ? title : "");
-        glfwHideWindow(glfwWindow);
+	TkWlMakeContextCurrent(wlWindow);
+        TkWlSetWindowTitle(wlWindow, title ? title : "");
+        TkWlHideWindow(wlWindow);
     } else {
         /*
          * A toplevel other than the root.
          * Share the GL context with the main window for efficient rendering.
          * Create hidden; visibility is controlled by TkWmMapWindow.
          */
-        glfwWindowHint(GLFW_CLIENT_API,            GLFW_OPENGL_ES_API);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
-        glfwWindowHint(GLFW_VISIBLE,               GLFW_FALSE);
-        glfwWindowHint(GLFW_RESIZABLE,             GLFW_TRUE);
-        glfwWindowHint(GLFW_FOCUS_ON_SHOW,         GLFW_TRUE);
-        glfwWindowHint(GLFW_AUTO_ICONIFY,          GLFW_FALSE);
-        glfwWindowHint(GLFW_SCALE_FRAMEBUFFER,     GLFW_TRUE);
         TkWaylandSyncAppId(winPtr->mainPtr->interp);
-        if (waylandAppId) {
-            glfwWindowHintString(GLFW_WAYLAND_APP_ID, waylandAppId);
-        }
-
-        glfwWindow = glfwCreateWindow(width, height,
-                                      title ? title : "",
-                                      NULL, mainGlfwWindow);
-        if (!glfwWindow) {
+        wlWindow = TkWlCreateWindow(width, height, title ? title : "",
+                                    waylandAppId, mainWlWindow);
+        if (!wlWindow) {
             return NULL;
         }
 
-        glfwMakeContextCurrent(glfwWindow);
-        glfwSwapInterval(0);
+        TkWlMakeContextCurrent(wlWindow);
     }
 
-    glfwTkInfo *infoPtr = glfwGetWindowUserPointer(glfwWindow);
+    TkWlInfo *infoPtr = TkWlGetWindowUserPointer(wlWindow);
     if (infoPtr) {
         /*
-         * glfwWindow is the bootstrap mainGlfwWindow, which already has
-         * a glfwTkInfo (and NVG context) attached from
+         * wlWindow is the bootstrap mainWlWindow, which already has
+         * a TkWlInfo (and renderer) attached from
          * TkWaylandInitialize(). Just fill in winPtr now that the real
          * root TkWindow exists.
          */
         infoPtr->winPtr = winPtr;
     } else {
-        infoPtr = createGlfwTkInfo(glfwWindow, winPtr);
-        glfwSetWindowUserPointer(glfwWindow, infoPtr);
+        infoPtr = createWlInfo(wlWindow, winPtr);
+        TkWlSetWindowUserPointer(wlWindow, infoPtr);
     }
-    DEBUG_LOG("nvgContext for %s is at %p",
+    DEBUG_LOG("renderer for %s is at %p",
             Tk_PathName(winPtr), infoPtr);
 
-    TkWaylandSetupCallbacks(glfwWindow);
+    TkWaylandSetupCallbacks(wlWindow);
 
-    winPtr->privatePtr->glfwWindow = glfwWindow;
+    winPtr->privatePtr->wlWindow = wlWindow;
     winPtr->changes.width  = width;
     winPtr->changes.height = height;
 
     /* Set the initial pixel ratio for this window. */
     int fbWidth, fbHeight;
     float scale;
-    glfwGetWindowContentScale(glfwWindow, &scale, NULL);
+    TkWlGetWindowContentScale(wlWindow, &scale, NULL);
     DEBUG_LOG("Initial pixel ratio for %s is %f",
             Tk_PathName(winPtr), scale);
 
-    /* Create a framebuffer for the backing store of the window. */
-    glfwMakeContextCurrent(glfwWindow);
-    glfwGetFramebufferSize(glfwWindow, &fbWidth, &fbHeight);
-    winPtr->privatePtr->fb = nvgluCreateFramebuffer(infoPtr->vg,
-                                                     fbWidth, fbHeight, 0);
-    if (winPtr->privatePtr->fb == NULL) {
-        DEBUG_LOG("Could not create NanoVG framebuffer");
-        /* Clean up and fail - don't leave window with NULL fb to crash later */
-        TkWaylandClearCallbacks(glfwWindow);
-        glfwSetWindowUserPointer(glfwWindow, NULL);
-        /* destroyGlfwTkInfo will free vg */
-        destroyGlfwTkInfo(glfwWindow);
-        if (glfwWindow != mainGlfwWindow) {
-            glfwDestroyWindow(glfwWindow);
+    /* Create a target for the backing store of the window. */
+    TkWlGetFramebufferSize(wlWindow, &fbWidth, &fbHeight);
+    winPtr->privatePtr->target = TkWlRCreateTarget(infoPtr->r,
+                                                   fbWidth, fbHeight);
+    if (winPtr->privatePtr->target == NULL) {
+        DEBUG_LOG("Could not create the backing store");
+        /* Clean up and fail - don't leave window with no target to crash later */
+        TkWaylandClearCallbacks(wlWindow);
+        TkWlSetWindowUserPointer(wlWindow, NULL);
+        /* destroyWlInfo will free the renderer */
+        destroyWlInfo(wlWindow);
+        if (wlWindow != mainWlWindow) {
+            TkWlDestroyWindow(wlWindow);
         }
         return NULL;
     }
 
-    DEBUG_LOG("Window %s has glfwWindow %p and framebuffer %p",
-            Tk_PathName(winPtr), glfwWindow, winPtr->privatePtr->fb);
-
-    nvgluBindFramebuffer(winPtr->privatePtr->fb);
-
-    /* Check FBO completeness for now. */
-    int status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    if (status != GL_FRAMEBUFFER_COMPLETE) {
-        DEBUG_LOG("FBO is incomplete (status=0x%x)", status);
-    } else {
-        DEBUG_LOG("Window %s has a complete framebuffer @ %p",
-                Tk_PathName(winPtr), winPtr->privatePtr->fb);
-
-        /*
-         * nvgluCreateFramebuffer does not clear the color attachment it
-         * allocates -- it starts out as whatever the GPU driver happened
-         * to hand back, which shows up as visible static/noise in any
-         * region no widget's own draw call has painted yet (e.g. toplevel
-         * area outside of packed widgets). Clear it once here so newly
-         * created windows start from a known, blank state instead of
-         * garbage.
-         */
-        glClearColor(0.831f, 0.815f, 0.784f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-    }
+    DEBUG_LOG("Window %s has wlWindow %p and target %p",
+            Tk_PathName(winPtr), wlWindow, winPtr->privatePtr->target);
 
     /*
-     * Also clear the default framebuffer and present it while the window
-     * is still hidden.  When TkWmMapWindow later calls glfwShowWindow the
-     * compositor already has a clean buffer, so an empty root window no
-     * longer flashes garbage / black on startup.
+     * A new target holds raw memory, which shows up as visible noise in
+     * any region no widget's own draw call has painted yet (e.g. toplevel
+     * area outside of packed widgets).  Clear it once here so newly
+     * created windows start from a known, blank state instead of garbage.
+     *
+     * Also present it while the window is still hidden.  When
+     * TkWmMapWindow later calls TkWlShowWindow the compositor already has
+     * a clean buffer, so an empty root window no longer flashes garbage /
+     * black on startup.
      */
-    nvgluBindFramebuffer(NULL);
-    glViewport(0, 0, fbWidth, fbHeight);
-    glClearColor(0.831f, 0.815f, 0.784f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glfwSwapBuffers(glfwWindow);
+    TkWlRClearTarget(infoPtr->r, winPtr->privatePtr->target,
+            TkWlRGB(212, 208, 200));
+    TkWlRPresent(infoPtr->r, wlWindow, winPtr->privatePtr->target, NULL, 0);
 
     if (drawableOut) {
         *drawableOut = TkWaylandDrawableForTkWindow(winPtr);
@@ -1262,42 +1295,7 @@ TkWaylandCreateWindow(
 
     TkWaylandQueueExposeEvent(winPtr, 0, 0, width, height);
 
-    return glfwWindow;
-}
-
-/*
- *----------------------------------------------------------------------
- *
- * GlfwNeedsFractionalScaleDrain --
- *
- *	GLFW 3.4 never destroys window->wl.fractionalScale in
- *	_glfwDestroyWindowWayland() (fixed upstream in commit 42dc1ffaee,
- *	first released in GLFW 3.5).  The wp_fractional_scale_v1 object
- *	then outlives the freed _GLFWwindow, and a queued preferred_scale
- *	event writes into freed memory.
- *
- * Results:
- *	Nonzero if the GLFW library in use is 3.4.x and needs the
- *	workaround in TkWaylandDestroyWindow.
- *
- * Side effects:
- *	None.
- *
- *----------------------------------------------------------------------
- */
-
-static int
-GlfwNeedsFractionalScaleDrain(void)
-{
-    static int cached = -1;
-
-    if (cached < 0) {
-        int major = 0, minor = 0, rev = 0;
-
-        glfwGetVersion(&major, &minor, &rev);
-        cached = (major == 3 && minor == 4);
-    }
-    return cached;
+    return wlWindow;
 }
 
 /*
@@ -1305,49 +1303,37 @@ GlfwNeedsFractionalScaleDrain(void)
  *
  * TkWaylandDestroyWindow --
  *
- *	Destroy a GLFW window and clean up associated resources.
+ *	Destroy a Wayland window and clean up associated resources.
  *
  * Results:
  *	None.
  *
  * Side effects:
- *	Removes the window from the mapping list and destroys the GLFW window.
+ *	Removes the window from the mapping list and destroys it.
  *
  *----------------------------------------------------------------------
  */
 
 MODULE_SCOPE void
-TkWaylandDestroyWindow(GLFWwindow *glfwWindow)
+TkWaylandDestroyWindow(TkWlWindow *wlWindow)
 {
     DEBUG_LOG("TkWaylandDestroyWindow");
-    if (!glfwWindow) {
+    if (!wlWindow) {
 	return;
     }
     if (shutdownInProgress) {
 	return;
     }
     /* Drop cursor-module references before the handle goes stale. */
-    TkWaylandCursorForgetWindow(glfwWindow);
-    destroyGlfwTkInfo(glfwWindow);
+    TkWaylandCursorForgetWindow(wlWindow);
+    destroyWlInfo(wlWindow);
+
+    TkWlDestroyWindow(wlWindow);
 
     /*
-     * Workaround for GLFW 3.4 leaking the fractional scale object:
-     * dispatch everything the compositor has already sent (notably
-     * wp_fractional_scale_v1.preferred_scale) while the _GLFWwindow is
-     * still valid, so no stale event can reach freed memory later.
-     * Tk callbacks are cleared first so only GLFW's internal listeners
-     * run and nothing re-enters Tk for a window being torn down.
-     */
-    if (waylandDisplay && GlfwNeedsFractionalScaleDrain()) {
-        TkWaylandClearCallbacks(glfwWindow);
-        wl_display_roundtrip(waylandDisplay);
-    }
-    glfwDestroyWindow(glfwWindow);
-
-    /*
-     * GLFW is not shut down when the last main window is destroyed: the
-     * process can create a new main window later (e.g. in another
-     * interpreter).  TkWaylandShutdown runs as an exit handler.
+     * The connection is not closed when the last main window is
+     * destroyed: the process can create a new main window later (e.g. in
+     * another interpreter).  TkWaylandShutdown runs as an exit handler.
      */
 }
 
@@ -1356,14 +1342,14 @@ TkWaylandDestroyWindow(GLFWwindow *glfwWindow)
  *
  * TkWaylandBeginDraw --
  *
- *	Prepares the NanoVG context for drawing. Uses the provided
+ *	Prepares the renderer for drawing. Uses the provided
  *      dcPtr to store context-specific state.
  *
  * Results:
  *	TCL_OK if drawing can proceed, TCL_ERROR otherwise.
  *
  * Side effects:
- *      Changes nvg and gl state.
+ *      Changes the state of the renderer.
  *
  *----------------------------------------------------------------------
  */
@@ -1374,33 +1360,33 @@ TkWaylandBeginDraw(
 		   GC gc,
 		   TkWaylandDrawingContext *dcPtr)
 {
+    dcPtr->scale = 0.0f;
+    dcPtr->originX = dcPtr->originY = 0.0f;
     if (TkWaylandDrawableIsPixmap(drawable)) {
 	TkWaylandPixmap *pixmap = TkWaylandPixmapFromDrawable(drawable);
-	if (!pixmap || !pixmap->glfwWindow || !pixmap->fb || pixmap->fb->fbo==0) return TCL_ERROR;
-	if (!isGlfwWindowValid(pixmap->glfwWindow)) return TCL_ERROR;
-	glfwTkInfo *infoPtr = getGlfwTkInfo(pixmap->glfwWindow);
+	if (!pixmap || !pixmap->wlWindow || !pixmap->target) return TCL_ERROR;
+	if (!isWlWindowValid(pixmap->wlWindow)) return TCL_ERROR;
+	TkWlInfo *infoPtr = getWlInfo(pixmap->wlWindow);
 	if (!infoPtr) return TCL_ERROR;
 	DEBUG_LOG("BeginDraw: received pixmap %p", pixmap);
 
-	dcPtr->vg = infoPtr->vg;
+	dcPtr->r = infoPtr->r;
 	dcPtr->drawable = drawable;
-	dcPtr->glfwWindow = pixmap->glfwWindow;
+	dcPtr->wlWindow = pixmap->wlWindow;
 	dcPtr->width = pixmap->width;
 	dcPtr->height = pixmap->height;
 	dcPtr->offsetX = dcPtr->offsetY = 0;
 	dcPtr->nestedFrame = 0;
 	dcPtr->isPixmap = 1;
-	dcPtr->pixmapFbo = pixmap->fb ? pixmap->fb->fbo : 0;
+	dcPtr->target = pixmap->target;
 	dcPtr->winPtr = NULL;
 
 	/*
-	 * Bind the pixmap's FBO so reads (XGetImage) and the flush in
+	 * Bind the pixmap's target so reads (XGetImage) and the flush in
 	 * TkWaylandEndDraw both target the off-screen surface.
 	 */
-	glfwMakeContextCurrent(pixmap->glfwWindow);
-	nvgluBindFramebuffer(pixmap->fb);
-	glViewport(0, 0, pixmap->width, pixmap->height);
-	nvgResetTransform(dcPtr->vg);
+	TkWlRBindTarget(dcPtr->r, pixmap->target);
+	TkWlRResetTransform(dcPtr->r);
 
 	/*
 	 * Use the real window content scale here, not a hardcoded 1.0.
@@ -1414,9 +1400,9 @@ TkWaylandBeginDraw(
 	 * drawn to a window afterward.
 	 */
 	float pixmapScale;
-	glfwGetWindowContentScale(pixmap->glfwWindow, &pixmapScale, NULL);
-	nvgBeginFrame(dcPtr->vg, pixmap->width, pixmap->height, pixmapScale);
-	TkWaylandApplyGC(dcPtr->vg, gc);
+	TkWlGetWindowContentScale(pixmap->wlWindow, &pixmapScale, NULL);
+	TkWlRBeginFrame(dcPtr->r, pixmap->width, pixmap->height, pixmapScale);
+	TkWaylandRApplyGC(dcPtr->r, gc);
 	return TCL_OK;
     }
 
@@ -1435,14 +1421,14 @@ TkWaylandBeginDraw(
      * Now winPtr is the containing toplevel and the offsets of
      * the child are given by x and y.
      */
-    if (!winPtr->privatePtr || !winPtr->privatePtr->glfwWindow) return TCL_ERROR;
+    if (!winPtr->privatePtr || !winPtr->privatePtr->wlWindow) return TCL_ERROR;
     if (winPtr->flags & TK_ALREADY_DEAD) return TCL_ERROR;
-    GLFWwindow *glfwWindow = winPtr->privatePtr->glfwWindow;
-    if (!isGlfwWindowValid(glfwWindow)) return TCL_ERROR;
-    int _bw,_bh; glfwGetFramebufferSize(glfwWindow,&_bw,&_bh);
+    TkWlWindow *wlWindow = winPtr->privatePtr->wlWindow;
+    if (!isWlWindowValid(wlWindow)) return TCL_ERROR;
+    int _bw,_bh; TkWlGetFramebufferSize(wlWindow,&_bw,&_bh);
     if (_bw<=0||_bh<=0) return TCL_ERROR;
     if (IsUnmappedEmptyRoot(winPtr)) return TCL_ERROR;
-    glfwTkInfo *infoPtr = getGlfwTkInfo(glfwWindow);
+    TkWlInfo *infoPtr = getWlInfo(wlWindow);
     if (!infoPtr) return TCL_ERROR;
     if ((infoPtr->flags & TKWL_NEVER_FOCUSED)
 	    && !(infoPtr->flags & TKWL_EARLY_EXPOSE_QUEUED)) {
@@ -1464,19 +1450,20 @@ TkWaylandBeginDraw(
         }
     }
 
-    /* Set up the nanoVG drawing context for this nvgFrame. */
-    dcPtr->vg = infoPtr->vg;
+    /* Set up the renderer for this frame. */
+    dcPtr->r = infoPtr->r;
+    dcPtr->target = winPtr->privatePtr->target;
     dcPtr->drawable = drawable;
-
-    nvgResetTransform(dcPtr->vg);
+    TkWlRResetTransform(dcPtr->r);
 
     /*
-     * Start a NanoVG frame for drawing on the backing store.
+     * Start a frame for drawing on the backing store.
      * The width and height here should be the window dimensions,
      * not the framebuffer dimensions.
      */
     float scale;
-    glfwGetWindowContentScale(glfwWindow, &scale, NULL);
+    TkWlGetWindowContentScale(wlWindow, &scale, NULL);
+    CheckMeasureScale(scale);
 
     /* Check if the clipRect for the child is correct. */
     if (! Tk_IsTopLevel(childPtr)) {
@@ -1506,26 +1493,27 @@ TkWaylandBeginDraw(
 	Tk_PathName(childPtr), Tk_PathName(winPtr),
 	Tk_Width(winPtr), Tk_Height(winPtr), scale);
 
-    /* We must not nest nvgBeginFrame/nvgEndFrame blocks! */
+    /* We must not nest beginFrame/endFrame blocks! */
     if (infoPtr->flags & TKWL_IS_DRAWING) {
-	Tcl_Panic("Nested call to nvgBeginFrame");
+	Tcl_Panic("Nested call to beginFrame");
     }
     infoPtr->flags |= TKWL_IS_DRAWING;
-
-    nvgBeginFrame(dcPtr->vg, Tk_Width(winPtr), Tk_Height(winPtr), scale);
+    TkWlRBeginFrame(dcPtr->r, Tk_Width(winPtr), Tk_Height(winPtr), scale);
 
     /*
-     * Initialize the NVGcontext with data from our gc.  (This must be
-     * done *after* calling nvgBeginFrame.)
+     * Initialize the renderer with data from our gc.  (This must be
+     * done *after* calling beginFrame.)
      */
-
-    TkWaylandApplyGC(dcPtr->vg, gc);
+    TkWaylandRApplyGC(dcPtr->r, gc);
 
     /*
      * Translate to the widget origin.
      */
 
-    nvgTranslate(dcPtr->vg, x, y);
+    TkWlRTranslate(dcPtr->r, x, y);
+    dcPtr->scale = scale;
+    dcPtr->originX = (float) x;
+    dcPtr->originY = (float) y;
 
     return TCL_OK;
 }
@@ -1541,8 +1529,8 @@ TkWaylandBeginDraw(
  *      None.
  *
  * Side effects:
- *      Pops NanoVG state.
- *      Unbinds pixmap FBO if drawing to pixmap.
+ *      Draws the frame into the target, and pops the state of the
+ *      renderer.
  *
  *----------------------------------------------------------------------
  */
@@ -1550,19 +1538,17 @@ TkWaylandBeginDraw(
 MODULE_SCOPE void
 TkWaylandEndDraw(TkWaylandDrawingContext *dcPtr)
 {
-    if (!dcPtr || !dcPtr->vg) {
+    if (!dcPtr || !dcPtr->r) {
 	DEBUG_LOG("No drawing context!");
 	return;
     }
     /* Drawable is pixmap. */
     if (TkWaylandDrawableIsPixmap(dcPtr->drawable)) {
 	TkWaylandPixmap *pixmap = TkWaylandPixmapFromDrawable(dcPtr->drawable);
-	glfwMakeContextCurrent(pixmap->glfwWindow);
-	nvgluBindFramebuffer(pixmap->fb);
-	glViewport(0, 0, pixmap->width, pixmap->height);
-	nvgEndFrame(dcPtr->vg);
-	nvgluBindFramebuffer(NULL);
-	nvgRestore(dcPtr->vg);
+	TkWlRBindTarget(dcPtr->r, pixmap->target);
+	TkWlREndFrame(dcPtr->r);
+	TkWlRBindTarget(dcPtr->r, NULL);
+	TkWlRRestore(dcPtr->r);
 	return;
     }
     /* Drawable is window. */
@@ -1573,95 +1559,80 @@ TkWaylandEndDraw(TkWaylandDrawingContext *dcPtr)
     while (!Tk_IsTopLevel(toplevelPtr)) {
 	toplevelPtr = toplevelPtr->parentPtr;
     }
-    if (!toplevelPtr->privatePtr || !toplevelPtr->privatePtr->glfwWindow) return;
+    if (!toplevelPtr->privatePtr || !toplevelPtr->privatePtr->wlWindow) return;
     if (toplevelPtr->flags & TK_ALREADY_DEAD) return;
-    GLFWwindow *glfwWindow = toplevelPtr->privatePtr->glfwWindow;
-    if (!isGlfwWindowValid(glfwWindow)) return;
-    glfwTkInfo *infoPtr = getGlfwTkInfo(glfwWindow);
+    TkWlWindow *wlWindow = toplevelPtr->privatePtr->wlWindow;
+    if (!isWlWindowValid(wlWindow)) return;
+    TkWlInfo *infoPtr = getWlInfo(wlWindow);
     if (!infoPtr) return;
     if (!(infoPtr->flags & TKWL_IS_DRAWING)) return;
     if (IsUnmappedEmptyRoot(toplevelPtr)) {
-        nvgCancelFrame(infoPtr->vg);
+        TkWlRCancelFrame(infoPtr->r);
         infoPtr->flags &= ~TKWL_IS_DRAWING;
         return;
     }
 
     /*
-     * All nvg drawing since the call to nvgBeginFrame happens when we call
-     * nvgEndFrame.  The drawing commands have just been queued.  Now they
-     * actually get executed.  I think the viewport size should be the same as
-     * the framebuffer size and the FBO size (the latter equality being
-     * enforced in the FramebufferSizeCallback. But that size may be a
-     * multiple of the window size, and the multiplier should be the pixel
-     * ratio.
+     * All drawing since the call to beginFrame happens when we call
+     * endFrame.  The drawing commands have just been queued.  Now they
+     * actually get executed, in the backing store of the toplevel.
      */
-
-    /* Make our GL context current and set the viewport. */
-    glfwMakeContextCurrent(glfwWindow);
-    int fbWidth, fbHeight;
-    glfwGetFramebufferSize(glfwWindow, &fbWidth, &fbHeight);
-    DEBUG_LOG("Framebuffer size is now %d x %d", fbWidth, fbHeight);
-    /* Bind our backing store framebuffer. */
-    nvgluBindFramebuffer(toplevelPtr->privatePtr->fb);
-
-    DEBUG_LOG("EndDraw: setting viewport to %dx%d", fbWidth, fbHeight);
-    glViewport(0, 0, fbWidth, fbHeight);
-
-    /* Check FBO completeness (for now). */
-    int status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    if (status != GL_FRAMEBUFFER_COMPLETE) {
-
-        DEBUG_LOG("FBO is incomplete! (status=0x%x)", status);
+    if (!TkWlRBindTarget(infoPtr->r, toplevelPtr->privatePtr->target)) {
+        DEBUG_LOG("The backing store is incomplete!");
     }
-
     /*
-     * Draw the clip mask into the depth buffer.  This must use childPtr
-     * (the widget actually being drawn), not winPtr (the enclosing
-     * toplevel) -- each TkWindow owns its own clip mask built from its
-     * own overlapping children/siblings.  Passing the toplevel here
-     * caused every direct child of the toplevel to be masked out of its
-     * own draw, since the toplevel's clip mask includes all of its
-     * mapped children.
+     * Give the clip mask to the device.  This must use winPtr (the widget
+     * actually being drawn), not toplevelPtr -- each TkWindow owns its
+     * own clip mask built from its own overlapping children/siblings.
+     * Passing the toplevel here caused every direct child of the toplevel
+     * to be masked out of its own draw, since the toplevel's clip mask
+     * includes all of its mapped children.  The device keeps the frame
+     * out of the rectangles of the mask.
      */
-
-    tkWaylandDrawClipMask(winPtr, glfwWindow);
-
-    /*
-     * Enable clipping using the depth buffer with depth test GL_LEQUAL.  The
-     * call to drawClipMask just set the depth of each fragment inside a
-     * clipping rectangle to 0.25.  A fragment provided to the nanoVG fragment
-     * shader has depth 0.5. Since 0.5 > 0.25 the nvg fragment shader discards
-     * fragments inside of any clip rectangle.  Since 0.5 == 0.5 the nvg
-     * pixels are drawn outside of all of the clip rectangles.
-     */
-
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
-
-    /* We must not nest nvgBeginFrame/nvgEndFrame blocks! */
+    tkWaylandDrawClipMask(winPtr, wlWindow);
+    /* We must not nest beginFrame/endFrame blocks! */
     if ((infoPtr->flags & TKWL_IS_DRAWING) == 0) {
 	Tcl_Panic("EndFrame without BeginFrame");
     }
     infoPtr->flags &= ~TKWL_IS_DRAWING;
-    /* Run all queued nanoVG drawing commands. */
-    nvgEndFrame(dcPtr->vg);
-
-    nvgluBindFramebuffer(NULL);
+    /* Run all queued drawing commands. */
+    TkWlREndFrame(dcPtr->r);
+    TkWlRBindTarget(dcPtr->r, NULL);
     DEBUG_LOG("Drew %s in toplevel %s",
 	    Tk_PathName(winPtr), Tk_PathName(toplevelPtr));
-
-
     /*
-     * nvgBeginFrame calls nvgSave, but nvgEndFrame does not
-     * call nvgRestore.  Maybe it is not important to balance
-     * those, but we call nvgRestore here just in case.
+     * beginFrame calls save, but endFrame does not call restore.  Maybe
+     * it is not important to balance those, but we call restore here
+     * just in case.
+     */
+    TkWlRRestore(dcPtr->r);
+    /*
+     * Record the damage: the drawing is clipped to the bounds of the
+     * window, and to the rectangle of Tk_ClipDrawableToRect if there is
+     * one.
      */
 
-    nvgRestore(dcPtr->vg);
+    {
+	int dx = 0, dy = 0, dw = Tk_Width(winPtr), dh = Tk_Height(winPtr);
+	clipRect bounds = winPtr->privatePtr->boundsRect;
+	TkWindow *w;
+
+	if (bounds.w > 0 && bounds.h > 0) {
+	    dx = (int) bounds.x;
+	    dy = (int) bounds.y;
+	    dw = (int) bounds.w;
+	    dh = (int) bounds.h;
+	}
+	for (w = winPtr; !Tk_IsTopLevel(w); w = w->parentPtr) {
+	    dx += w->changes.x;
+	    dy += w->changes.y;
+	}
+	TkWaylandAddDamage(infoPtr, dx, dy, dw, dh);
+    }
 
     /*
      * Mark the toplevel as needing display unless the dontSwap flag was set
-     * by Tk_ClipDrawableToRect.  This triggers a call to glfwSwapBuffers.
+     * by Tk_ClipDrawableToRect.  This triggers a call to TkWlSwapBuffers.
      */
 
     if (!(infoPtr->flags & TKWL_DONT_SWAP)) {
@@ -1674,13 +1645,12 @@ TkWaylandEndDraw(TkWaylandDrawingContext *dcPtr)
 /*
  *----------------------------------------------------------------------
  *
- * TkWaylandGetNVGContext --
+ * TkWaylandGetRenderer --
  *
- *	Return the NanoVG context for a drawable.
+ *	Return the renderer for a drawable.
  *
  * Results:
- *	The NVGcontext pointer, or NULL if shutting down.
- *
+ *	The renderer, or NULL if shutting down.
  *
  * Side effects:
  *	None.
@@ -1688,23 +1658,22 @@ TkWaylandEndDraw(TkWaylandDrawingContext *dcPtr)
  *----------------------------------------------------------------------
  */
 
-MODULE_SCOPE NVGcontext*
-TkWaylandGetNVGContext(
+MODULE_SCOPE TkWlRenderer*
+TkWaylandGetRenderer(
     Drawable drawable)
 {
     if (TkWaylandDrawableIsPixmap(drawable)) {
 	DEBUG_LOG("Contexts not available for pixmaps yet.");
 	return NULL;
     }
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindowFromDrawable(drawable);
-    glfwTkInfo *infoPtr = glfwGetWindowUserPointer(glfwWindow);
+    TkWlWindow *wlWindow = TkWaylandGetWlWindowFromDrawable(drawable);
+    TkWlInfo *infoPtr = TkWlGetWindowUserPointer(wlWindow);
     if (!infoPtr || shutdownInProgress) {
-	DEBUG_LOG("TkWaylandGetNVContext: No UserPointer");
+	DEBUG_LOG("TkWaylandGetRenderer: No UserPointer");
 	return NULL;
     }
-    return infoPtr->vg;
+    return infoPtr->r;
 }
-
 /*
  *----------------------------------------------------------------------
  *
@@ -1712,7 +1681,7 @@ TkWaylandGetNVGContext(
  *
  *	Make a roundtrip to the compositor before the client resizes a
  *	window.  The compositor answers a commit of a new window size with a
- *	configure event carrying that size, and GLFW resizes the window to
+ *	configure event carrying that size, and the client resizes the window to
  *	the size of each configure event.  If such an answer to an earlier
  *	commit arrived after a new resize, it would undo the resize.  The
  *	roundtrip dispatches these answers before the resize.
@@ -1740,7 +1709,7 @@ TkWaylandFlushConfigures(void)
  * TkWaylandWaitForWindowSize --
  *
  *	Wait until the compositor has configured a window to the given size.
- *	glfwSetWindowSize is asynchronous: GLFW only reports the new size,
+ *	TkWlSetWindowSize is asynchronous: the client only reports the new size,
  *	and the FramebufferSizeCallback only runs, when the configure event
  *	answering the commit arrives.  X11 Tk programs, and the Tk tests,
  *	assume that a resize is done when "update" returns.
@@ -1752,7 +1721,7 @@ TkWaylandFlushConfigures(void)
  *	None.
  *
  * Side effects:
- *	Dispatches pending Wayland events, which can call the GLFW callbacks
+ *	Dispatches pending Wayland events, which can call the window callbacks
  *	of any window.
  *
  *----------------------------------------------------------------------
@@ -1760,22 +1729,22 @@ TkWaylandFlushConfigures(void)
 
 MODULE_SCOPE void
 TkWaylandWaitForWindowSize(
-    GLFWwindow *glfwWindow,
+    TkWlWindow *wlWindow,
     int width,
     int height)
 {
     int i, w, h;
 
-    if (glfwWindow == NULL || waylandDisplay == NULL || shutdownInProgress) {
+    if (wlWindow == NULL || waylandDisplay == NULL || shutdownInProgress) {
 	return;
     }
     for (i = 0; i < 20; i++) {
-	glfwGetWindowSize(glfwWindow, &w, &h);
+	TkWlGetWindowSize(wlWindow, &w, &h);
 	if (w == width && h == height) {
 	    return;
 	}
 	wl_display_roundtrip(waylandDisplay);
-	glfwGetWindowSize(glfwWindow, &w, &h);
+	TkWlGetWindowSize(wlWindow, &w, &h);
 	if (w == width && h == height) {
 	    return;
 	}
@@ -1790,7 +1759,7 @@ TkWaylandWaitForWindowSize(
  *
  * TkWaylandWaitForWindowVisible --
  *
- *	Wait until GLFW reports a window as visible, which happens when the
+ *	Wait until the client reports a window as visible, which happens when the
  *	compositor has configured it for the first time.  The wait is
  *	bounded.
  *
@@ -1805,19 +1774,19 @@ TkWaylandWaitForWindowSize(
 
 MODULE_SCOPE void
 TkWaylandWaitForWindowVisible(
-    GLFWwindow *glfwWindow)
+    TkWlWindow *wlWindow)
 {
     int i;
 
-    if (glfwWindow == NULL || waylandDisplay == NULL || shutdownInProgress) {
+    if (wlWindow == NULL || waylandDisplay == NULL || shutdownInProgress) {
 	return;
     }
     for (i = 0; i < 20; i++) {
-	if (glfwGetWindowAttrib(glfwWindow, GLFW_VISIBLE)) {
+	if (TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_VISIBLE)) {
 	    return;
 	}
 	wl_display_roundtrip(waylandDisplay);
-	if (glfwGetWindowAttrib(glfwWindow, GLFW_VISIBLE)) {
+	if (TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_VISIBLE)) {
 	    return;
 	}
 	Tcl_Sleep(5);
@@ -1828,43 +1797,124 @@ TkWaylandWaitForWindowVisible(
 /*
  *----------------------------------------------------------------------
  *
- * TkWaylandGetNVGContextForMeasure --
+ * CheckMeasureScale, RecomputeWidgets, RecomputeAllWidgets --
  *
- *	Return the NanoVG context with the shared GL context current,
- *	suitable for font measurement outside a draw frame.
- *
- * Results:
- *	Returns the NanoVG context or NULL on failure.
- *
- * Side effects:
- *	Makes the GL context for the root window current.
+ *	The width of a text depends on the scale of the frame: the font
+ *	engine rounds the advance of each glyph to whole pixels of the
+ *	buffer.  A
+ *	widget that measured its text before the compositor sent the scale
+ *	of the window has widths of scale 1, and its text is cut off.  So Tk
+ *	measures at the scale of the last window that it drew.  When that
+ *	scale changes, each widget computes its geometry again, as after a
+ *	change of a named font.
  *
  *----------------------------------------------------------------------
  */
 
-MODULE_SCOPE NVGcontext *
-TkWaylandGetNVGContextForMeasure(void)
+static float measureScale = 0.0f;
+static float measuredScale = 0.0f;	/* The scale of the last measure
+					 * outside a frame, 0 for none. */
+static int recomputePending = 0;
+
+static void
+RecomputeWidgets(
+    TkWindow *winPtr)
 {
-    if (!GlfwIsInitialized || shutdownInProgress || !mainGlfwWindow) {
+    Tk_ClassWorldChangedProc *proc =
+	    Tk_GetClassProc(winPtr->classProcsPtr, worldChangedProc);
+    TkWindow *childPtr;
+
+    if (proc != NULL) {
+	proc(winPtr->instanceData);
+    }
+    for (childPtr = winPtr->childList; childPtr != NULL;
+	    childPtr = childPtr->nextPtr) {
+	RecomputeWidgets(childPtr);
+    }
+}
+
+static void
+RecomputeAllWidgets(
+    TCL_UNUSED(void *))
+{
+    TkMainInfo *mainPtr;
+
+    recomputePending = 0;
+    for (mainPtr = TkGetMainInfoList(); mainPtr != NULL;
+	    mainPtr = mainPtr->nextPtr) {
+	if (mainPtr->winPtr != NULL) {
+	    RecomputeWidgets(mainPtr->winPtr);
+	}
+    }
+}
+
+static void
+CheckMeasureScale(
+    float scale)		/* The scale of a window that Tk draws. */
+{
+    int stale;
+
+    if (scale <= 0.0f || shutdownInProgress) {
+	return;
+    }
+
+    /*
+     * The widgets measured before the first frame used the content scale
+     * of the main window at that time, which can be 1 while the
+     * compositor has not sent the scale yet.
+     */
+    stale = (measureScale != 0.0f && scale != measureScale)
+	    || (measuredScale != 0.0f && scale != measuredScale);
+    measureScale = scale;
+    if (stale) {
+	measuredScale = scale;
+	if (!recomputePending) {
+	    recomputePending = 1;
+	    Tcl_DoWhenIdle(RecomputeAllWidgets, NULL);
+	}
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWaylandGetRendererForMeasure --
+ *
+ *	Return the renderer of the root window with its context current,
+ *	suitable for font measurement outside a draw frame.
+ *
+ * Results:
+ *	Returns the renderer or NULL on failure.
+ *
+ * Side effects:
+ *	Makes the context for the root window current.
+ *
+ *----------------------------------------------------------------------
+ */
+
+MODULE_SCOPE TkWlRenderer *
+TkWaylandGetRendererForMeasure(void)
+{
+    if (!wlIsInitialized || shutdownInProgress || !mainWlWindow) {
         return NULL;
 	}
 
-    glfwTkInfo *glfwInfoPtr = glfwGetWindowUserPointer(mainGlfwWindow);
-    if (!glfwInfoPtr) {
+    TkWlInfo *wlInfoPtr = TkWlGetWindowUserPointer(mainWlWindow);
+    if (!wlInfoPtr) {
         return NULL;
     }
 
     /*
-     * Read the NVGcontext straight off glfwTkInfo instead of round-tripping
-     * through winPtr -> Drawable -> TkWaylandGetNVGContext(), which just
+     * Read the renderer straight off TkWlInfo instead of round-tripping
+     * through winPtr -> Drawable -> TkWaylandGetRenderer(), which just
      * re-derives this same field.
      */
-    NVGcontext *vg = glfwInfoPtr->vg;
+    TkWlRenderer *vg = wlInfoPtr->r;
     if (!vg) {
         return NULL;
     }
 
-    glfwMakeContextCurrent(mainGlfwWindow);
+    TkWlMakeContextCurrent(mainWlWindow);
 
     /*
      * Text metrics (nvgTextBounds / nvgTextGlyphPositions) depend on the
@@ -1883,17 +1933,21 @@ TkWaylandGetNVGContextForMeasure(void)
      * nvgBeginFrame must never nest (see TKWL_IS_DRAWING elsewhere), and
      * the active frame's scale already applies in that case.
      */
-    if (!(glfwInfoPtr->flags & TKWL_IS_DRAWING)) {
+    if (!(wlInfoPtr->flags & TKWL_IS_DRAWING)) {
         float scale;
         int   winW, winH;
-        glfwGetWindowContentScale(mainGlfwWindow, &scale, NULL);
-        glfwGetWindowSize(mainGlfwWindow, &winW, &winH);
-        nvgResetTransform(vg);
-        nvgBeginFrame(vg, winW, winH, scale);
-        nvgEndFrame(vg);
-        /* nvgEndFrame doesn't pop nvgBeginFrame's internal nvgSave --
-         * see the matching nvgRestore() in TkWaylandEndDraw(). */
-        nvgRestore(vg);
+        TkWlGetWindowContentScale(mainWlWindow, &scale, NULL);
+        if (measureScale > 0.0f) {
+            scale = measureScale;
+        }
+        measuredScale = scale;
+        TkWlGetWindowSize(mainWlWindow, &winW, &winH);
+        TkWlRResetTransform(vg);
+        TkWlRBeginFrame(vg, winW, winH, scale);
+        TkWlREndFrame(vg);
+        /* endFrame doesn't pop beginFrame's internal save --
+         * see the matching restore in TkWaylandEndDraw(). */
+        TkWlRRestore(vg);
     }
 
     return vg;
@@ -1910,88 +1964,71 @@ TkWaylandGetNVGContextForMeasure(void)
 /*
  *----------------------------------------------------------------------
  *
- * TkWaylandXColorToNVG --
+ * TkWaylandXColorToColor, TkWaylandPixelToColor --
  *
- *	Convert an XColor structure to an NVGcolor.
+ *	Convert an XColor structure or a 24-bit RGB pixel value to a color
+ *	of the renderer.
  *
  * Results:
- *	Returns an NVGcolor value.
+ *	Returns a TkWlColor value.
  *
  * Side effects:
  *	None.
  *
  *----------------------------------------------------------------------
  */
-
-MODULE_SCOPE NVGcolor
-TkWaylandXColorToNVG(XColor *xcolor)
+MODULE_SCOPE TkWlColor
+TkWaylandXColorToColor(XColor *xcolor)
 {
-    if (!xcolor) return nvgRGBA(0, 0, 0, 255);
-    return nvgRGBA(xcolor->red >> 8, xcolor->green >> 8, xcolor->blue >> 8, 255);
+    if (!xcolor) return TkWlRGBA(0, 0, 0, 255);
+    return TkWlRGBA(xcolor->red >> 8, xcolor->green >> 8, xcolor->blue >> 8, 255);
+}
+
+MODULE_SCOPE TkWlColor
+TkWaylandPixelToColor(unsigned long pixel)
+{
+    return TkWlRGBA((pixel>>16)&0xFF, (pixel>>8)&0xFF, pixel&0xFF, 255);
 }
 
 /*
  *----------------------------------------------------------------------
  *
- * TkWaylandPixelToNVG --
+ * TkWaylandRApplyGC --
  *
- *	Convert a 24-bit RGB pixel value to an NVGcolor.
- *
- * Results:
- *	Returns an NVGcolor value.
- *
- * Side effects:
- *	None.
- *
- *----------------------------------------------------------------------
- */
-
-MODULE_SCOPE NVGcolor
-TkWaylandPixelToNVG(unsigned long pixel)
-{
-    return nvgRGBA((pixel>>16)&0xFF, (pixel>>8)&0xFF, pixel&0xFF, 255);
-}
-
-/*
- *----------------------------------------------------------------------
- *
- * TkWaylandApplyGC --
- *
- *	Apply settings from a graphics context to the NanoVG context.
+ *	Apply settings from a graphics context to the renderer.
  *
  * Results:
  *	None.
  *
  * Side effects:
- *	Modifies the NanoVG context's fill color, stroke color, line
+ *	Modifies the renderer's fill color, stroke color, line
  *	width, line caps, and line joins based on the GC values.
  *
  *----------------------------------------------------------------------
  */
-
 MODULE_SCOPE void
-TkWaylandApplyGC(NVGcontext *vg, GC gc)
+TkWaylandRApplyGC(TkWlRenderer *r, GC gc)
 {
     XGCValues v;
-    NVGcolor  c;
+    TkWlColor c;
 
-    if (!vg || !gc || shutdownInProgress) return;
+    if (!r || !gc || shutdownInProgress) return;
 
     TkWaylandGetGCValues(gc,
         GCForeground|GCLineWidth|GCLineStyle|GCCapStyle|GCJoinStyle, &v);
-    c = TkWaylandPixelToNVG(v.foreground);
-    nvgFillColor(vg, c);
-    nvgStrokeColor(vg, c);
-    nvgStrokeWidth(vg, v.line_width > 0 ? (float)v.line_width : 1.0f);
+    c = TkWaylandPixelToColor(v.foreground);
+    TkWlRFillColor(r, c);
+    TkWlRStrokeColor(r, c);
+    TkWlRStrokeWidth(r, v.line_width > 0 ? (float)v.line_width : 1.0f);
     switch (v.cap_style) {
-        case CapRound:      nvgLineCap(vg, NVG_ROUND);  break;
-        case CapProjecting: nvgLineCap(vg, NVG_SQUARE); break;
-        default:            nvgLineCap(vg, NVG_BUTT);   break;
+        case CapRound:      TkWlRLineCap(r, TKWL_ROUND);  break;
+        case CapProjecting: TkWlRLineCap(r, TKWL_SQUARE); break;
+        default:            TkWlRLineCap(r, TKWL_BUTT);   break;
     }
     switch (v.join_style) {
-        case JoinRound: nvgLineJoin(vg, NVG_ROUND); break;
-        case JoinBevel: nvgLineJoin(vg, NVG_BEVEL); break;
-        default:        nvgLineJoin(vg, NVG_MITER); break;
+        case JoinRound: TkWlRLineJoin(r, TKWL_ROUND); break;
+        case JoinBevel: TkWlRLineJoin(r, TKWL_BEVEL); break;
+        default:        TkWlRLineJoin(r, TKWL_MITER); break;
     }
 }
 
@@ -2008,14 +2045,14 @@ TkWaylandApplyGC(NVGcontext *vg, GC gc)
  *
  * TkpInit --
  *
- *	Initialize the Tk platform-specific layer for Wayland/GLFW.
+ *	Initialize the Tk platform-specific layer for Wayland.
  *	Called during interpreter initialization.
  *
  * Results:
  *	TCL_OK on success, TCL_ERROR on failure.
  *
  * Side effects:
- *	Initializes GLFW, Wayland protocols, NanoVG, and various
+ *	Connects to the compositor, NanoVG, NanoVG, and various
  *	Tk extensions (tray, system notifications, printing, accessibility).
  *
  *----------------------------------------------------------------------
@@ -2024,15 +2061,22 @@ TkWaylandApplyGC(NVGcontext *vg, GC gc)
 int
 TkpInit(Tcl_Interp *interp)
 {
+    TkWlTimeMark("TkpInit");
     if (TkWaylandInitialize(interp) != TCL_OK) return TCL_ERROR;
     Tk_WaylandSetupTkNotifier();
     Tktray_Init(interp);
     SysNotify_Init(interp);
+    TkWlTimeMark("tray and notifications");
     Cups_Init(interp);
+    TkWlTimeMark("cups");
     Icu_Init(interp);
+    TkWlTimeMark("icu");
     TkWaylandAccessibility_Init(interp);
+    TkWlTimeMark("accessibility");
     TkWaylandKeyInit();
+    TkWlTimeMark("keyboard and input method");
     TkWaylandMenuInit();
+    TkWlTimeMark("TkpInit done");
 
     return TCL_OK;
 }
@@ -2094,11 +2138,8 @@ TkpGetAppName(Tcl_Interp *interp, Tcl_DString *namePtr)
  *	None.
  *
  * Side effects:
- *	Sets the GLFW_WAYLAND_APP_ID window hint, which GLFW applies to
- *	windows it creates from this point on.  Stock GLFW has no call
- *	to change the app_id of an already-created toplevel, so windows
- *	mapped before this is called keep whatever app_id they were
- *	created with.
+ *	Windows created from this point on get the new app_id.  Windows
+ *	created before keep the app_id that they were created with.
  *
  *----------------------------------------------------------------------
  */
@@ -2118,9 +2159,7 @@ TkWaylandSetAppId(const char *appId)
     waylandAppId = (char *)ckalloc(strlen(appId) + 1);
     strcpy(waylandAppId, appId);
 
-    glfwWindowHintString(GLFW_WAYLAND_APP_ID, waylandAppId);
-
-    if (mainGlfwWindow != NULL) {
+    if (mainWlWindow != NULL) {
         DEBUG_LOG("TkWaylandSetAppId: root window already exists; "
                 "app_id '%s' will apply to new toplevels only",
                 waylandAppId);
@@ -2244,9 +2283,9 @@ TkpDisplayWarning(const char *msg, const char *title)
 /*
  *----------------------------------------------------------------------
  *
- * TkWaylandGetGLFWwindow --
+ * TkWaylandGetWlWindow --
  *
- *	Retrieves the GLFW window associated with a Tk window.
+ *	Retrieves the Wayland window associated with a Tk window.
  *
  * Results:
  *	Window pointer returned.
@@ -2257,8 +2296,8 @@ TkpDisplayWarning(const char *msg, const char *title)
  *----------------------------------------------------------------------
  */
 
-MODULE_SCOPE GLFWwindow*
-TkWaylandGetGLFWwindow(
+MODULE_SCOPE TkWlWindow*
+TkWaylandGetWlWindow(
     TkWindow *winPtr)
 {
     TkWindow *toplevelPtr = winPtr;
@@ -2266,7 +2305,7 @@ TkWaylandGetGLFWwindow(
 	toplevelPtr = toplevelPtr->parentPtr;
     }
     if (toplevelPtr->privatePtr) {
-	return toplevelPtr->privatePtr->glfwWindow;
+	return toplevelPtr->privatePtr->wlWindow;
     }
     return NULL;
 }
@@ -2274,9 +2313,9 @@ TkWaylandGetGLFWwindow(
 /*
  *----------------------------------------------------------------------
  *
- * TkWaylandGetGLFWwindowFromDrawable --
+ * TkWaylandGetWlWindowFromDrawable --
  *
- *	Retrieves the GLFW window associated with a Drawable.
+ *	Retrieves the Wayland window associated with a Drawable.
  *
  * Results:
  *	Window pointer returned.
@@ -2287,11 +2326,11 @@ TkWaylandGetGLFWwindow(
  *----------------------------------------------------------------------
  */
 
-MODULE_SCOPE GLFWwindow *
-TkWaylandGetGLFWwindowFromDrawable(Drawable drawable)
+MODULE_SCOPE TkWlWindow *
+TkWaylandGetWlWindowFromDrawable(Drawable drawable)
 {
     TkWindow *winPtr = TkWaylandTkWindowFromDrawable(drawable);
-    return TkWaylandGetGLFWwindow(winPtr);
+    return TkWaylandGetWlWindow(winPtr);
 }
 
 
@@ -2300,7 +2339,7 @@ TkWaylandGetGLFWwindowFromDrawable(Drawable drawable)
  *
  * TkWaylandGetTkWindow --
  *
- *	Retrieves the Tk window associated with a GLFW window.
+ *	Retrieves the Tk window associated with a Wayland window.
  *
  * Results:
  *	Window pointer returned.
@@ -2312,9 +2351,9 @@ TkWaylandGetGLFWwindowFromDrawable(Drawable drawable)
  */
 
 MODULE_SCOPE TkWindow*
-TkWaylandGetTkWindow(GLFWwindow *glfwWindow)
+TkWaylandGetTkWindow(TkWlWindow *wlWindow)
 {
-    glfwTkInfo *infoPtr = glfwGetWindowUserPointer(glfwWindow);
+    TkWlInfo *infoPtr = TkWlGetWindowUserPointer(wlWindow);
     if (!infoPtr) {
 	DEBUG_LOG("TkWaylandGetTkWindow: No UserPointer.");
 	return NULL;

@@ -264,6 +264,14 @@ actions occur:  the radiobutton is completely non-responsive.
 .PP
 The behavior of radiobuttons can be changed by defining new bindings for
 individual widgets or by redefining the class bindings.
+.SH "PLATFORM NOTES"
+.PP
+On Wayland, while the ttk theme \fBmodern\fR is in use, a radiobutton with
+\fB\-indicatoron\fR false and the default \fB\-offrelief\fR draws as a
+segment of a segmented control: a round box, with the accent color when it
+is selected. Buttons of the same class with no indicator that touch at the
+left or the right edge, with the same top and height, form one control. See
+\fBcolorscheme\fR(n).
 .SH "SEE ALSO"
 checkbutton(n), labelframe(n), listbox(n), options(n), scale(n),
 ttk::radiobutton(n)

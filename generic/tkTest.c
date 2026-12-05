@@ -172,6 +172,9 @@ static Tcl_ObjCmdProc2 TestmetricsObjCmd;
 #endif
 static Tcl_ObjCmdProc2 TestobjconfigObjCmd;
 static Tcl_ObjCmdProc2 TestpixelObjCmd;
+#ifndef MAC_OSX_TK
+static Tcl_ObjCmdProc2 TestsnapshotObjCmd;
+#endif
 static Tk_CustomOptionSetProc CustomOptionSet;
 static Tk_CustomOptionGetProc CustomOptionGet;
 static Tk_CustomOptionRestoreProc CustomOptionRestore;
@@ -184,6 +187,15 @@ static Tcl_ObjCmdProc2 TestwrapperObjCmd;
 #endif
 #if !(defined(_WIN32) || defined(MAC_OSX_TK) || defined(__CYGWIN__) || defined(TK_USE_WAYLAND))
 static Tcl_ObjCmdProc2 TestxfocusObjCmd;
+#endif
+#if defined(TK_USE_WAYLAND)
+static Tcl_ObjCmdProc2 TestwaylandcursorsObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandfdObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandkeyObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandkeyboardObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandmenusObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandscaleObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandtextinputObjCmd;
 #endif
 static void		TrivialCmdDeletedProc(void *clientData);
 static Tcl_ObjCmdProc2 TrivialConfigObjCmd;
@@ -256,6 +268,10 @@ Tktest_Init(
     Tcl_CreateObjCommand2(interp, "testprintf", TestprintfObjCmd, NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testsetlocale", TestsetlocaleObjCmd, NULL,
 	    NULL);
+#ifndef MAC_OSX_TK
+    Tcl_CreateObjCommand2(interp, "testsnapshot", TestsnapshotObjCmd,
+	    Tk_MainWindow(interp), NULL);
+#endif
     Tcl_CreateObjCommand2(interp, "testtext", TkpTesttextCmd,
 	    Tk_MainWindow(interp), NULL);
     Tcl_CreateObjCommand2(interp, "testphotostringmatch",
@@ -275,6 +291,21 @@ Tktest_Init(
 	    Tk_MainWindow(interp), NULL);
     Tcl_CreateObjCommand2(interp, "testxfocus", TestxfocusObjCmd,
 	    Tk_MainWindow(interp), NULL);
+#else
+    Tcl_CreateObjCommand2(interp, "testwaylandcursors",
+	    TestwaylandcursorsObjCmd, NULL, NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandfd", TestwaylandfdObjCmd,
+	    NULL, NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandkey", TestwaylandkeyObjCmd,
+	    Tk_MainWindow(interp), NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandkeyboard",
+	    TestwaylandkeyboardObjCmd, Tk_MainWindow(interp), NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandmenus",
+	    TestwaylandmenusObjCmd, NULL, NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandscale", TestwaylandscaleObjCmd,
+	    Tk_MainWindow(interp), NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandtextinput",
+	    TestwaylandtextinputObjCmd, Tk_MainWindow(interp), NULL);
 #endif
 #endif /* _WIN32 */
 
@@ -2080,6 +2111,306 @@ TestwrapperObjCmd(
     return TCL_OK;
 }
 
+#if defined(TK_USE_WAYLAND)
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandcursorsObjCmd --
+ *
+ *	Usage: testwaylandcursors.  Checks the table of the built-in
+ *	cursors of the Wayland port against the sizes of their bitmaps.
+ *
+ * Results:
+ *	The names of the entries that are not valid: an empty list when
+ *	the table is right.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandcursorsObjCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    if (objc != 1) {
+	Tcl_WrongNumArgs(interp, 1, objv, NULL);
+	return TCL_ERROR;
+    }
+    Tcl_SetObjResult(interp, TkWlTestCursorTable());
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandfdObjCmd --
+ *
+ *	Usage: testwaylandfd reuse.  Closes a descriptor that the Tcl
+ *	notifier watches for the Wayland port, puts a regular file on its
+ *	number, drops the watch, and runs the event loop.
+ *
+ * Results:
+ *	1 if the run ended, 0 if the file could not take the number.  A
+ *	crash is the failure.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandfdObjCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    if (objc != 2 || strcmp(Tcl_GetString(objv[1]), "reuse") != 0) {
+	Tcl_WrongNumArgs(interp, 1, objv, "reuse");
+	return TCL_ERROR;
+    }
+    Tcl_SetObjResult(interp, Tcl_NewIntObj(TkWlTestFdReuse()));
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandkeyObjCmd --
+ *
+ *	Usage: testwaylandkey window code ?mods?.  Sends a press and a
+ *	release of the key with the evdev code "code" to the toplevel of
+ *	window, through the key path of the Wayland port.  "mods" is the
+ *	mask of the TKWL_MOD_* bits (4 is Alt).
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	The effects of the key.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandkeyObjCmd(
+    void *clientData,		/* Main window of the application. */
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+    int code, mods = 0;
+
+    if (objc != 3 && objc != 4) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window code ?mods?");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    (Tk_Window) clientData);
+    if (tkwin == NULL
+	    || Tcl_GetIntFromObj(interp, objv[2], &code) != TCL_OK
+	    || (objc == 4
+		&& Tcl_GetIntFromObj(interp, objv[3], &mods) != TCL_OK)) {
+	return TCL_ERROR;
+    }
+    if (!TkWlTestKey(tkwin, code, mods)) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj(
+		"the window has no Wayland window", TCL_INDEX_NONE));
+	return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandtextinputObjCmd --
+ *
+ *	Usage: testwaylandtextinput window op ?string?.  Calls the handler
+ *	of a text-input event of the Wayland port as if the compositor sent
+ *	it: "focus" and "unfocus" (the toplevel of window), "preedit string",
+ *	"commit string", "done", and "leave".
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	The effects of the event.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandtextinputObjCmd(
+    void *clientData,		/* Main window of the application. */
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+
+    if (objc != 3 && objc != 4) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window op ?string?");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    (Tk_Window) clientData);
+    if (tkwin == NULL) {
+	return TCL_ERROR;
+    }
+    if (!TkWlTestTextInput(tkwin, Tcl_GetString(objv[2]),
+	    objc == 4 ? Tcl_GetString(objv[3]) : NULL)) {
+	Tcl_SetObjResult(interp, Tcl_ObjPrintf("bad op \"%s\": must be "
+		"commit, done, focus, leave, preedit, or unfocus",
+		Tcl_GetString(objv[2])));
+	return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandkeyboardObjCmd --
+ *
+ *	Usage: testwaylandkeyboard window op ?a? ?b?.  Calls the handler of
+ *	a keyboard event of the Wayland seat as if the compositor sent it:
+ *	"enter", "leave", "press code", "release code", "repeat rate delay"
+ *	(gives the old rate and delay), and "state" (gives 1 when a key
+ *	repeats, and the number of keys down).
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	The effects of the event.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandkeyboardObjCmd(
+    void *clientData,		/* Main window of the application. */
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+    int a = 0, b = 0;
+    Tcl_Obj *resultPtr;
+
+    if (objc < 3 || objc > 5) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window op ?a? ?b?");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    (Tk_Window) clientData);
+    if (tkwin == NULL
+	    || (objc > 3 && Tcl_GetIntFromObj(interp, objv[3], &a) != TCL_OK)
+	    || (objc > 4 && Tcl_GetIntFromObj(interp, objv[4], &b) != TCL_OK)) {
+	return TCL_ERROR;
+    }
+    resultPtr = TkWlTestKeyboard(tkwin, Tcl_GetString(objv[2]), a, b);
+    if (resultPtr == NULL) {
+	Tcl_SetObjResult(interp, Tcl_ObjPrintf("bad op \"%s\": must be "
+		"enter, leave, press, release, repeat, or state",
+		Tcl_GetString(objv[2])));
+	return TCL_ERROR;
+    }
+    Tcl_SetObjResult(interp, resultPtr);
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandmenusObjCmd --
+ *
+ *	Usage: testwaylandmenus ?done?.  Gives the posted menus of the
+ *	Wayland port: a list of {path x y xdg}, from the bottom of the stack
+ *	up.  "done" first acts as if the compositor closed the menu popups.
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	With "done", the menus are unposted at idle time.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandmenusObjCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    if (objc > 2 || (objc == 2
+	    && strcmp(Tcl_GetString(objv[1]), "done") != 0)) {
+	Tcl_WrongNumArgs(interp, 1, objv, "?done?");
+	return TCL_ERROR;
+    }
+    Tcl_SetObjResult(interp, TkWlTestMenus(objc == 2));
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandscaleObjCmd --
+ *
+ *	Usage: testwaylandscale window scale120.  Acts as if the compositor
+ *	sent the fractional scale scale120 (the scale times 120) for the
+ *	toplevel of window.
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	Changes the scale of the framebuffer of the toplevel.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandscaleObjCmd(
+    void *clientData,		/* Main window of the application. */
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+    int scale120;
+
+    if (objc != 3) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window scale120");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    (Tk_Window) clientData);
+    if (tkwin == NULL
+	    || Tcl_GetIntFromObj(interp, objv[2], &scale120) != TCL_OK) {
+	return TCL_ERROR;
+    }
+    if (scale120 < 120 || scale120 > 480) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj(
+		"the scale must be from 120 to 480", TCL_INDEX_NONE));
+	return TCL_ERROR;
+    }
+    if (!TkWlTestScale(tkwin, scale120)) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj(
+		"no fractional scale for this window", TCL_INDEX_NONE));
+	return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+#endif
+
 /*
  *----------------------------------------------------------------------
  *
@@ -2478,6 +2809,123 @@ TestpixelObjCmd(
     Tcl_SetObjResult(interp, Tcl_ObjPrintf("#%02x%02x%02x", r, g, b));
     return TCL_OK;
 }
+
+#ifndef MAC_OSX_TK
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestsnapshotObjCmd --
+ *
+ *	This function implements the "testsnapshot" command, which reads all
+ *	the pixels of a mapped window back with XGetImage and stores them in
+ *	a photo image.  The photo gets the size of the window.  Tests compare
+ *	the pixels of the photo, so they can check the rendered output of a
+ *	whole widget with one read.
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	Replaces the contents of the photo image.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestsnapshotObjCmd(
+    void *clientData,	/* Main window for application. */
+    Tcl_Interp *interp,		/* Current interpreter. */
+    Tcl_Size objc,		/* Number of arguments. */
+    Tcl_Obj *const objv[])	/* Argument strings. */
+{
+    Tk_Window tkwin;
+    Tk_PhotoHandle photo;
+    Tk_PhotoImageBlock block;
+    Visual *visual;
+    XImage *image;
+    Tk_ErrorHandler handler;
+    unsigned char *pixels, *p;
+    unsigned long pixel;
+    int x, y, width, height, result;
+
+    if (objc != 3) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window photo");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    (Tk_Window) clientData);
+    if (tkwin == NULL) {
+	return TCL_ERROR;
+    }
+    photo = Tk_FindPhoto(interp, Tcl_GetString(objv[2]));
+    if (photo == NULL) {
+	Tcl_SetObjResult(interp, Tcl_ObjPrintf(
+		"image \"%s\" doesn't exist or is not a photo image",
+		Tcl_GetString(objv[2])));
+	return TCL_ERROR;
+    }
+    if (Tk_WindowId(tkwin) == None || !Tk_IsMapped(tkwin)) {
+	Tcl_SetObjResult(interp, Tcl_ObjPrintf(
+		"window \"%s\" is not mapped", Tk_PathName(tkwin)));
+	return TCL_ERROR;
+    }
+    visual = Tk_Visual(tkwin);
+    if (visual->red_mask == 0) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj(
+		"testsnapshot requires a TrueColor visual", -1));
+	return TCL_ERROR;
+    }
+    width = Tk_Width(tkwin);
+    height = Tk_Height(tkwin);
+
+    /*
+     * As in testpixel: report an X error (a part of the window is not on
+     * the screen) as a Tcl error.
+     */
+
+    handler = Tk_CreateErrorHandler(Tk_Display(tkwin), -1, -1, -1, NULL,
+	    NULL);
+    image = XGetImage(Tk_Display(tkwin), Tk_WindowId(tkwin), 0, 0,
+	    (unsigned) width, (unsigned) height, AllPlanes, ZPixmap);
+    Tk_DeleteErrorHandler(handler);
+    if (image == NULL) {
+	Tcl_SetObjResult(interp, Tcl_NewStringObj(
+		"could not read the pixels of the window", -1));
+	return TCL_ERROR;
+    }
+
+    pixels = (unsigned char *)Tcl_Alloc((size_t)width * height * 4);
+    p = pixels;
+    for (y = 0; y < height; y++) {
+	for (x = 0; x < width; x++) {
+	    pixel = XGetPixel(image, x, y);
+	    *p++ = (unsigned char) PixelChannel(pixel, visual->red_mask);
+	    *p++ = (unsigned char) PixelChannel(pixel, visual->green_mask);
+	    *p++ = (unsigned char) PixelChannel(pixel, visual->blue_mask);
+	    *p++ = 255;
+	}
+    }
+    XDestroyImage(image);
+
+    block.pixelPtr = pixels;
+    block.width = width;
+    block.height = height;
+    block.pitch = width * 4;
+    block.pixelSize = 4;
+    block.offset[0] = 0;
+    block.offset[1] = 1;
+    block.offset[2] = 2;
+    block.offset[3] = 3;
+    Tk_PhotoBlank(photo);
+    result = Tk_PhotoSetSize(interp, photo, width, height);
+    if (result == TCL_OK) {
+	result = Tk_PhotoPutBlock(interp, photo, &block, 0, 0, width,
+		height, TK_PHOTO_COMPOSITE_SET);
+    }
+    Tcl_Free(pixels);
+    return result;
+}
+#endif /* !MAC_OSX_TK */
 
 
 

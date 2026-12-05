@@ -375,6 +375,7 @@ CreateText(
     if ((TextCoords(interp, canvas, itemPtr, i, objv) != TCL_OK)) {
 	goto error;
     }
+    itemPtr->redraw_flags |= TK_ITEM_DEFAULT_FILL;
     if (ConfigureText(interp, canvas, itemPtr, objc-i, objv+i, 0) == TCL_OK) {
 	return TCL_OK;
     }
@@ -493,6 +494,7 @@ ConfigureText(
 	    objv, textPtr, flags)) {
 	return TCL_ERROR;
     }
+    TkCanvNoteFill(itemPtr, objc, objv);
 
     /*
      * A few of the options require additional processing, such as graphics
@@ -882,6 +884,8 @@ DisplayCanvText(
     short drawableX, drawableY;
     Pixmap stipple;
     Tk_State state = itemPtr->state;
+    unsigned long defaultPixel;
+    int defaultFill;
 
     textPtr = (TextItem *) itemPtr;
     textInfoPtr = textPtr->textInfoPtr;
@@ -902,6 +906,20 @@ DisplayCanvText(
 
     if (textPtr->gc == NULL) {
 	return;
+    }
+
+    /*
+     * A text with the default -fill, in its normal color, can get the
+     * default color of the platform.  The GC is shared: give it its color
+     * again at the end.
+     */
+
+    defaultFill = !((Canvas(canvas)->currentItemPtr == itemPtr
+	    && textPtr->activeColor != NULL)
+	    || (state == TK_STATE_DISABLED && textPtr->disabledColor != NULL))
+	    && TkCanvDefaultFill(canvas, itemPtr, &defaultPixel);
+    if (defaultFill) {
+	XSetForeground(display, textPtr->gc, defaultPixel);
     }
 
     /*
@@ -1065,6 +1083,9 @@ DisplayCanvText(
 
     if (stipple != None) {
 	XSetTSOrigin(display, textPtr->gc, 0, 0);
+    }
+    if (defaultFill) {
+	XSetForeground(display, textPtr->gc, textPtr->color->pixel);
     }
 }
 
