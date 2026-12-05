@@ -974,6 +974,13 @@ MenuWidgetObjCmd(
 	    Tcl_WrongNumArgs(interp, 2, objv, NULL);
 	    goto error;
 	}
+#ifdef TK_USE_WAYLAND
+	/*
+	 * On Wayland, a posted menu is a popup surface, and its window is not
+	 * mapped: close the popup and the popups of its cascades.
+	 */
+	TkWaylandMenuUnpost(menuPtr);
+#endif
 	Tk_UnmapWindow(menuPtr->tkwin);
 	result = TkPostSubmenu(interp, menuPtr, NULL);
 	break;
