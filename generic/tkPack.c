@@ -37,6 +37,8 @@ typedef struct Packer {
 				 * packed first. */
     struct Packer *contentPtr;	/* First in list of content packed inside this
 				 * window (NULL means no packed content). */
+    struct Packer *lastPtr;	/* Last in list of content packed inside this
+				 * window (NULL means no packed content). */
     Side side;			/* Side of container against which this window is
 				 * packed. */
     Tk_Anchor anchor;		/* If frame allocated for window is larger
@@ -972,6 +974,7 @@ GetPacker(
     packPtr->containerPtr = NULL;
     packPtr->nextPtr = NULL;
     packPtr->contentPtr = NULL;
+    packPtr->lastPtr = NULL;
     packPtr->side = TOP;
     packPtr->anchor = TK_ANCHOR_CENTER;
     packPtr->padX = packPtr->padY = 0;
@@ -1014,6 +1017,9 @@ Unlink(
     }
     if (containerPtr->contentPtr == packPtr) {
 	containerPtr->contentPtr = packPtr->nextPtr;
+	if (containerPtr->lastPtr == packPtr) {
+	    containerPtr->lastPtr = NULL;
+	}
     } else {
 	for (packPtr2 = containerPtr->contentPtr; ; packPtr2 = packPtr2->nextPtr) {
 	    if (packPtr2 == NULL) {
@@ -1021,6 +1027,9 @@ Unlink(
 	    }
 	    if (packPtr2->nextPtr == packPtr) {
 		packPtr2->nextPtr = packPtr->nextPtr;
+		if (containerPtr->lastPtr == packPtr) {
+		    containerPtr->lastPtr = packPtr2;
+		}
 		break;
 	    }
 	}
@@ -1376,12 +1385,7 @@ ConfigureContent(
 		    if (!(containerPtr = GetPacker(other))) {
 			continue;
 		    }
-		    prevPtr = containerPtr->contentPtr;
-		    if (prevPtr != NULL) {
-			while (prevPtr->nextPtr != NULL) {
-			    prevPtr = prevPtr->nextPtr;
-			}
-		    }
+		    prevPtr = containerPtr->lastPtr;
 		    positionGiven = 1;
 		}
 		break;
@@ -1461,12 +1465,7 @@ ConfigureContent(
 	    if (!(containerPtr = GetPacker(Tk_Parent(content)))) {
 		continue;
 	    }
-	    prevPtr = containerPtr->contentPtr;
-	    if (prevPtr != NULL) {
-		while (prevPtr->nextPtr != NULL) {
-		    prevPtr = prevPtr->nextPtr;
-		}
-	    }
+	    prevPtr = containerPtr->lastPtr;
 	}
 
 	/*
@@ -1535,6 +1534,9 @@ ConfigureContent(
 	} else {
 	    contentPtr->nextPtr = prevPtr->nextPtr;
 	    prevPtr->nextPtr = contentPtr;
+	}
+	if (contentPtr->nextPtr == NULL) {
+	    containerPtr->lastPtr = contentPtr;
 	}
 	Tk_ManageGeometry(content, &packerType, contentPtr);
 	prevPtr = contentPtr;
