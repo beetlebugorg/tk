@@ -53,6 +53,7 @@ jobs:
           P="$RUNNER_TEMP/build/tcltk"
           echo "P=$P" >> $GITHUB_ENV
           echo "NAME=tcltk-uber-${TAG#uber-}-linux-${{ matrix.arch }}" >> $GITHUB_ENV
+          case "$TAG" in uber-step-pr*) D="tk-wayland-pr${TAG#uber-step-pr}";; *) D="tk-wayland-${TAG#uber-}";; esac; echo "DIR=$D" >> $GITHUB_ENV
       - name: Build Tcl
         working-directory: tcl/unix
         run: |
@@ -90,8 +91,8 @@ jobs:
           sed -e "s/@TAG@/$TAG/" -e "s/@PLATFORM@/linux ${{ matrix.arch }}/" \
             -e "s/@TCLSHA@/$(cat tk/uber/tcl.sha)/" tk/uber/README.txt > "$P/README.txt"
           mkdir -p "$RUNNER_TEMP/moved"
-          mv "$P" "$RUNNER_TEMP/moved/tcltk"
-          echo "Q=$RUNNER_TEMP/moved/tcltk" >> $GITHUB_ENV
+          mv "$P" "$RUNNER_TEMP/moved/$DIR"
+          echo "Q=$RUNNER_TEMP/moved/$DIR" >> $GITHUB_ENV
       - name: Smoke test (X11)
         run: |
           echo 'puts [info patchlevel]; puts [package require Tk]; puts [tk windowingsystem]; exit' \
@@ -121,11 +122,11 @@ jobs:
       - name: Pack
         run: |
           mkdir dist
-          tar -C "$RUNNER_TEMP/moved" -czf "dist/$NAME.tar.gz" tcltk
+          tar -C "$RUNNER_TEMP/moved" -czf "dist/$NAME.tar.gz" "$DIR"
           ls -l dist
       - name: Check the libraries in a base system
         run: |
-          docker run --rm -v "$RUNNER_TEMP/moved/tcltk:/t:ro" -v "$PWD/tk/uber:/u:ro" \
+          docker run --rm -v "$RUNNER_TEMP/moved/$DIR:/t:ro" -v "$PWD/tk/uber:/u:ro" \
             ubuntu:24.04 sh /u/libcheck.sh /t
       - uses: actions/upload-artifact@v4
         with:
@@ -151,6 +152,7 @@ jobs:
           P="$RUNNER_TEMP/build/tcltk"
           echo "P=$P" >> $GITHUB_ENV
           echo "NAME=tcltk-uber-${TAG#uber-}-macos-arm64" >> $GITHUB_ENV
+          case "$TAG" in uber-step-pr*) D="tk-wayland-pr${TAG#uber-step-pr}";; *) D="tk-wayland-${TAG#uber-}";; esac; echo "DIR=$D" >> $GITHUB_ENV
       - name: Build Tcl
         working-directory: tcl/unix
         run: |
@@ -181,8 +183,8 @@ jobs:
           sed -e "s/@TAG@/$TAG/" -e "s/@PLATFORM@/macos arm64/" \
             -e "s/@TCLSHA@/$(cat tk/uber/tcl.sha)/" tk/uber/README.txt > "$P/README.txt"
           mkdir -p "$RUNNER_TEMP/moved"
-          mv "$P" "$RUNNER_TEMP/moved/tcltk"
-          echo "Q=$RUNNER_TEMP/moved/tcltk" >> $GITHUB_ENV
+          mv "$P" "$RUNNER_TEMP/moved/$DIR"
+          echo "Q=$RUNNER_TEMP/moved/$DIR" >> $GITHUB_ENV
       - name: Smoke test
         run: |
           echo 'puts [info patchlevel]; puts [package require Tk]; puts [tk windowingsystem]; exit' \
@@ -191,7 +193,7 @@ jobs:
       - name: Pack
         run: |
           mkdir dist
-          tar -C "$RUNNER_TEMP/moved" -czf "dist/$NAME.tar.gz" tcltk
+          tar -C "$RUNNER_TEMP/moved" -czf "dist/$NAME.tar.gz" "$DIR"
           ls -l dist
       - uses: actions/upload-artifact@v4
         with:
@@ -215,6 +217,7 @@ jobs:
           git -C tcl fetch -q --depth 1 https://github.com/beetlebugorg/tcl.git "$(cat tk/uber/tcl.sha)"
           git -C tcl checkout -q FETCH_HEAD
           echo "NAME=tcltk-uber-${TAG#uber-}-windows-x86_64" >> $GITHUB_ENV
+          case "$TAG" in uber-step-pr*) D="tk-wayland-pr${TAG#uber-step-pr}";; *) D="tk-wayland-${TAG#uber-}";; esac; echo "DIR=$D" >> $GITHUB_ENV
       - name: Init MSVC
         uses: ilammy/msvc-dev-cmd@v1
       - name: Set paths
@@ -240,12 +243,12 @@ jobs:
           sed -e "s/@TAG@/$TAG/" -e "s/@PLATFORM@/windows x86_64/" \
             -e "s/@TCLSHA@/$(cat tk/uber/tcl.sha)/" tk/uber/README.txt > "$P/README.txt"
           mkdir -p "$RUNNER_TEMP/moved"
-          mv "$P" "$(cygpath -u "$RUNNER_TEMP")/moved/tcltk"
-          ls "$(cygpath -u "$RUNNER_TEMP")/moved/tcltk/bin"
+          mv "$P" "$(cygpath -u "$RUNNER_TEMP")/moved/$DIR"
+          ls "$(cygpath -u "$RUNNER_TEMP")/moved/$DIR/bin"
       - name: Smoke test
         shell: bash
         run: |
-          Q="$(cygpath -u "$RUNNER_TEMP")/moved/tcltk"
+          Q="$(cygpath -u "$RUNNER_TEMP")/moved/$DIR"
           wish=$(ls "$Q"/bin/wish*.exe | head -1)
           out="$(cygpath -w "$RUNNER_TEMP")\\smoke.txt"
           timeout 120 "$wish" "$(cygpath -w tk/uber/smoke.tcl)" "$out" || true
@@ -256,7 +259,7 @@ jobs:
         shell: bash
         run: |
           mkdir dist
-          (cd "$(cygpath -u "$RUNNER_TEMP")/moved" && 7z a -tzip -bd "$GITHUB_WORKSPACE/dist/$NAME.zip" tcltk > /dev/null)
+          (cd "$(cygpath -u "$RUNNER_TEMP")/moved" && 7z a -tzip -bd "$GITHUB_WORKSPACE/dist/$NAME.zip" "$DIR" > /dev/null)
           ls -l dist
       - uses: actions/upload-artifact@v4
         with:
