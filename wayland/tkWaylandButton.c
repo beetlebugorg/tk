@@ -17,10 +17,9 @@
 
 #include "tkInt.h"
 #include "tkButton.h"
+#include "default.h"
 #include "tk3d.h"
 #include "tkWaylandInt.h"
-#include <GLES2/gl2.h>
-#include "nanovg.h"
 #include <X11/Xlib.h>
 
 /*
@@ -203,11 +202,11 @@ DrawButtonBitmap(
     }
 
 fallback_rect:
-    NVGcontext *vg = TkWaylandGetNVGContext(d);
-    nvgBeginPath(vg);
-    nvgRect(vg, x, y, width, height);
-    nvgFillColor(vg, nvgRGBA(192, 192, 192, 255));
-    nvgFill(vg);
+    TkWlRenderer *rd = TkWaylandGetRenderer(d);
+    TkWlRBeginPath(rd);
+    TkWlRRect(rd, x, y, width, height);
+    TkWlRFillColor(rd, TkWlRGBA(192, 192, 192, 255));
+    TkWlRFill(rd);
     return;
 }
 
@@ -270,13 +269,18 @@ static void
 DrawButtonText(
     TkButton *butPtr,
     int x,
-    int y)
+    int y,
+    GC textGC,		/* The GC of the text, or NULL for the GC of the
+			 * state of the button. */
+    Tk_Font boldFont)	/* A bold font for the text, or NULL. */
 {
     GC currentGC;
     Drawable drawable = TkWaylandDrawableForTkWindow((TkWindow *) butPtr->tkwin);
 
     /* Select appropriate GC based on button state. */
-    if (butPtr->state == STATE_DISABLED && butPtr->disabledFg) {
+    if (textGC != NULL) {
+	currentGC = textGC;
+    } else if (butPtr->state == STATE_DISABLED && butPtr->disabledFg) {
         currentGC = butPtr->disabledGC;
     } else if (butPtr->state == STATE_ACTIVE &&
 	       !Tk_StrictMotif(butPtr->tkwin)) {
@@ -295,6 +299,27 @@ DrawButtonText(
 	return;
     }
 
+    if (boldFont != NULL) {
+	int bw, bh, wrapLength;
+	Tk_TextLayout layout;
+
+	Tk_GetPixelsFromObj(NULL, butPtr->tkwin, butPtr->wrapLengthObj,
+		&wrapLength);
+	layout = Tk_ComputeTextLayout(boldFont,
+		Tcl_GetString(butPtr->textPtr), TCL_INDEX_NONE, wrapLength,
+		butPtr->justify, 0, &bw, &bh);
+
+	/* The bold text has the same center as the usual text. */
+	x += (butPtr->textWidth - bw) / 2;
+	y += (butPtr->textHeight - bh) / 2;
+	Tk_DrawTextLayout(butPtr->display, drawable, currentGC, layout,
+		x, y, 0, -1);
+	Tk_UnderlineTextLayout(butPtr->display, drawable, currentGC, layout,
+		x, y, butPtr->underline);
+	Tk_FreeTextLayout(layout);
+	return;
+    }
+
     /* Draw the text layout. */
     Tk_DrawTextLayout(butPtr->display, drawable, currentGC,
 		      butPtr->textLayout, x, y, 0, -1);
@@ -302,6 +327,395 @@ DrawButtonText(
     /* Draw underline if needed. */
     Tk_UnderlineTextLayout(butPtr->display, drawable, currentGC,
 			   butPtr->textLayout, x, y, butPtr->underline);
+}
+
+/*
+ * -------------------------------------------------------------------------
+ * ButtonModern --
+ *
+ *      Tells if a button, a check button, or a radio button draws the
+ *      modern look: the option database asks for it, and the script did
+ *      not set -relief, -borderwidth, or -background (or -offrelief, for a
+ *      check or radio button with no indicator).  A push button is
+ *      sunken while the pointer presses it: that is the pressed look, and
+ *      *pressedPtr is set.  A label draws the classic way.
+ *
+ * -------------------------------------------------------------------------
+ */
+
+static int
+ButtonModern(
+    TkButton *butPtr,
+    int *pressedPtr)
+{
+    Tk_Window tkwin = butPtr->tkwin;
+    const char *relief = Tk_NameOfRelief(butPtr->relief);
+    const char *dRelief = (butPtr->type == TYPE_BUTTON)
+	    ? DEF_BUTTON_RELIEF : DEF_LABCHKRAD_RELIEF;
+
+    *pressedPtr = 0;
+    if (butPtr->type == TYPE_LABEL || !TkWlModernLook(tkwin)) {
+	return 0;
+    }
+    if (butPtr->type != TYPE_BUTTON && !butPtr->indicatorOn
+	    && !TkWlModernIsDefault(tkwin, Tk_NameOfRelief(butPtr->offRelief),
+		    "offRelief", "OffRelief", DEF_BUTTON_RELIEF)) {
+	return 0;
+    }
+    if (butPtr->type == TYPE_BUTTON && butPtr->relief == TK_RELIEF_SUNKEN) {
+	const char *w = Tcl_GetVar2(butPtr->interp, "::tk::Priv",
+		"buttonWindow", TCL_GLOBAL_ONLY);
+	const char *was = Tcl_GetVar2(butPtr->interp, "::tk::Priv",
+		"relief", TCL_GLOBAL_ONLY);
+
+	if (w == NULL || strcmp(w, Tk_PathName(tkwin)) != 0
+		|| was == NULL) {
+	    return 0;
+	}
+	relief = was;
+	*pressedPtr = 1;
+    }
+    return TkWlModernIsDefault(tkwin, relief, "relief", "Relief", dRelief)
+	    && TkWlModernIsDefault(tkwin,
+		    Tcl_GetString(butPtr->borderWidthObj), "borderWidth",
+		    "BorderWidth", DEF_BUTTON_BORDER_WIDTH)
+	    && TkWlModernIsDefault(tkwin,
+		    Tk_NameOf3DBorder(butPtr->normalBorder), "background",
+		    "Background", NULL);
+}
+
+/*
+ * -------------------------------------------------------------------------
+ * SegmentNeighbor --
+ *
+ *      Finds the sibling of a check or radio button with no indicator that
+ *      is a segment of the same control: a mapped button of the same class,
+ *      also with no indicator, that touches the button on the left (SIDE
+ *      < 0) or on the right (SIDE > 0), with the same top and height.
+ *
+ * Results:
+ *      The button of the neighbor, or NULL.
+ *
+ * Side effects:
+ *      None.
+ *
+ * -------------------------------------------------------------------------
+ */
+
+#define SEGMENT_PAD_X	12	/* The space between the edge of the group
+				 * and the text, at each side. */
+#define SEGMENT_PAD_Y	6	/* The same space above and below. */
+#define SEGMENT_REACH	12	/* How far the box of a segment reaches past
+				 * a side with a neighbor. */
+#define SEGMENT_RADIUS	6.0f	/* The radius of the round ends. */
+#define SEGMENT_INSET	2	/* The space for the focus ring. */
+#define DIVIDER_MARGIN	6	/* The space above and below a divider. */
+
+static TkButton *
+SegmentNeighbor(
+    TkButton *butPtr,
+    int side)
+{
+    TkWindow *winPtr = (TkWindow *) butPtr->tkwin;
+    TkWindow *sib;
+
+    if (winPtr->parentPtr == NULL) {
+	return NULL;
+    }
+    for (sib = winPtr->parentPtr->childList; sib != NULL;
+	    sib = sib->nextPtr) {
+	TkButton *other;
+
+	if (sib == winPtr || !Tk_IsMapped(sib)
+		|| sib->classProcsPtr != winPtr->classProcsPtr
+		|| sib->instanceData == NULL
+		|| sib->changes.y != winPtr->changes.y
+		|| sib->changes.height != winPtr->changes.height) {
+	    continue;
+	}
+	other = (TkButton *) sib->instanceData;
+	if (other->type != butPtr->type || other->indicatorOn) {
+	    continue;
+	}
+	if (side < 0 && sib->changes.x + sib->changes.width
+		== winPtr->changes.x) {
+	    return other;
+	}
+	if (side > 0 && sib->changes.x
+		== winPtr->changes.x + winPtr->changes.width) {
+	    return other;
+	}
+    }
+    return NULL;
+}
+
+/*
+ * -------------------------------------------------------------------------
+ * SegmentSelected --
+ *
+ *      Tells if the segment on the left (SIDE < 0) or on the right of a
+ *      button is selected.
+ *
+ * Results:
+ *      1 when that neighbor (see SegmentNeighbor) is selected, else 0.
+ *
+ * Side effects:
+ *      None.
+ *
+ * -------------------------------------------------------------------------
+ */
+
+static int
+SegmentSelected(
+    TkButton *butPtr,
+    int side)
+{
+    TkButton *other = SegmentNeighbor(butPtr, side);
+
+    return other != NULL && (other->flags & SELECTED) != 0;
+}
+
+/*
+ * -------------------------------------------------------------------------
+ * SegmentExtraPad --
+ *
+ *      The space that a segment adds to -padx and -pady, so that its text
+ *      is SEGMENT_PAD_X and SEGMENT_PAD_Y inside the edge of the group.  A
+ *      larger -padx or -pady of the script wins: then nothing is added.
+ *
+ * Results:
+ *      The space at each side in *extraXPtr and *extraYPtr.
+ *
+ * Side effects:
+ *      None.
+ *
+ * -------------------------------------------------------------------------
+ */
+
+static void
+SegmentExtraPad(
+    TkButton *butPtr,
+    int padX, int padY,
+    int *extraXPtr, int *extraYPtr)
+{
+    int x = SEGMENT_PAD_X + SEGMENT_INSET - butPtr->inset - padX;
+    int y = SEGMENT_PAD_Y + SEGMENT_INSET - butPtr->inset - padY;
+
+    *extraXPtr = x > 0 ? x : 0;
+    *extraYPtr = y > 0 ? y : 0;
+}
+
+/*
+ * -------------------------------------------------------------------------
+ * DrawModernSegment --
+ *
+ *      Draws a check or radio button with no indicator as a segment of a
+ *      segmented control.  Buttons of this kind that touch in a row make
+ *      one round group with a light edge: each one draws its part of the
+ *      group, and the box reaches past the sides that have a neighbor, so
+ *      that only the two ends are round.  The selected segment has a fill
+ *      in the accent color, SELECT_INSET pixels inside the edge of the
+ *      group and of the segment, with corners that follow the corners of
+ *      the group.  The hover color shows the same way under the pointer.
+ *      A thin line divides two segments when neither one is selected.  In
+ *      the high contrast set the label of the selected segment is bold.
+ *
+ * Results:
+ *      A GC for the text of a selected segment (in accentForeground), that
+ *      the caller frees, or NULL for the usual GC.  *boldPtr gets the bold
+ *      font of the label in the high contrast set, that the caller frees
+ *      with Tk_FreeFont, or NULL.
+ *
+ * Side effects:
+ *      Draws into the drawable.
+ *
+ * -------------------------------------------------------------------------
+ */
+
+#define SEGMENT_SHOWN_SELECTED (1 << 8)
+				/* A flag of a segment: the last draw showed
+				 * it selected. */
+#define SELECT_INSET	2	/* The space between the edge of the group
+				 * and the fill of the selected segment. */
+
+static GC
+DrawModernSegment(
+    TkButton *butPtr,
+    Drawable drawable,
+    Tk_Font *boldPtr)
+{
+    Tk_Window tkwin = butPtr->tkwin;
+    int w = Tk_Width(tkwin), h = Tk_Height(tkwin);
+    int left = SegmentNeighbor(butPtr, -1) != NULL;
+    int right = SegmentNeighbor(butPtr, 1) != NULL;
+    int selected = (butPtr->flags & SELECTED) != 0;
+    int hover = butPtr->state == STATE_ACTIVE && !selected;
+    int bx = left ? -SEGMENT_REACH : 0;
+    int bw = w + (left ? SEGMENT_REACH : 0) + (right ? SEGMENT_REACH : 0);
+    int sx0 = (left ? 0 : SEGMENT_INSET) + SELECT_INSET;
+    int sx1 = (right ? w : w - SEGMENT_INSET) - SELECT_INSET;
+    int sy = SEGMENT_INSET + SELECT_INSET;
+    TkWlColor fill, edge, ring, accent, hot;
+    int hasEdge, hasRing = 0, hasAccent, hasHot = 0;
+    GC gc = NULL;
+
+    /*
+     * The divider between two segments depends on the state of both, but
+     * Tk redraws only the button whose state changed: redraw the
+     * neighbors when the state of this one changes.
+     */
+    if (!selected != !(butPtr->flags & SEGMENT_SHOWN_SELECTED)) {
+	int side;
+
+	butPtr->flags ^= SEGMENT_SHOWN_SELECTED;
+	for (side = -1; side <= 1; side += 2) {
+	    TkButton *other = SegmentNeighbor(butPtr, side);
+
+	    if (other != NULL && !(other->flags & REDRAW_PENDING)) {
+		other->flags |= REDRAW_PENDING;
+		Tcl_DoWhenIdle(TkpDisplayButton, other);
+	    }
+	}
+    }
+    *boldPtr = NULL;
+    if (!TkWlModernColor(tkwin, "fieldColor", "FieldColor", &fill)) {
+	fill = TkWaylandXColorToColor(Tk_3DBorderColor(butPtr->normalBorder));
+    }
+    if (hover) {
+	hasHot = TkWlModernColor(tkwin, "hoverColor", "HoverColor", &hot);
+    }
+    hasEdge = TkWlModernColor(tkwin, "borderColor", "BorderColor", &edge);
+    hasAccent = TkWlModernColor(tkwin, "accentColor", "AccentColor",
+	    &accent);
+    if (butPtr->flags & GOT_FOCUS) {
+	hasRing = TkWlModernColor(tkwin, "ringColor", "RingColor", &ring);
+    }
+    TkWlModernBox(tkwin, drawable, bx, 0, bw, h, SEGMENT_INSET,
+	    SEGMENT_RADIUS, 1, &fill, hasEdge ? &edge : NULL, NULL);
+    if ((selected && hasAccent) || hasHot) {
+	TkWlModernFill(drawable, (float) sx0, (float) sy,
+		(float) (sx1 - sx0), (float) (h - 2 * sy),
+		SEGMENT_RADIUS - SELECT_INSET, selected ? &accent : &hot, NULL);
+    }
+    if (left && hasEdge && !selected && !SegmentSelected(butPtr, -1)) {
+	/* The line between this segment and the one on the left. */
+	TkWlModernFill(drawable, 0, DIVIDER_MARGIN, 1, h - 2 * DIVIDER_MARGIN,
+		0, &edge, NULL);
+    }
+    if (hasRing) {
+	TkWlModernBox(tkwin, drawable, bx, 0, bw, h, SEGMENT_INSET,
+		SEGMENT_RADIUS, 0, NULL, NULL, &ring);
+    }
+    if (selected && TkWlModernHighContrast(tkwin)) {
+	TkFont *fontPtr = (TkFont *) butPtr->tkfont;
+	Tcl_Obj *objv[3], *descObj;
+
+	objv[0] = Tcl_NewStringObj(fontPtr->fa.family, -1);
+	objv[1] = Tcl_NewDoubleObj(fontPtr->fa.size);
+	objv[2] = Tcl_NewStringObj("bold", -1);
+	descObj = Tcl_NewListObj(3, objv);
+	Tcl_IncrRefCount(descObj);
+	*boldPtr = Tk_AllocFontFromObj(NULL, tkwin, descObj);
+	Tcl_DecrRefCount(descObj);
+    }
+    if (selected && hasAccent && butPtr->state != STATE_DISABLED) {
+	const char *fg = Tk_GetOption(tkwin, "accentForeground",
+		"AccentForeground");
+	XColor *color = fg ? Tk_GetColor(NULL, tkwin, fg) : NULL;
+
+	if (color != NULL) {
+	    XGCValues gcValues;
+
+	    gcValues.foreground = color->pixel;
+	    gcValues.background = Tk_3DBorderColor(
+		    butPtr->normalBorder)->pixel;
+	    gcValues.font = Tk_FontId(butPtr->tkfont);
+	    gcValues.graphics_exposures = False;
+	    gc = Tk_GetGC(tkwin,
+		    GCForeground | GCBackground | GCFont | GCGraphicsExposures,
+		    &gcValues);
+	    Tk_FreeColor(color);
+	}
+    }
+    return gc;
+}
+
+/*
+ * -------------------------------------------------------------------------
+ * DrawModernIndicator --
+ *
+ *      Draws the indicator of a check or radio button with the modern
+ *      look: a round box or a circle in the field color with an edge, in
+ *      the accent color with a white mark when selected, and a focus ring
+ *      when the button has the focus.
+ *
+ * -------------------------------------------------------------------------
+ */
+
+static void
+DrawModernIndicator(
+    TkButton *butPtr,
+    Drawable d,
+    int x, int y, int size)
+{
+    Tk_Window tkwin = butPtr->tkwin;
+    int radio = (butPtr->type == TYPE_RADIO_BUTTON);
+    int on = (butPtr->flags & SELECTED) != 0;
+    int tri = (butPtr->flags & TRISTATED) != 0;
+    float r = radio ? -1.0f : 4.0f;
+    TkWlColor fill, edge, mark, ring;
+    int hasFill, hasEdge;
+
+    if (on || tri) {
+	hasFill = TkWlModernColor(tkwin, "accentColor", "AccentColor", &fill);
+	edge = fill;
+	hasEdge = hasFill;
+    } else {
+	hasFill = TkWlModernColor(tkwin, "fieldColor", "FieldColor", &fill);
+	hasEdge = TkWlModernColor(tkwin,
+		butPtr->state == STATE_ACTIVE
+			? "accentColor" : "controlBorderColor",
+		butPtr->state == STATE_ACTIVE
+			? "AccentColor" : "ControlBorderColor",
+		&edge);
+    }
+    if (butPtr->state == STATE_DISABLED) {
+	fill.a *= 0.5f;
+	edge.a *= 0.5f;
+    }
+    TkWlModernFill(d, (float) x, (float) y, (float) size, (float) size, r,
+	    hasFill ? &fill : NULL, hasEdge ? &edge : NULL);
+    if ((on || tri) && TkWlModernColor(tkwin, "accentForeground",
+	    "AccentForeground", &mark)) {
+	if (radio && on) {
+	    float dot = size * 0.4f;
+
+	    TkWlModernFill(d, x + (size - dot) / 2, y + (size - dot) / 2,
+		    dot, dot, -1.0f, &mark, NULL);
+	} else {
+	    TkWlModernMark(d, (float) x, (float) y, (float) size,
+		    tri ? 1 : 0, mark);
+	}
+    }
+    if ((butPtr->flags & GOT_FOCUS)
+	    && TkWlModernColor(tkwin, "ringColor", "RingColor", &ring)) {
+	TkWaylandDrawingContext dc;
+
+	if (TkWaylandBeginDraw(d, NULL, &dc) == TCL_OK) {
+	    TkWlRBeginPath(dc.r);
+	    if (radio) {
+		TkWlRCircle(dc.r, x + size / 2.0f, y + size / 2.0f,
+			size / 2.0f + 2.0f);
+	    } else {
+		TkWlRRoundedRect(dc.r, x - 2.0f, y - 2.0f, size + 4.0f,
+			size + 4.0f, 6.0f);
+	    }
+	    TkWlRStrokeWidth(dc.r, 2.0f);
+	    TkWlRStrokeColor(dc.r, ring);
+	    TkWlRStroke(dc.r);
+	    TkWaylandEndDraw(&dc);
+	}
+    }
 }
 
 /*
@@ -337,6 +751,9 @@ TkpDisplayButton(void *clientData)
     int imageXOffset = 0, imageYOffset = 0;
     int padX, padY, bd, hl;
     int winWidth, winHeight;
+    int modern, pressed;
+    GC segTextGC = NULL;
+    Tk_Font segFont = NULL;
     Drawable drawable = TkWaylandDrawableForTkWindow((TkWindow *)tkwin);
     winWidth = Tk_Width(tkwin);
     winHeight = Tk_Height(tkwin);
@@ -359,6 +776,40 @@ TkpDisplayButton(void *clientData)
     /* Background fill - using 3D border drawing. */
     Tk_Fill3DRectangle(tkwin, drawable, butPtr->normalBorder, 0, 0,
 		       winWidth, winHeight, 0, TK_RELIEF_FLAT);
+    modern = ButtonModern(butPtr, &pressed);
+    if (modern && butPtr->type != TYPE_BUTTON && !butPtr->indicatorOn) {
+	int extraX, extraY;
+
+	segTextGC = DrawModernSegment(butPtr, drawable, &segFont);
+	relief = TK_RELIEF_FLAT;
+
+	/* The text keeps its space inside the group, at any -anchor. */
+	SegmentExtraPad(butPtr, padX, padY, &extraX, &extraY);
+	padX += extraX;
+	padY += extraY;
+    } else if (modern && butPtr->type == TYPE_BUTTON) {
+	/*
+	 * The modern push button: a round fill with an edge.  The edge is in
+	 * the accent color under the pointer and while pressed, and the fill
+	 * is the hover color while pressed.
+	 */
+	TkWlColor fill, edge, ring;
+	int hasEdge, hasRing = 0, hot;
+
+	hot = pressed || butPtr->state == STATE_ACTIVE;
+	fill = TkWaylandXColorToColor(Tk_3DBorderColor(butPtr->normalBorder));
+	if (pressed) {
+	    TkWlModernColor(tkwin, "hoverColor", "HoverColor", &fill);
+	}
+	hasEdge = TkWlModernColor(tkwin,
+		hot ? "accentColor" : "controlBorderColor",
+		hot ? "AccentColor" : "ControlBorderColor", &edge);
+	if (butPtr->flags & GOT_FOCUS) {
+	    hasRing = TkWlModernColor(tkwin, "ringColor", "RingColor", &ring);
+	}
+	TkWlModernBox(tkwin, drawable, 0, 0, winWidth, winHeight, 2, 6.0f, 1,
+		&fill, hasEdge ? &edge : NULL, hasRing ? &ring : NULL);
+    }
     /* Determine image/bitmap size. */
     if (butPtr->image) {
         Tk_SizeOfImage(butPtr->image, &width, &height);
@@ -425,7 +876,8 @@ TkpDisplayButton(void *clientData)
                         width, height, (butPtr->flags & SELECTED));
 
         /* Draw text with offset. */
-        DrawButtonText(butPtr, x + textXOffset, y + textYOffset);
+        DrawButtonText(butPtr, x + textXOffset, y + textYOffset, segTextGC,
+		segFont);
     }
 
     /* Image only. */
@@ -450,7 +902,7 @@ TkpDisplayButton(void *clientData)
         x += butPtr->indicatorSpace;
         ShiftByOffset(butPtr, relief, &x, &y,
                       butPtr->textWidth, butPtr->textHeight);
-        DrawButtonText(butPtr, x, y);
+        DrawButtonText(butPtr, x, y, segTextGC, segFont);
     }
 
     /* Draw indicator (check/radio button). */
@@ -472,6 +924,11 @@ TkpDisplayButton(void *clientData)
 		  height, fullHeight, winHeight, butPtr->indicatorDiameter,
 		  padY, ind_y);
 
+	if (modern) {
+	    DrawModernIndicator(butPtr, drawable, ind_x, ind_y,
+		    butPtr->indicatorDiameter);
+	    goto indicatorDone;
+	}
 	XColor checkBG, checkFG, checkDisBG;
 	TkParseColor(Tk_Display(butPtr->tkwin), None, "white", &checkBG);
 	TkParseColor(Tk_Display(butPtr->tkwin), None, "black", &checkFG);
@@ -487,6 +944,18 @@ TkpDisplayButton(void *clientData)
 	    (butPtr->flags & TRISTATED) ? 2 : 0,
 	    butPtr->state == STATE_DISABLED,
 	    indType);
+    }
+
+  indicatorDone:
+    if (segTextGC != NULL) {
+	Tk_FreeGC(butPtr->display, segTextGC);
+    }
+    if (segFont != NULL) {
+	Tk_FreeFont(segFont);
+    }
+    if (modern) {
+	/* The modern look drew the border and the focus. */
+	return;
     }
 
     /* Draw border with 3D effects. */
@@ -743,6 +1212,28 @@ TkpComputeButtonGeometry(
         width += 2;
         height += 2;
     }
+    if (butPtr->type >= TYPE_CHECK_BUTTON && !butPtr->indicatorOn) {
+	int pressed;
+
+	if (ButtonModern(butPtr, &pressed)) {
+	    /*
+	     * A segment of a segmented control: SEGMENT_PAD_X and
+	     * SEGMENT_PAD_Y between the edge of the group and the text.  The
+	     * edge is SEGMENT_INSET inside the window.  A larger -padx or
+	     * -pady of the script wins, and a -width or -height of the script
+	     * stays exact.
+	     */
+	    int extraX, extraY;
+
+	    SegmentExtraPad(butPtr, padX, padY, &extraX, &extraY);
+	    if (butPtrWidth <= 0) {
+		width += 2 * extraX;
+	    }
+	    if (butPtrHeight <= 0) {
+		height += 2 * extraY;
+	    }
+	}
+    }
     Tk_GeometryRequest(butPtr->tkwin, (int) (width + butPtr->indicatorSpace
             + 2 * butPtr->inset), (int) (height + 2 * butPtr->inset));
     Tk_SetInternalBorder(butPtr->tkwin, butPtr->inset);
@@ -885,46 +1376,46 @@ TkpDrawCheckIndicator(
     int size = indicatorSize;
 
     /* Background square/circle. */
-    nvgBeginPath(dc.vg);
+    TkWlRBeginPath(dc.r);
     if (mode == RADIO_BUTTON || mode == RADIO_MENU) {
-        nvgCircle(dc.vg, x + size/2, y + size/2, size/2);
+        TkWlRCircle(dc.r, x + size/2, y + size/2, size/2);
     } else {
-        nvgRect(dc.vg, x, y, size, size);
+        TkWlRRect(dc.r, x, y, size, size);
     }
 
     if (disabled && disColor) {
-        nvgFillColor(dc.vg, TkWaylandXColorToNVG(disColor));
+        TkWlRFillColor(dc.r, TkWaylandXColorToColor(disColor));
     } else {
-        nvgFillColor(dc.vg, TkWaylandXColorToNVG(indicatorColor));
+        TkWlRFillColor(dc.r, TkWaylandXColorToColor(indicatorColor));
     }
-    nvgFill(dc.vg);
-    nvgStrokeColor(dc.vg, TkWaylandXColorToNVG(selectColor));
-    nvgStrokeWidth(dc.vg, 1.0f);
-    nvgStroke(dc.vg);
+    TkWlRFill(dc.r);
+    TkWlRStrokeColor(dc.r, TkWaylandXColorToColor(selectColor));
+    TkWlRStrokeWidth(dc.r, 1.0f);
+    TkWlRStroke(dc.r);
 
     /* Draw check / radio dot / tristate. */
     if (on == 1) {
         if (mode == CHECK_BUTTON || mode == CHECK_MENU) {
-            nvgBeginPath(dc.vg);
-            nvgMoveTo(dc.vg, x + size/4, y + size/2);
-            nvgLineTo(dc.vg, x + size/2, y + 3*size/4);
-            nvgLineTo(dc.vg, x + 3*size/4, y + size/4);
-            nvgStrokeColor(dc.vg, TkWaylandXColorToNVG(selectColor));
-            nvgStrokeWidth(dc.vg, 2.0f);
-            nvgStroke(dc.vg);
+            TkWlRBeginPath(dc.r);
+            TkWlRMoveTo(dc.r, x + size/4, y + size/2);
+            TkWlRLineTo(dc.r, x + size/2, y + 3*size/4);
+            TkWlRLineTo(dc.r, x + 3*size/4, y + size/4);
+            TkWlRStrokeColor(dc.r, TkWaylandXColorToColor(selectColor));
+            TkWlRStrokeWidth(dc.r, 2.0f);
+            TkWlRStroke(dc.r);
         } else {
-            nvgBeginPath(dc.vg);
-            nvgCircle(dc.vg, x + size/2, y + size/2, size/4);
-            nvgFillColor(dc.vg, TkWaylandXColorToNVG(selectColor));
-            nvgFill(dc.vg);
+            TkWlRBeginPath(dc.r);
+            TkWlRCircle(dc.r, x + size/2, y + size/2, size/4);
+            TkWlRFillColor(dc.r, TkWaylandXColorToColor(selectColor));
+            TkWlRFill(dc.r);
         }
     } else if (on == 2) {  /* tristate */
-        nvgBeginPath(dc.vg);
-        nvgMoveTo(dc.vg, x + size/4, y + size/2);
-        nvgLineTo(dc.vg, x + 3*size/4, y + size/2);
-        nvgStrokeColor(dc.vg, TkWaylandXColorToNVG(selectColor));
-        nvgStrokeWidth(dc.vg, 2.0f);
-        nvgStroke(dc.vg);
+        TkWlRBeginPath(dc.r);
+        TkWlRMoveTo(dc.r, x + size/4, y + size/2);
+        TkWlRLineTo(dc.r, x + 3*size/4, y + size/2);
+        TkWlRStrokeColor(dc.r, TkWaylandXColorToColor(selectColor));
+        TkWlRStrokeWidth(dc.r, 2.0f);
+        TkWlRStroke(dc.r);
     }
     TkWaylandEndDraw(&dc);
 }

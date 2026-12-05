@@ -1196,6 +1196,11 @@ proc ::tk::TraverseToMenu {w char} {
 	}
 	set w [winfo parent $w]
     }
+    if {[tk windowingsystem] eq "wayland"
+	    && [::tk::wayland::menubarkey [winfo toplevel $w] $char]} {
+	# The menubar of Wayland is drawn by Tk, not by a menu window.
+	return 1
+    }
     set w [MenuFind [winfo toplevel $w] $char]
     if {$w eq ""} {
 	return 0
@@ -1479,6 +1484,12 @@ if {[tk windowingsystem] eq "aqua"} {
 		    lassign [MenuPullDownPosition $button $menu $cx $cy] x y
 		}
 	    }
+	}
+	if {[tk windowingsystem] eq "wayland"
+		&& [$button cget -direction] in {below flush}} {
+	    # The menu is as wide as the button, at its left edge.
+	    set x [winfo rootx $button]
+	    ::tk::wayland::menuwidth $menu [winfo width $button]
 	}
 	PostOverPoint $menu $x $y $entry
     }

@@ -1553,7 +1553,7 @@ EntryWorldChanged(
     EventuallyRedraw(entryPtr);
 }
 
-#ifndef MAC_OSX_TK
+#if !defined(MAC_OSX_TK) && !defined(TK_USE_WAYLAND)
 /*
  *--------------------------------------------------------------
  *
@@ -1606,7 +1606,7 @@ TkpDrawSpinboxButtons(
 {
     return 0;
 }
-#endif /* Not MAC_OSX_TK */
+#endif /* Not MAC_OSX_TK, not TK_USE_WAYLAND */
 
 /*
  *--------------------------------------------------------------

@@ -1,7 +1,7 @@
 /*
  * tkWaylandWm.c --
  *
- *	Window manager integration for the Wayland/GLFW/NanoVG Tk port.
+ *	Window manager integration for the Wayland/NanoVG Tk port.
  *	Implements the "wm" Tcl command and all platform window-management
  *	entry points required by Tk's generic layer.
  *
@@ -24,14 +24,12 @@
 #include "tkWaylandWm.h"
 #include "tkWaylandInt.h"
 #include "tkMenu.h"
-#include <GLFW/glfw3.h>
-#include <GLES2/gl2.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
 
-MODULE_SCOPE void TkWaylandWaitForWindowSize(GLFWwindow *, int, int);
-MODULE_SCOPE void TkWaylandWaitForWindowVisible(GLFWwindow *);
+MODULE_SCOPE void TkWaylandWaitForWindowSize(TkWlWindow *, int, int);
+MODULE_SCOPE void TkWaylandWaitForWindowVisible(TkWlWindow *);
 
 /*
  * Undefine X11 macros that might conflict with our local definitions.
@@ -326,11 +324,12 @@ static int		WmWithdrawCmd(Tk_Window tkwin, TkWindow *winPtr,
 static void             WmWaitMapProc(void *clientData, XEvent *eventPtr);
 static void             SendUnmapNotify(TkWindow *winPtr);
 static void             RaiseTransients(TkWindow *winPtr);
+static void		UpdateParent(TkWindow *winPtr);
 
-/* GLFW integration helpers. */
-static void InitializeGlfwWindow(TkWindow *winPtr);
+/* Wayland window helpers. */
+static void InitializeWlWindow(TkWindow *winPtr);
 static int IsPopupMenuWindow(TkWindow *winPtr);
-static void DestroyGlfwWindow(TkWindow *winPtr);
+static void DestroyWlWindow(TkWindow *winPtr);
 static void ApplyFullscreenState(TkWindow *winPtr);
 static void WmPixelSize(TkWindow *winPtr, int *widthPtr, int *heightPtr);
 static void WmPixelLimits(TkWindow *winPtr, int *minWidthPtr,
@@ -410,7 +409,7 @@ TkWmNewWindow(
  * IsPopupMenuWindow --
  *
  *	Checks whether a toplevel is a menu that is displayed in an
- *	wl_subsurface (or in the menubar) rather than in a GLFW window
+ *	wl_subsurface (or in the menubar) rather than in a Wayland window
  *	of its own.  Tear-off menus are shown as ordinary toplevels.
  *
  * Results:
@@ -448,7 +447,7 @@ IsPopupMenuWindow(
 
 /*
  * Helper to safely destroy a toplevel from an idle callback (avoids
- * re-entrancy inside GLFW callbacks).
+ * re-entrancy inside window callbacks).
  */
 static void
 WaylandDoDestroyWindow(void *clientData)
@@ -495,9 +494,9 @@ TkWaylandHandleProtocol(WmInfo *wmPtr, int protocol)
 /*
  *----------------------------------------------------------------------
  *
- * InitializeGlfwWindow --
+ * InitializeWlWindow --
  *
- *      Applies attributes specified in the WmInfo struct to the GLFWwindow,
+ *      Applies attributes specified in the WmInfo struct to the TkWlWindow,
  *      which should have been created by Tk_MakeWindow, then creates an
  *      event handler for the window.
  *
@@ -512,17 +511,17 @@ TkWaylandHandleProtocol(WmInfo *wmPtr, int protocol)
  */
 
 static void
-InitializeGlfwWindow(TkWindow *winPtr)
+InitializeWlWindow(TkWindow *winPtr)
 {
 
     WmInfo *wmPtr = (WmInfo *)winPtr->wmInfoPtr;
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
-    DEBUG_LOG("InitializeGlfwWindow: %s", Tk_PathName(winPtr));
-    if (!glfwWindow) {
-        /* Do not panic - menu/clipboard toplevels intentionally have no GLFW window,
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
+    DEBUG_LOG("InitializeWlWindow: %s", Tk_PathName(winPtr));
+    if (!wlWindow) {
+        /* Do not panic - menu/clipboard toplevels intentionally have no Wayland window,
          * and during destroy sequences (event-9.1) the window may already be dead.
          * Just return gracefully. */
-        DEBUG_LOG("InitializeGlfwWindow: no platform window for %s, skipping", Tk_PathName(winPtr));
+        DEBUG_LOG("InitializeWlWindow: no platform window for %s, skipping", Tk_PathName(winPtr));
         return;
     }
 
@@ -532,20 +531,20 @@ InitializeGlfwWindow(TkWindow *winPtr)
     UpdateSizeHints(winPtr);
 
     if (wmPtr->attributes.alpha != 1.0) {
-        glfwSetWindowOpacity(glfwWindow,
+        TkWlSetWindowOpacity(wlWindow,
                              (float)wmPtr->attributes.alpha);
     }
 
     /*
-     * If override-redirect was set on this window before its GLFW
+     * If override-redirect was set on this window before its Wayland
      * counterpart existed (e.g. via [wm overrideredirect] on a window
      * that hadn't been mapped yet), XChangeWindowAttributes had no
-     * GLFWwindow to act on at the time and silently dropped the
+     * TkWlWindow to act on at the time and silently dropped the
      * request. Tk core still recorded the flag in winPtr->atts
-     * regardless, so re-apply it here now that the GLFW window exists.
+     * regardless, so re-apply it here now that the Wayland window exists.
      */
     if (Tk_Attributes((Tk_Window) winPtr)->override_redirect) {
-        glfwSetWindowAttrib(glfwWindow, GLFW_DECORATED, GLFW_FALSE);
+        TkWlSetWindowAttrib(wlWindow, TKWL_ATTR_DECORATED, 0);
     }
 
     /* Register wm event handler. */
@@ -554,7 +553,7 @@ InitializeGlfwWindow(TkWindow *winPtr)
 			  TopLevelEventProc, (void *)winPtr);
 
     /*
-     * GLFW callbacks, including the close callback that dispatches
+     * window callbacks, including the close callback that dispatches
      * "wm protocol . WM_DELETE_WINDOW <cmd>" via TkWmProtocolEventProc,
      * are installed in tkWaylandNotify.c.
      */
@@ -563,26 +562,26 @@ InitializeGlfwWindow(TkWindow *winPtr)
 /*
  *----------------------------------------------------------------------
  *
- * DestroyGlfwWindow --
+ * DestroyWlWindow --
  *
- *	Destroys the GLFW window associated with a TkWindow.
+ *	Destroys the Wayland window associated with a TkWindow.
  *
  * Results:
  *	None.
  *
  * Side effects:
- *	The GLFW window is destroyed and the glfwWindow field
+ *	The Wayland window is destroyed and the wlWindow field
  *	in the the TkWindowPrivate struct is set to NULL.
  *
  *----------------------------------------------------------------------
  */
 
-static void DestroyGlfwWindow(TkWindow *winPtr) {
+static void DestroyWlWindow(TkWindow *winPtr) {
     if (!winPtr || !winPtr->privatePtr) {
         return;
     }
 
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
 
     /* Clear the clip rect buffer. */
     winPtr->privatePtr->clipRectBufferSize = 0;
@@ -592,16 +591,21 @@ static void DestroyGlfwWindow(TkWindow *winPtr) {
         ckfree(winPtr->privatePtr->clipRectBuffer);
         winPtr->privatePtr->clipRectBuffer = NULL;
     }
+    if (winPtr->privatePtr->maskRects) {
+        ckfree(winPtr->privatePtr->maskRects);
+        winPtr->privatePtr->maskRects = NULL;
+        winPtr->privatePtr->maskRectCount = 0;
+    }
 
-    if (glfwWindow) {
+    if (wlWindow) {
         /*
          * Detach the user pointer to prevent double-free
-         * when the GLFW window is destroyed.
+         * when the Wayland window is destroyed.
          */
-        glfwSetWindowUserPointer(glfwWindow, NULL);
-        TkWaylandClearCallbacks(glfwWindow);
-        TkWaylandDestroyWindow(glfwWindow);
-        winPtr->privatePtr->glfwWindow = NULL;
+        TkWlSetWindowUserPointer(wlWindow, NULL);
+        TkWaylandClearCallbacks(wlWindow);
+        TkWaylandDestroyWindow(wlWindow);
+        winPtr->privatePtr->wlWindow = NULL;
     }
 }
 
@@ -616,7 +620,7 @@ extern void TkWaylandMenubarResize(TkWindow *winPtr);
  *	Synthesize a VisibilityNotify event for a window and, recursively,
  *	for each of its mapped descendants.  Wayland has no equivalent of
  *	the X11 VisibilityNotify event: the compositor never reports
- *	obscured/unobscured state to clients, and GLFW exposes no callback
+ *	obscured/unobscured state to clients, and the client has no callback
  *	for it.  Tk's generic [tkwait visibility] command and any
  *	<Visibility> bindings therefore have nothing to latch onto unless
  *	we manufacture the event here.
@@ -724,9 +728,9 @@ ReExposeIdle(void *clientData)
      * re-expose is clipped to the stale rectangles. */
     tkWaylandInvalidateClipRectsForTree(winPtr);
     QueueExposeTree(winPtr);
-    if (winPtr->privatePtr && winPtr->privatePtr->glfwWindow) {
-        GLFWwindow *gw = winPtr->privatePtr->glfwWindow;
-        glfwTkInfo *infoPtr = (glfwTkInfo*)glfwGetWindowUserPointer(gw);
+    if (winPtr->privatePtr && winPtr->privatePtr->wlWindow) {
+        TkWlWindow *gw = winPtr->privatePtr->wlWindow;
+        TkWlInfo *infoPtr = (TkWlInfo*)TkWlGetWindowUserPointer(gw);
         if (infoPtr) {
             infoPtr->flags |= TKWL_NEEDS_DISPLAY;
             infoPtr->flags &= ~TKWL_EARLY_EXPOSE_QUEUED;
@@ -779,13 +783,13 @@ ClampRefreshIdle(void *clientData)
  *
  * Override-redirect toplevels --
  *
- *	GLFW cannot create a toplevel without compositor-managed
+ *	Tk cannot create a toplevel without compositor-managed
  *	placement, so a toplevel with the override-redirect attribute
  *	("wm overrideredirect $w 1") is shown as a wl_subsurface of its
  *	transient master (or, failing that, of the main window) using the
  *	API in tkWaylandPopup.c.
  *
- *	The hidden GLFW window created by Tk_MakeWindow is kept, never
+ *	The hidden Wayland window created by Tk_MakeWindow is kept, never
  *	shown, as the owner of the window's backing store.  Widgets draw
  *	into that backing store exactly as in any other toplevel (so the
  *	clipping, font and NanoVG machinery is shared); the hidden window
@@ -808,7 +812,7 @@ ClampRefreshIdle(void *clientData)
 
 typedef struct OverrideInfo {
     TkWaylandPopup *popup;
-    GLFWwindow *parent;		/* GLFW window the subsurface is attached to. */
+    TkWlWindow *parent;		/* Wayland window the subsurface is attached to. */
 } OverrideInfo;
 
 static Tcl_HashTable overridePopupTable;
@@ -893,7 +897,7 @@ static void
 SetOverrideInfo(
     TkWindow *winPtr,
     TkWaylandPopup *popup,		/* NULL removes the entry. */
-    GLFWwindow *parent)
+    TkWlWindow *parent)
 {
     Tcl_HashEntry *hPtr;
     OverrideInfo *info;
@@ -903,6 +907,12 @@ SetOverrideInfo(
 	Tcl_InitHashTable(&overridePopupTable, TCL_ONE_WORD_KEYS);
 	overridePopupTableReady = 1;
     }
+    /*
+     * The hidden window draws at the scale of the popup's parent.
+     */
+
+    TkWlSetWindowScaleParent(TkWaylandGetWlWindow(winPtr),
+	    popup ? parent : NULL);
     if (popup == NULL) {
 	hPtr = Tcl_FindHashEntry(&overridePopupTable, (char *) winPtr);
 	if (hPtr) {
@@ -979,12 +989,12 @@ UsesOverridePopup(
  *
  * OverridePopupParent --
  *
- *	Finds the GLFW window that the popup is attached to: the master of
+ *	Finds the Wayland window that the popup is attached to: the master of
  *	"wm transient" if it has a window on screen, otherwise the main
  *	window of the application.
  *
  * Results:
- *	The GLFW window to attach the popup to, or NULL if there is none.
+ *	The Wayland window to attach the popup to, or NULL if there is none.
  *
  * Side effects:
  *	None.
@@ -992,19 +1002,19 @@ UsesOverridePopup(
  *----------------------------------------------------------------------
  */
 
-static GLFWwindow *
+static TkWlWindow *
 OverridePopupParent(
     TkWindow *winPtr)
 {
     WmInfo *wmPtr = (WmInfo *) winPtr->wmInfoPtr;
     TkWindow *candidate;
-    GLFWwindow *gw = NULL;
+    TkWlWindow *gw = NULL;
 
     candidate = wmPtr->containerPtr;
     if (candidate != NULL && candidate != winPtr
 	    && !UsesOverridePopup(candidate)) {
-	gw = TkWaylandGetGLFWwindow(candidate);
-	if (gw != NULL && !glfwGetWindowAttrib(gw, GLFW_VISIBLE)) {
+	gw = TkWaylandGetWlWindow(candidate);
+	if (gw != NULL && !TkWlGetWindowAttrib(gw, TKWL_ATTR_VISIBLE)) {
 	    gw = NULL;
 	}
     }
@@ -1012,8 +1022,8 @@ OverridePopupParent(
 	candidate = winPtr->mainPtr->winPtr;
 	if (candidate != NULL && candidate != winPtr
 		&& !UsesOverridePopup(candidate)) {
-	    gw = TkWaylandGetGLFWwindow(candidate);
-	    if (gw != NULL && !glfwGetWindowAttrib(gw, GLFW_VISIBLE)) {
+	    gw = TkWaylandGetWlWindow(candidate);
+	    if (gw != NULL && !TkWlGetWindowAttrib(gw, TKWL_ATTR_VISIBLE)) {
 		gw = NULL;
 	    }
 	}
@@ -1027,7 +1037,7 @@ OverridePopupParent(
  * OverrideBacked --
  *
  *	True if the window is, or will be when mapped, shown as a popup.
- *	The Xlib emulation uses it to keep its hands off the hidden GLFW
+ *	The Xlib emulation uses it to keep its hands off the hidden Wayland
  *	window (showing, focusing or iconifying it would map a real
  *	toplevel).
  *
@@ -1052,13 +1062,13 @@ OverrideBacked(
 /*
  *----------------------------------------------------------------------
  *
- * IsOverrideGLFW --
+ * IsOverrideWl --
  *
- *	True if the GLFW window belongs to a Tk window that is backed by
+ *	True if the Wayland window belongs to a Tk window that is backed by
  *	an override-redirect popup.
  *
  * Results:
- *	1 if gw is the hidden GLFW window of a popup-backed toplevel,
+ *	1 if gw is the hidden Wayland window of a popup-backed toplevel,
  *	0 otherwise.
  *
  * Side effects:
@@ -1068,8 +1078,8 @@ OverrideBacked(
  */
 
 static int
-IsOverrideGLFW(
-    GLFWwindow *gw)
+IsOverrideWl(
+    TkWlWindow *gw)
 {
     return gw != NULL && OverrideBacked(TkWaylandGetTkWindow(gw));
 }
@@ -1098,7 +1108,7 @@ IsOverrideGLFW(
 static void
 OverridePopupRect(
     TkWindow *winPtr,
-    GLFWwindow *parent,
+    TkWlWindow *parent,
     int *xPtr,
     int *yPtr,
     int *wPtr,
@@ -1132,7 +1142,7 @@ OverridePopupRect(
     if (h < 1) {
         h = 1;
     }
-    glfwGetWindowSize(parent, &pw, &ph);
+    TkWlGetWindowSize(parent, &pw, &ph);
 
     /*
      * wm overrideredirect must ALWAYS be placed in local relative
@@ -1155,7 +1165,12 @@ OverridePopupRect(
         *yPtr = wmPtr->y;
     }
 
-    if (pw > 0 && ph > 0) {
+    /*
+     * An xdg_popup can leave the toplevel, and the compositor keeps it on
+     * the output.  A subsurface must stay inside the toplevel.
+     */
+
+    if (pw > 0 && ph > 0 && TkWlGetXdgSurface(parent) == NULL) {
         if (*xPtr + w > pw) {
             *xPtr = pw - w;
         }
@@ -1183,8 +1198,8 @@ OverridePopupRect(
  *
  * SyncBackingStoreSize --
  *
- *	Resizes the hidden GLFW window of a popup toplevel to the size of
- *	the popup.  GLFW's framebuffer-size callback then rebuilds the
+ *	Resizes the hidden Wayland window of a popup toplevel to the size of
+ *	the popup.  the framebuffer-size callback then rebuilds the
  *	backing store and gives Tk its ConfigureNotify, exactly as for a
  *	resized ordinary toplevel.
  *
@@ -1192,7 +1207,7 @@ OverridePopupRect(
  *	None.
  *
  * Side effects:
- *	May resize the hidden GLFW window and update winPtr's requested
+ *	May resize the hidden Wayland window and update winPtr's requested
  *	width and height.
  *
  *----------------------------------------------------------------------
@@ -1204,16 +1219,16 @@ SyncBackingStoreSize(
     int width,
     int height)
 {
-    GLFWwindow *gw = TkWaylandGetGLFWwindow(winPtr);
+    TkWlWindow *gw = TkWaylandGetWlWindow(winPtr);
     int cw = 0, ch = 0;
 
     if (gw == NULL) {
 	return;
     }
-    glfwGetWindowSize(gw, &cw, &ch);
+    TkWlGetWindowSize(gw, &cw, &ch);
     if (cw != width || ch != height) {
 	TkWaylandFlushConfigures();
-	glfwSetWindowSize(gw, width, height);
+	TkWlSetWindowSize(gw, width, height);
     }
     winPtr->changes.width = width;
     winPtr->changes.height = height;
@@ -1231,7 +1246,7 @@ SyncBackingStoreSize(
  *
  * Side effects:
  *	Sets the TKWL_NEEDS_DISPLAY and TKWL_SHOWN flags in the window's
- *	glfwTkInfo and clears TKWL_EARLY_EXPOSE_QUEUED.
+ *	TkWlInfo and clears TKWL_EARLY_EXPOSE_QUEUED.
  *
  *----------------------------------------------------------------------
  */
@@ -1240,11 +1255,11 @@ static void
 MarkNeedsDisplay(
     TkWindow *winPtr)
 {
-    glfwTkInfo *infoPtr;
+    TkWlInfo *infoPtr;
 
-    if (winPtr->privatePtr && winPtr->privatePtr->glfwWindow) {
-	infoPtr = (glfwTkInfo *)
-		glfwGetWindowUserPointer(winPtr->privatePtr->glfwWindow);
+    if (winPtr->privatePtr && winPtr->privatePtr->wlWindow) {
+	infoPtr = (TkWlInfo *)
+		TkWlGetWindowUserPointer(winPtr->privatePtr->wlWindow);
 	if (infoPtr) {
 	    infoPtr->flags |= TKWL_NEEDS_DISPLAY | TKWL_SHOWN;
 	    infoPtr->flags &= ~TKWL_EARLY_EXPOSE_QUEUED;
@@ -1258,7 +1273,7 @@ MarkNeedsDisplay(
  *
  *      Queue exposes for winPtr's whole mapped subtree and mark the
  *      owning toplevel NEEDS_DISPLAY. The existing MarkNeedsDisplay
- *      only works on a window with its own GLFW window (i.e. a
+ *      only works on a window with its own Wayland window (i.e. a
  *      toplevel), so calling it on a child is a no-op -- which is why
  *      a child moved by its geometry manager (e.g. a canvas inside a
  *      labelframe inside a panedwindow) was never repainted at its
@@ -1362,7 +1377,7 @@ TkWaylandPointerTarget(
     Tk_Window tkwin)
 {
     TkWindow *top = (TkWindow *) tkwin, *best = NULL;
-    GLFWwindow *gw = (top != NULL) ? TkWaylandGetGLFWwindow(top) : NULL;
+    TkWlWindow *gw = (top != NULL) ? TkWaylandGetWlWindow(top) : NULL;
     Tcl_HashSearch search;
     Tcl_HashEntry *hPtr;
     double bestPos = 0;
@@ -1408,7 +1423,7 @@ TkWaylandPointerTarget(
  * Results:
  *	1 if the popup was created and the window is mapped, 0 if there is
  *	no parent window or the popup could not be created, in which case
- *	the caller falls back to the ordinary GLFW path.
+ *	the caller falls back to the ordinary toplevel path.
  *
  * Side effects:
  *	Creates the popup, marks the window mapped, and queues the events
@@ -1422,7 +1437,7 @@ MapOverridePopup(
     TkWindow *winPtr)
 {
     WmInfo *wmPtr = (WmInfo *) winPtr->wmInfoPtr;
-    GLFWwindow *parent;
+    TkWlWindow *parent;
     TkWaylandPopup *popup;
     XEvent mapEvent;
     int x, y, w, h;
@@ -1444,13 +1459,27 @@ MapOverridePopup(
      */
     winPtr->changes.x = x;
     winPtr->changes.y = y;
+    TkWlSetWindowScaleParent(TkWaylandGetWlWindow(winPtr), parent);
     SyncBackingStoreSize(winPtr, w, h);
 
-    popup = TkWaylandSubsurfaceCreate(parent, x, y, w, h);
+    popup = TkWaylandXdgPopupCreate(parent, NULL, TKWAYLAND_POPUP_AT,
+	    x, y, 0, 0, w, h, 0, 0);
     if (popup == NULL) {
-	DEBUG_LOG("MapOverridePopup: subsurface creation failed for %s",
+	DEBUG_LOG("MapOverridePopup: popup creation failed for %s",
 		Tk_PathName(winPtr));
 	return 0;
+    }
+
+    /*
+     * The compositor slides an xdg_popup that would leave the output.
+     * The widgets need the place that it chose.
+     */
+
+    TkWaylandPopupGetPosition(popup, &x, &y);
+    if (x != winPtr->changes.x || y != winPtr->changes.y) {
+	winPtr->changes.x = x;
+	winPtr->changes.y = y;
+	TkDoConfigureNotify(winPtr);
     }
 
     /*
@@ -1532,7 +1561,7 @@ UnmapOverridePopup(
  *
  * Side effects:
  *	Unmaps the window's own popup and all popups whose parent is the
- *	window's GLFW window.
+ *	window's Wayland window.
  *
  *----------------------------------------------------------------------
  */
@@ -1541,7 +1570,7 @@ static void
 DestroyOverridePopup(
     TkWindow *winPtr)
 {
-    GLFWwindow *gw = TkWaylandGetGLFWwindow(winPtr);
+    TkWlWindow *gw = TkWaylandGetWlWindow(winPtr);
     Tcl_HashSearch search;
     Tcl_HashEntry *hPtr;
     TkWindow *victim;
@@ -1599,15 +1628,22 @@ ResizeOverridePopup(
     w = (width < 1) ? 1 : width;
     h = (height < 1) ? 1 : height;
 
-    TkWaylandPopupGetPosition(info->popup, &cx, &cy);
+    TkWaylandPopupGetRequest(info->popup, &cx, &cy);
     TkWaylandPopupGetSize(info->popup, &cw, &ch);
     if (cx == x && cy == y && cw == w && ch == h) {
 	return;
     }
+    cx = winPtr->changes.x;
+    cy = winPtr->changes.y;
     winPtr->changes.x = x;
     winPtr->changes.y = y;
     SyncBackingStoreSize(winPtr, w, h);
     TkWaylandSubsurfaceReconfigure(info->popup, x, y, w, h);
+
+    /* The compositor can slide an xdg_popup. */
+    TkWaylandPopupGetPosition(info->popup, &x, &y);
+    winPtr->changes.x = x;
+    winPtr->changes.y = y;
     if (cx != x || cy != y) {
 	/* Moved: the root coordinates of the widgets changed. */
 	TkDoConfigureNotify(winPtr);
@@ -1628,8 +1664,8 @@ ResizeOverridePopup(
  *	None.
  *
  * Side effects:
- *      Calls InitializeGlfwWindow and UpdatePendingGeometry to set up the new
- *      toplevel, then calls glfwShowWindow to make the toplevel visible on
+ *      Calls InitializeWlWindow and UpdatePendingGeometry to set up the new
+ *      toplevel, then calls TkWlShowWindow to make the toplevel visible on
  *      the screen
  *
  *----------------------------------------------------------------------
@@ -1665,7 +1701,7 @@ TkWmMapWindow(TkWindow *winPtr)
     wmPtr->flags &= ~WM_NEVER_MAPPED;
 
     /*
-     * Override-redirect toplevels are subsurfaces, not GLFW windows.  If
+     * Override-redirect toplevels are subsurfaces, not Wayland windows.  If
      * no popup can be made, fall through to the ordinary path.
      */
     if (UsesOverridePopup(winPtr) && MapOverridePopup(winPtr)) {
@@ -1673,39 +1709,40 @@ TkWmMapWindow(TkWindow *winPtr)
     }
 
     if (!Tk_IsEmbedded(winPtr)) {
-        /* Menu/clipboard toplevels have no GLFW window - don't init. */
+        /* Menu/clipboard toplevels have no Wayland window - don't init. */
         if (IsPopupMenuWindow(winPtr)) {
-            DEBUG_LOG("TkWmMapWindow: %s is menu/menubar, skipping GLFW init", Tk_PathName(winPtr));
+            DEBUG_LOG("TkWmMapWindow: %s is menu/menubar, skipping window creation", Tk_PathName(winPtr));
         } else {
-            InitializeGlfwWindow(winPtr);
+            InitializeWlWindow(winPtr);
             UpdateHints(winPtr);
             UpdateTitle(winPtr);
             UpdatePhotoIcon(winPtr);
         }
     }
     /* Re-fetch AFTER Initialize - first map has NULL before init (bug causing visibility hang). */
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
-    if (glfwWindow) {
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
+    if (wlWindow) {
         winPtr->flags |= TK_MAPPED;
 	wmPtr->stackPos = ++stackTop;
 
         /*
          * Give the window its requested size before it is shown for the
-         * first time.  The GLFW window may have been created with the
+         * first time.  The Wayland window may have been created with the
          * default size before the content requested its size (a ttk
          * widget creates the window of its toplevel at once), and a resize
          * after it has been shown can be overridden by the first configure
          * of the compositor.
          */
-        if (!glfwGetWindowAttrib(glfwWindow, GLFW_VISIBLE)) {
+        if (!TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_VISIBLE)) {
             ApplyPendingGeometry(winPtr);
         }
         UpdateGeometryInfo(winPtr);
+        UpdateParent(winPtr);
         DEBUG_LOG("TkWmMapWindow: Showing %s", Tk_PathName(winPtr));
-        glfwShowWindow(glfwWindow);
+        TkWlShowWindow(wlWindow);
 
         /*
-         * glfwShowWindow() waits for the compositor to configure the window,
+         * TkWlShowWindow() waits for the compositor to configure the window,
          * so a geometry change postponed while the window was hidden (e.g.
          * made while it was withdrawn) can be applied now, synchronously as
          * on X11.
@@ -1732,6 +1769,7 @@ TkWmMapWindow(TkWindow *winPtr)
         mapEvent.xmap.window = Tk_WindowId((Tk_Window)winPtr);
         mapEvent.xmap.override_redirect = winPtr->atts.override_redirect;
         Tk_HandleEvent(&mapEvent);
+        TkWaylandMenubarMapped(winPtr);
 
         /*
          * Tk_MapWindow never calls XMapWindow for a toplevel, so nothing
@@ -1749,8 +1787,8 @@ TkWmMapWindow(TkWindow *winPtr)
         /* Second pass after idle handlers (pack/grid). */
         Tcl_DoWhenIdle(ReExposeIdle, (void*)winPtr);
         /* Ensure we will swap buffers even if BeginDraw early-exits. */
-        if (winPtr->privatePtr && winPtr->privatePtr->glfwWindow) {
-            glfwTkInfo *infoPtr = (glfwTkInfo*)glfwGetWindowUserPointer(winPtr->privatePtr->glfwWindow);
+        if (winPtr->privatePtr && winPtr->privatePtr->wlWindow) {
+            TkWlInfo *infoPtr = (TkWlInfo*)TkWlGetWindowUserPointer(winPtr->privatePtr->wlWindow);
             if (infoPtr) {
                 infoPtr->flags |= TKWL_NEEDS_DISPLAY | TKWL_SHOWN;
                 infoPtr->flags &= ~TKWL_EARLY_EXPOSE_QUEUED;
@@ -1759,8 +1797,8 @@ TkWmMapWindow(TkWindow *winPtr)
     }
     /*
      * Wayland has no VisibilityNotify equivalent — the compositor never
-     * reports obscured/unobscured state to clients, and GLFW has no
-     * callback for it either. Since we already treat GLFW visibility as
+     * reports obscured/unobscured state to clients, and the client has no
+     * callback for it either. Since we already treat window visibility as
      * synchronous (see WaitForMapNotify), synthesize the event here so
      * that [tkwait visibility] and any <Visibility> bindings behave as
      * they would on X11.
@@ -1793,12 +1831,12 @@ TkWmUnmapWindow(TkWindow *winPtr)
 	UnmapOverridePopup(winPtr);
 	return;
     }
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
     int wasMapped = (winPtr->flags & TK_MAPPED) != 0;
 
     winPtr->flags &= ~TK_MAPPED;
-    if (glfwWindow) {
-        glfwHideWindow(glfwWindow);
+    if (wlWindow) {
+        TkWlHideWindow(wlWindow);
     }
     if (wasMapped) {
 	SendUnmapNotify(winPtr);
@@ -1878,10 +1916,10 @@ TkWmDeadWindow(
 
     /*
      * Clean up the private data. We need to be very careful here
-     * because the GLFW window might already be destroyed or invalid.
+     * because the Wayland window might already be destroyed or invalid.
      */
     if (winPtr->privatePtr) {
-        GLFWwindow *glfwWindow = winPtr->privatePtr->glfwWindow;
+        TkWlWindow *wlWindow = winPtr->privatePtr->wlWindow;
 
         /* Free clip rect buffer if present. */
         winPtr->privatePtr->clipRectBufferSize = 0;
@@ -1891,39 +1929,37 @@ TkWmDeadWindow(
             ckfree(winPtr->privatePtr->clipRectBuffer);
             winPtr->privatePtr->clipRectBuffer = NULL;
         }
+        if (winPtr->privatePtr->maskRects) {
+            ckfree(winPtr->privatePtr->maskRects);
+            winPtr->privatePtr->maskRects = NULL;
+            winPtr->privatePtr->maskRectCount = 0;
+        }
 
         /*
-         * Only try to destroy the GLFW window if it exists and is valid.
+         * Only try to destroy the Wayland window if it exists and is valid.
          * Check if the window pointer is non-NULL and seems valid.
          */
-        if (glfwWindow != NULL) {
+        if (wlWindow != NULL) {
             /*
              * Try to detach the user pointer first, but this might fail
              * if the window is already destroyed. Use a try/catch style
-             * approach by checking if glfwWindow is valid.
+             * approach by checking if wlWindow is valid.
              */
-            DEBUG_LOG("Destroying GLFW window for %s", Tk_PathName(winPtr));
+            DEBUG_LOG("Destroying Wayland window for %s", Tk_PathName(winPtr));
 
             /* Clear callbacks before destroying. */
-            TkWaylandClearCallbacks(glfwWindow);
+            TkWaylandClearCallbacks(wlWindow);
 
-            /* Destroy the GLFW window. */
-            TkWaylandDestroyWindow(glfwWindow);
+            /* Destroy the Wayland window. */
+            TkWaylandDestroyWindow(wlWindow);
 
             /* Clear the pointer to prevent use-after-free. */
-            winPtr->privatePtr->glfwWindow = NULL;
+            winPtr->privatePtr->wlWindow = NULL;
         }
 
         /* Free the pendingText DString. */
         Tcl_DStringFree(&winPtr->privatePtr->pendingText);
 
-        /* Free scroll scratch if any. */
-        if (winPtr->privatePtr->scrollScratchFBO) {
-            glDeleteFramebuffers(1, &winPtr->privatePtr->scrollScratchFBO);
-        }
-        if (winPtr->privatePtr->scrollScratchTex) {
-            glDeleteTextures(1, &winPtr->privatePtr->scrollScratchTex);
-        }
         /* Free the privatePtr itself. */
         ckfree(winPtr->privatePtr);
         winPtr->privatePtr = NULL;
@@ -2230,8 +2266,8 @@ AllocPrivateData(
     TkWindow *winPtr)
 {
 #define CLIPRECTBUFSIZE 8
-    winPtr->privatePtr = (glfwData*) ckalloc(sizeof(glfwData));
-    memset(winPtr->privatePtr, 0, sizeof(glfwData));
+    winPtr->privatePtr = (TkWlWindowData*) ckalloc(sizeof(TkWlWindowData));
+    memset(winPtr->privatePtr, 0, sizeof(TkWlWindowData));
     Tcl_DStringInit(&winPtr->privatePtr->pendingText);
     winPtr->privatePtr->clipRectBufferSize = CLIPRECTBUFSIZE;
     winPtr->privatePtr->clipRectBuffer = ckalloc(
@@ -2246,7 +2282,7 @@ AllocPrivateData(
  * Tk_MakeWindow --
  *
  *      Platform-specific window creation called by Tk's generic layer.
- *      For toplevels, it creates a GLFW window.
+ *      For toplevels, it creates a Wayland window.
  *      For menu windows, it uses the subsurface path instead.
  *
  * Results:
@@ -2254,7 +2290,7 @@ AllocPrivateData(
  *      field of the TkWindow structure.
  *
  * Side effects:
- *      Creates a new GLFW window for toplevels, or subsurface for menus.
+ *      Creates a new Wayland window for toplevels, or subsurface for menus.
  *
  *----------------------------------------------------------------------
  */
@@ -2265,7 +2301,7 @@ Tk_MakeWindow(
     TCL_UNUSED(Window))        /* parent */
 {
     TkWindow   *winPtr     = (TkWindow *)tkwin;
-    GLFWwindow *glfwWindow = NULL;
+    TkWlWindow *wlWindow = NULL;
     int         width, height;
     Drawable    drawable;
     Window      result;
@@ -2281,44 +2317,43 @@ Tk_MakeWindow(
         /*
          * Guard against internal Tk toplevels that have no mainPtr -
          * e.g. the clipboard owner window created by TkClipInit.
-         * These need a valid window ID but no real GLFW surface.
+         * These need a valid window ID but no real Wayland surface.
          * Return the pre-allocated result token directly; the window
          * will never be mapped or rendered.
          */
         if (!winPtr->mainPtr || !winPtr->mainPtr->interp) {
-            /* Clipboard/selection internal toplevel - keep Drawable but no GLFW surface. */
+            /* Clipboard/selection internal toplevel - keep Drawable but no Wayland surface. */
             if (winPtr->privatePtr == NULL) {
-                winPtr->privatePtr = (glfwData*) ckalloc(sizeof(glfwData));
-                memset(winPtr->privatePtr, 0, sizeof(glfwData));
+                winPtr->privatePtr = (TkWlWindowData*) ckalloc(sizeof(TkWlWindowData));
+                memset(winPtr->privatePtr, 0, sizeof(TkWlWindowData));
                 Tcl_DStringInit(&winPtr->privatePtr->pendingText);
 #define CLIPRECTBUFSIZE 8
                 winPtr->privatePtr->clipRectBufferSize = CLIPRECTBUFSIZE;
                 winPtr->privatePtr->clipRectBuffer = ckalloc(CLIPRECTBUFSIZE * sizeof(clipRect));
 #undef CLIPRECTBUFSIZE
             }
-            DEBUG_LOG("Tk_MakeWindow: clipboard owner %s - no GLFW surface", Tk_PathName(winPtr));
+            DEBUG_LOG("Tk_MakeWindow: clipboard owner %s - no Wayland surface", Tk_PathName(winPtr));
             return result;
         }
 
         /*
          * Check if this is a menu window by its class.
-         * Menu windows should use subsurfaces, not full GLFW windows.
-         * Skip GLFW window creation entirely for menu windows.
+         * Menu windows should use subsurfaces, not full Wayland windows.
+         * Skip Wayland window creation entirely for menu windows.
          */
         if (IsPopupMenuWindow(winPtr)) {
 
-            DEBUG_LOG("Tk_MakeWindow: %s is a menu (class=%s), skipping GLFW window creation",
+            DEBUG_LOG("Tk_MakeWindow: %s is a menu (class=%s), skipping Wayland window creation",
                     Tk_PathName(tkwin), Tk_GetUid(winPtr->classUid));
 
             /* Ensure private data exists. */
             if (winPtr->privatePtr == NULL) {
-                winPtr->privatePtr = (glfwData*) ckalloc(sizeof(glfwData));
+                winPtr->privatePtr = (TkWlWindowData*) ckalloc(sizeof(TkWlWindowData));
+                memset(winPtr->privatePtr, 0, sizeof(TkWlWindowData));
                 Tcl_DStringInit(&winPtr->privatePtr->pendingText);
-                winPtr->privatePtr->glfwWindow = NULL;
-                winPtr->privatePtr->fb = NULL;
             }
 
-            /* No GLFW window for menu - will use subsurface via menu system. */
+            /* No Wayland window for menu - will use subsurface via menu system. */
             return result;
         }
 
@@ -2331,7 +2366,7 @@ Tk_MakeWindow(
          * over winPtr->changes, which is often still at Tk's uninitialized
          * default (1x1) at window-creation time -- pack/grid have usually
          * already run by now, even though changes hasn't been updated to
-         * match yet.  Seeding the GLFW window with the real target size here
+         * match yet.  Seeding the Wayland window with the real target size here
          * avoids a visible/racy resize-after-show later in TkWmMapWindow.
          */
         width  = (winPtr->reqWidth  > 1) ? winPtr->reqWidth  :
@@ -2358,15 +2393,15 @@ Tk_MakeWindow(
         }
 
         /*
-         * Create the GLFW window and get a drawable ID.
+         * Create the Wayland window and get a drawable ID.
          * drawable is ignored; we use winPtr->window instead.
          */
 
-	DEBUG_LOG("Creating glfwWindow %s at size %dx%d",
+	DEBUG_LOG("Creating wlWindow %s at size %dx%d",
 	       Tk_PathName(tkwin), width, height);
-	glfwWindow = TkWaylandCreateWindow(winPtr, width, height,
+	wlWindow = TkWaylandCreateWindow(winPtr, width, height,
                                         Tk_Name(tkwin), &drawable);
-        if (!glfwWindow) {
+        if (!wlWindow) {
             return None;
         }
 
@@ -2383,7 +2418,7 @@ Tk_MakeWindow(
         }
     }
     if (!(winPtr->flags & TK_ALREADY_DEAD) && winPtr->privatePtr) {
-        createClipShaders(winPtr);
+        tkWaylandInitClipMask(winPtr);
     }
     return result;
 }
@@ -2887,6 +2922,40 @@ TkWmRestackToplevel(
 /*
  *----------------------------------------------------------------------
  *
+ * UpdateParent --
+ *
+ *	Gives the Wayland window of a toplevel the window of its container
+ *	("wm transient") as its parent, or no parent.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sets the parent of the Wayland window.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+UpdateParent(
+    TkWindow *winPtr)
+{
+    WmInfo *wmPtr = (WmInfo *)winPtr->wmInfoPtr;
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
+    TkWlWindow *parent = NULL;
+
+    if (wlWindow == NULL || wmPtr == NULL) {
+	return;
+    }
+    if (wmPtr->containerPtr != NULL) {
+	parent = TkWaylandGetWlWindow(wmPtr->containerPtr);
+    }
+    TkWlSetWindowParent(wlWindow, parent);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * RaiseTransients --
  *
  *	Put the transients of a window (recursively) above it in the
@@ -2923,7 +2992,7 @@ RaiseTransients(
  *	Dispatches a window manager protocol (WM_DELETE_WINDOW by default,
  *	or WM_TAKE_FOCUS / WM_SAVE_YOURSELF when identified by a synthesized
  *	ClientMessage) to the handler registered with [wm protocol].  Called
- *	from the GLFW close callback in tkWaylandNotify.c with a NULL event.
+ *	from the close callback in tkWaylandNotify.c with a NULL event.
  *	If no handler is registered for WM_DELETE_WINDOW, the toplevel is
  *	destroyed, matching Tk's default behavior.
  *
@@ -3027,7 +3096,7 @@ TkpMakeMenuWindow(
  * TkWmFocusToplevel --
  *
  *	Returns the toplevel window for a wrapper window.
- *      When using GLFW / Wayland, that is the toplevel itself.
+ *      On Wayland, that is the toplevel itself.
  *
  * Results:
  *	Returns the toplevel TkWindow.
@@ -3051,7 +3120,7 @@ TkWmFocusToplevel(
  * TkGetPointerCoords --
  *
  *	Get the root coordinates of the mouse pointer, as reported by the
- *	GLFW window of the given window's toplevel.
+ *	Wayland window of the given window's toplevel.
  *
  * Results:
  *	Sets *xPtr and *yPtr to the pointer position, or to -1 if it
@@ -3076,17 +3145,17 @@ TkGetPointerCoords(
      * Fix stale winfo pointerx: update from live cursor pos on Enter,
      * so tooltip position is current as soon as pointer enters window.
      * This is what TkWaylandCursorEnterCallback should do via
-     * TkWaylandUpdatePointerState using glfwGetCursorPos.
+     * TkWaylandUpdatePointerState using TkWlGetCursorPos.
      */
     if (tkwin) {
         TkWindow *winPtr = (TkWindow *)tkwin;
         while (winPtr && !(winPtr->flags & TK_TOP_LEVEL) && winPtr->parentPtr) {
             winPtr = winPtr->parentPtr;
         }
-        GLFWwindow *gw = winPtr ? TkWaylandGetGLFWwindow(winPtr) : NULL;
+        TkWlWindow *gw = winPtr ? TkWaylandGetWlWindow(winPtr) : NULL;
         if (gw) {
             double cx, cy;
-            glfwGetCursorPos(gw, &cx, &cy);
+            TkWlGetCursorPos(gw, &cx, &cy);
             if (cx >= 0 && cy >= 0 && cx < 10000 && cy < 10000) {
                 tkWaylandLastRootX = (int)cx;
                 tkWaylandLastRootY = (int)cy;
@@ -3503,7 +3572,7 @@ WmAttributesCmd(
         return TCL_ERROR;
     }
 
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
 
     /* Set attributes. */
     for (i = 0; i < objc; i += 2) {
@@ -3522,8 +3591,8 @@ WmAttributesCmd(
                 d = (d < 0.0) ? 0.0 : (d > 1.0) ? 1.0 : d;
                 wmPtr->reqState.alpha = wmPtr->attributes.alpha = d;
 
-                if (glfwWindow) {
-                    glfwSetWindowOpacity(glfwWindow, (float)d);
+                if (wlWindow) {
+                    TkWlSetWindowOpacity(wlWindow, (float)d);
                 }
                 break;
             }
@@ -3535,9 +3604,9 @@ WmAttributesCmd(
                 }
                 wmPtr->reqState.topmost = wmPtr->attributes.topmost = b;
 
-                if (glfwWindow) {
-                    glfwSetWindowAttrib(glfwWindow, GLFW_FLOATING,
-                        b ? GLFW_TRUE : GLFW_FALSE);
+                if (wlWindow) {
+                    TkWlSetWindowAttrib(wlWindow, TKWL_ATTR_FLOATING,
+                        b ? 1 : 0);
                 }
                 break;
             }
@@ -3549,11 +3618,11 @@ WmAttributesCmd(
                 }
                 wmPtr->reqState.zoomed = wmPtr->attributes.zoomed = zoomed;
 
-                if (glfwWindow) {
+                if (wlWindow) {
                     if (zoomed) {
-                        glfwMaximizeWindow(glfwWindow);
+                        TkWlMaximizeWindow(wlWindow);
                     } else {
-                        glfwRestoreWindow(glfwWindow);
+                        TkWlRestoreWindow(wlWindow);
                     }
                 }
 
@@ -3905,7 +3974,7 @@ WmForgetCmd(
 	TkFocusJoin(winPtr);
 	Tk_UnmapWindow(frameWin);
 	/*
-	 * Destroys the GLFW window, the WmInfo and the private data, which
+	 * Destroys the Wayland window, the WmInfo and the private data, which
 	 * the window still needs as a child window.
 	 */
 	TkWmDeadWindow(winPtr);
@@ -3984,7 +4053,7 @@ WmGeometryCmd(
 	      int         objc,
 	      Tcl_Obj *const objv[])
 {
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
     WmInfo *wmPtr = (WmInfo *)winPtr->wmInfoPtr;
 
     if (objc > 1) {
@@ -4038,19 +4107,19 @@ WmGeometryCmd(
         return TCL_ERROR;
     }
 
-    /* Immediately set GLFW window size and position. */
-    if (glfwWindow != NULL && !(wmPtr->flags & WM_NEVER_MAPPED)) {
+    /* Immediately set Wayland window size and position. */
+    if (wlWindow != NULL && !(wmPtr->flags & WM_NEVER_MAPPED)) {
 	/*
 	 * A window that is being mapped but was never shown cannot be resized
 	 * yet (see UpdateGeometryInfo), and a timer would postpone the resize
 	 * past the end of "update".  Wait for the compositor to show it.
 	 */
 
-	if (!wmPtr->withdrawn && !glfwGetWindowAttrib(glfwWindow, GLFW_VISIBLE)) {
-	    glfwTkInfo *shownInfoPtr = glfwGetWindowUserPointer(glfwWindow);
+	if (!wmPtr->withdrawn && !TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_VISIBLE)) {
+	    TkWlInfo *shownInfoPtr = TkWlGetWindowUserPointer(wlWindow);
 
 	    if (shownInfoPtr != NULL && !(shownInfoPtr->flags & TKWL_SHOWN)) {
-		TkWaylandWaitForWindowVisible(glfwWindow);
+		TkWaylandWaitForWindowVisible(wlWindow);
 	    }
 	}
 
@@ -4060,7 +4129,7 @@ WmGeometryCmd(
          */
         if (wmPtr->gridWin == NULL && wmPtr->width > 0 && wmPtr->height > 0) {
 	    /*
-	     * Limit the size passed to GLFW to the min/max size, as
+	     * Limit the size passed to the compositor to the min/max size, as
 	     * ApplyPendingGeometry does.  wmPtr->width/height keep the size
 	     * that was requested.
 	     */
@@ -4074,7 +4143,7 @@ WmGeometryCmd(
 	    DEBUG_LOG("GeometryCmd setting window size %s -> %dx%d",
 		    Tk_PathName(winPtr), w, h);
 	    TkWaylandFlushConfigures();
-            glfwSetWindowSize(glfwWindow, w, h);
+            TkWlSetWindowSize(wlWindow, w, h);
         }
 
         /* Cancel any pending idle callback. */
@@ -4083,14 +4152,14 @@ WmGeometryCmd(
             wmPtr->flags &= ~WM_UPDATE_PENDING;
         }
 
-        /* Update internal Tk/GLFW state. */
+        /* Update internal Tk Wayland state. */
 	DEBUG_LOG("WmGeometryCmd: calling UpdateGeometryInfo");
         UpdateGeometryInfo((void *)winPtr);
 
         /*
-         * Do not read the size back from GLFW here and store it in wmPtr or
-         * winPtr->changes: glfwSetWindowSize is asynchronous on Wayland, so
-         * glfwGetWindowSize still returns the old size until the compositor
+         * Do not read the size back from the client here and store it in wmPtr or
+         * winPtr->changes: TkWlSetWindowSize is asynchronous on Wayland, so
+         * TkWlGetWindowSize still returns the old size until the compositor
          * has configured the window.  Doing so overwrote the requested size
          * with the old one, and the next UpdateGeometryInfo then resized the
          * window back.  ApplyPendingGeometry, called by UpdateGeometryInfo
@@ -4245,7 +4314,7 @@ WmGroupCmd(
  *	Implements the "wm iconbadge" subcommand.
  *
  * Results:
- *	Standard Tcl result. No-op on Wayland - GLFW does not support
+ *	Standard Tcl result. No-op on Wayland - Wayland does not support
  *  setting window icons on Wayland.
  *
  * Side effects:
@@ -4379,15 +4448,15 @@ WmIconifyCmd(
 	Tcl_SetErrorCode(interp, "TK", "WM", "ICONIFY", (char *)NULL);
 	return TCL_ERROR;
     }
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
 
     /* Update Tk's internal state to IconicState. */
     TkpWmSetState(winPtr, IconicState);
 
-    /* If the window is mapped and has a GLFW window, actually iconify it. */
-    if (Tk_IsMapped(winPtr) && glfwWindow != NULL
+    /* If the window is mapped and has a Wayland window, actually iconify it. */
+    if (Tk_IsMapped(winPtr) && wlWindow != NULL
 	    && !OverrideBacked(winPtr)) {
-        glfwIconifyWindow(glfwWindow);
+        TkWlIconifyWindow(wlWindow);
         winPtr->flags &= ~TK_MAPPED;
 	SendUnmapNotify(winPtr);
     }
@@ -4741,10 +4810,10 @@ WmManageCmd(
 	}
 
 	/*
-	 * Tk_MakeWindow creates the GLFW window of a toplevel, but this
-	 * window already exists.  Create its GLFW window here.
+	 * Tk_MakeWindow creates the Wayland window of a toplevel, but this
+	 * window already exists.  Create its Wayland window here.
 	 */
-	if (TkWaylandGetGLFWwindow(winPtr) == NULL) {
+	if (TkWaylandGetWlWindow(winPtr) == NULL) {
 	    Drawable drawable;
 	    int width = (winPtr->reqWidth > 1) ? winPtr->reqWidth : 200;
 	    int height = (winPtr->reqHeight > 1) ? winPtr->reqHeight : 200;
@@ -4757,14 +4826,14 @@ WmManageCmd(
 		Tcl_SetErrorCode(interp, "TK", "WM", "MANAGE", (char *)NULL);
 		return TCL_ERROR;
 	    }
-	    createClipShaders(winPtr);
+	    tkWaylandInitClipMask(winPtr);
 	    ((WmInfo *)winPtr->wmInfoPtr)->flags |= WM_NEVER_MAPPED;
 	}
 	winPtr->flags &= ~TK_MAPPED;
 
 	/*
 	 * The flags (above) must be set before calling TkMapTopFrame.  The
-	 * GLFW window is created when the new toplevel is mapped.
+	 * Wayland window is created when the new toplevel is mapped.
 	 */
 	TkMapTopFrame(frameWin);
     }
@@ -4942,7 +5011,7 @@ WmOverrideredirectCmd(
 
     /*
      * The window is shown differently with and without the attribute
-     * (subsurface vs. GLFW window), so a mapped window is unmapped and
+     * (subsurface vs. Wayland window), so a mapped window is unmapped and
      * mapped again around the change, as an X11 window manager needs.
      */
     atts.override_redirect = boolean ? True : False;
@@ -5156,10 +5225,10 @@ WmResizableCmd(
     if (h) wmPtr->flags&=~WM_HEIGHT_NOT_RESIZABLE;
     else   wmPtr->flags|= WM_HEIGHT_NOT_RESIZABLE;
     wmPtr->flags |= WM_UPDATE_SIZE_HINTS;
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
-    if (glfwWindow)
-        glfwSetWindowAttrib(glfwWindow, GLFW_RESIZABLE,
-                            (w || h) ? GLFW_TRUE : GLFW_FALSE);
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
+    if (wlWindow)
+        TkWlSetWindowAttrib(wlWindow, TKWL_ATTR_RESIZABLE,
+                            (w || h) ? 1 : 0);
     WmUpdateGeom(winPtr);
     return TCL_OK;
 }
@@ -5397,7 +5466,7 @@ WmStateCmd(
     }
 
     /* Get platform-specific handles once. */
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
 
     switch (idx) {
         case OPT_NORMAL:
@@ -5410,8 +5479,8 @@ WmStateCmd(
         case OPT_ICONIC:
             wmPtr->initialState= IconicState;
 
-            if (glfwWindow != NULL) {
-                glfwIconifyWindow(glfwWindow);
+            if (wlWindow != NULL) {
+                TkWlIconifyWindow(wlWindow);
             }
             winPtr->flags &= ~TK_MAPPED;
 
@@ -5429,12 +5498,12 @@ WmStateCmd(
         case OPT_ZOOMED:
             wmPtr->attributes.zoomed = 1;
 
-            if (glfwWindow != NULL) {
-                glfwMaximizeWindow(glfwWindow);
+            if (wlWindow != NULL) {
+                TkWlMaximizeWindow(wlWindow);
             }
             /*
              * Note: many WMs ignore attempts to force zoom via hints,
-             * so we rely on the GLFW/Wayland calls above.
+             * so we rely on the Wayland calls above.
              */
             break;
     }
@@ -5533,6 +5602,7 @@ WmTransientCmd(
 		    WmWaitMapProc, winPtr);
 	}
 	wmPtr->containerPtr = NULL;
+	UpdateParent(winPtr);
 	return TCL_OK;
     }
     if (TkGetWindowFromObj(interp, tkwin, objv[0], &container) != TCL_OK) {
@@ -5582,6 +5652,7 @@ WmTransientCmd(
 	Tk_CreateEventHandler((Tk_Window)containerPtr, StructureNotifyMask,
 		WmWaitMapProc, winPtr);
 	wmPtr->containerPtr = containerPtr;
+	UpdateParent(winPtr);
     }
     /*
      * As on X11, only a transient that was already mapped is withdrawn with
@@ -5662,15 +5733,15 @@ static void
 ApplyFullscreenState(TkWindow *winPtr)
 {
     WmInfo *wmPtr = (WmInfo *)winPtr->wmInfoPtr;
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
-    if (glfwWindow == NULL) return;
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
+    if (wlWindow == NULL) return;
 
-    GLFWmonitor *currentMonitor = glfwGetWindowMonitor(glfwWindow);
+    TkWlOutput *currentMonitor = TkWlGetWindowMonitor(wlWindow);
     int desiredFullscreen = wmPtr->attributes.fullscreen;
 
     if (desiredFullscreen && currentMonitor == NULL) {
         /* Transitioning from windowed to fullscreen: save current geometry. */
-        glfwGetWindowSize(glfwWindow, &wmPtr->width, &wmPtr->height);
+        TkWlGetWindowSize(wlWindow, &wmPtr->width, &wmPtr->height);
         if (wmPtr->gridWin != NULL) {
             wmPtr->width = wmPtr->reqGridWidth
                     + (wmPtr->width - winPtr->reqWidth) / wmPtr->widthInc;
@@ -5679,9 +5750,9 @@ ApplyFullscreenState(TkWindow *winPtr)
         }
 
         /* Switch to fullscreen on the primary monitor. */
-        GLFWmonitor *monitor = glfwGetPrimaryMonitor();
-        const GLFWvidmode *mode = glfwGetVideoMode(monitor);
-        glfwSetWindowMonitor(glfwWindow, monitor,
+        TkWlOutput *monitor = TkWlGetPrimaryMonitor();
+        const TkWlVidMode *mode = TkWlGetVideoMode(monitor);
+        TkWlSetWindowMonitor(wlWindow, monitor,
             0, 0, mode->width, mode->height, mode->refreshRate);
     }
     else if (!desiredFullscreen && currentMonitor != NULL) {
@@ -5695,8 +5766,8 @@ ApplyFullscreenState(TkWindow *winPtr)
         if (h <= 0) {
             h = winPtr->reqHeight;
         }
-        glfwSetWindowMonitor(glfwWindow, NULL, wmPtr->x, wmPtr->y,
-			     w, h, GLFW_DONT_CARE);
+        TkWlSetWindowMonitor(wlWindow, NULL, wmPtr->x, wmPtr->y,
+			     w, h, TKWL_DONT_CARE);
     }
      /* No action needed if already in the desired state. */
 }
@@ -5775,7 +5846,7 @@ TkpWmSetState(
 	}
 	return true;
     }
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
 
     if (state == WithdrawnState) {
         wmPtr->withdrawn = 1;
@@ -5783,7 +5854,7 @@ TkpWmSetState(
         if (GetOverrideInfo(winPtr) != NULL) {
             UnmapOverridePopup(winPtr);
         } else {
-            if (glfwWindow) glfwHideWindow(glfwWindow);
+            if (wlWindow) TkWlHideWindow(wlWindow);
             WaitForMapNotify(winPtr, 0);
         }
     } else if (state == NormalState) {
@@ -5791,12 +5862,12 @@ TkpWmSetState(
         if (wmPtr->flags & WM_NEVER_MAPPED) return 0;
         UpdateHints(winPtr);
         Tk_MapWindow((Tk_Window)winPtr);
-        if (glfwWindow && GetOverrideInfo(winPtr) == NULL) {
+        if (wlWindow && GetOverrideInfo(winPtr) == NULL) {
             if (wmPtr->attributes.fullscreen) {
 		ApplyFullscreenState(winPtr);
 	    }
             else {
-		glfwRestoreWindow(glfwWindow);
+		TkWlRestoreWindow(wlWindow);
 	    }
         }
     } else if (state == IconicState) {
@@ -5805,8 +5876,8 @@ TkpWmSetState(
             UpdateHints(winPtr);
             Tk_MapWindow((Tk_Window)winPtr);
             wmPtr->withdrawn = 0;
-        } else if (glfwWindow) {
-            glfwIconifyWindow(glfwWindow);
+        } else if (wlWindow) {
+            TkWlIconifyWindow(wlWindow);
         }
         WaitForMapNotify(winPtr, 0);
     }
@@ -5828,7 +5899,7 @@ TkpWmSetState(
  * TkpGetWrapperWindow --
  *
  *	This is called by the generic focus code.  On X11 it returns the X11
- *      wrapper window, but GLFW on Wayland has no such thing.  We return the
+ *      wrapper window, but Wayland has no such thing.  We return the
  *      window itself if it is a toplevel, otherwise we return NULL.
  *
  * Results:
@@ -5949,7 +6020,7 @@ TopLevelEventProc(
 {
     TkWindow *winPtr = (TkWindow *)clientData;
     WmInfo   *wmPtr  = (WmInfo *)winPtr->wmInfoPtr;
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
 
     switch (eventPtr->type) {
     case ConfigureNotify:
@@ -6035,20 +6106,20 @@ TopLevelReqProc(
  *
  * ApplyPendingGeometry --
  *
- *	Sets the size of the toplevel by calling glfwSetWindowSize.  This is
+ *	Sets the size of the toplevel by calling TkWlSetWindowSize.  This is
  *	called directly by that TkWmMapWindow when a toplevel is first mapped,
  *	and used as idle task by UpdateGeometryInfo.  The size is set to
  *  wmPtr->width x wmPtr->height if those values are both positive, or
  *  to winPtr->reqWidth x winPtr->reqHeight if not.
  *
- *	Caller is responsible for checking that glfwWindow is non-NULL and
+ *	Caller is responsible for checking that wlWindow is non-NULL and
  *	that the window isn't withdrawn before calling this.
  *
  * Results:
  *	None.
  *
  * Side effects:
- *	May call glfwSetWindowSize and update wmPtr->configWidth/Height
+ *	May call TkWlSetWindowSize and update wmPtr->configWidth/Height
  *	and winPtr->changes.width/height.
  *
  *----------------------------------------------------------------------
@@ -6058,7 +6129,7 @@ static void
 ApplyPendingGeometry(
     TkWindow *winPtr)
 {
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
     WmInfo   *wmPtr  = (WmInfo *)winPtr->wmInfoPtr;
     int tw, th;
 
@@ -6166,8 +6237,8 @@ ApplyPendingGeometry(
      * a size set now would replace it (e.g. the normal size of a zoomed
      * window when it is deiconified).  As a window manager on X11, keep it.
      */
-    if (glfwGetWindowAttrib(glfwWindow, GLFW_MAXIMIZED)
-	    || glfwGetWindowMonitor(glfwWindow) != NULL) {
+    if (TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_MAXIMIZED)
+	    || TkWlGetWindowMonitor(wlWindow) != NULL) {
 	return;
     }
 
@@ -6186,7 +6257,7 @@ ApplyPendingGeometry(
 	 * Wayland won't allow a window to be so narrow that the title bar
 	 * can't display all of the standard controls.  If a size change is
 	 * requested that is smaller than that, the width will be increased,
-	 * but GLFW will not know about the increase, so it won't allocate a
+	 * but the client will not know about the increase, so it won't allocate a
 	 * correctly sized back buffer or pass the correct size to the
 	 * FramebufferSizeCallback.  This causes our backing store framebuffer
 	 * to be too small for the window, which causes part of the window to
@@ -6207,18 +6278,18 @@ ApplyPendingGeometry(
 		tw = TK_WAYLAND_CSD_MIN_WIDTH;
 	    }
 	    TkWaylandFlushConfigures();
-	    glfwGetWindowSize(glfwWindow, &oldW, &oldH);
-	    DEBUG_LOG("ApplyPendingGeometry: glfwSetWindowSize %s -> %dx%d",
+	    TkWlGetWindowSize(wlWindow, &oldW, &oldH);
+	    DEBUG_LOG("ApplyPendingGeometry: TkWlSetWindowSize %s -> %dx%d",
 		Tk_PathName(winPtr), tw, th);
-	    glfwSetWindowSize(glfwWindow, tw, th);
+	    TkWlSetWindowSize(wlWindow, tw, th);
 
-	    if (glfwGetWindowAttrib(glfwWindow, GLFW_VISIBLE)) {
-		TkWaylandPresentWindow(glfwWindow);
-		TkWaylandWaitForWindowSize(glfwWindow, tw, th);
-		glfwGetWindowSize(glfwWindow, &newW, &newH);
+	    if (TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_VISIBLE)) {
+		TkWaylandPresentWindow(wlWindow);
+		TkWaylandWaitForWindowSize(wlWindow, tw, th);
+		TkWlGetWindowSize(wlWindow, &newW, &newH);
 		/*
-		 * glfwSetWindowSize is asynchronous.  If the compositor has not
-		 * configured the window yet, glfwGetWindowSize still returns the
+		 * TkWlSetWindowSize is asynchronous.  If the compositor has not
+		 * configured the window yet, TkWlGetWindowSize still returns the
 		 * size from *before* the request.  Only believe it when it really
 		 * changed; otherwise keep the size we asked for and let the
 		 * framebuffer-size callback correct it.  Writing the old size
@@ -6275,14 +6346,14 @@ CancelGeometryUpdate(
  *
  * UpdateGeometryInfo --
  *
- *	Run as an idle task to set the size of a toplevel's glfwWindow
+ *	Run as an idle task to set the size of a toplevel's wlWindow
  *      to match the size expected by Tk.  Calls ApplyPendingGeometry.
  *
  * Results:
  *	None.
  *
  * Side effects:
- *	Updates window size and position via GLFW. (Although GLFW
+ *	Updates window size and position through the Wayland client. (Although Wayland
  *      is not allowed to actually change the position.)
  *
  *----------------------------------------------------------------------
@@ -6295,8 +6366,8 @@ UpdateGeometryInfo(
 {
     TkWindow *winPtr = (TkWindow *)clientData;
     WmInfo   *wmPtr;
-    GLFWwindow *glfwWindow;
-    glfwTkInfo *infoPtr;
+    TkWlWindow *wlWindow;
+    TkWlInfo *infoPtr;
 
     /*
      * This idle call can fire re-entrantly: TkWaylandSyncMenubarGeometry()
@@ -6326,32 +6397,32 @@ UpdateGeometryInfo(
     }
 
     /*
-     * Likewise, the toplevel's GLFW window (and glfwTkInfo) may already
+     * Likewise, the toplevel's Wayland window (and TkWlInfo) may already
      * have been torn down by the time we get here via the reentrant path
      * described above, even if TK_ALREADY_DEAD hasn't been observed yet.
      * Guard against a NULL infoPtr before dereferencing it.
      */
-    glfwWindow = TkWaylandGetGLFWwindow(winPtr);
-    infoPtr = glfwWindow ? glfwGetWindowUserPointer(glfwWindow) : NULL;
+    wlWindow = TkWaylandGetWlWindow(winPtr);
+    infoPtr = wlWindow ? TkWlGetWindowUserPointer(wlWindow) : NULL;
     if (infoPtr == NULL) {
-	DEBUG_LOG("UpdateGeometryInfo: no glfwTkInfo (window torn down), skipping");
+	DEBUG_LOG("UpdateGeometryInfo: no TkWlInfo (window torn down), skipping");
 	return;
     }
 
     if (GetOverridePopup(winPtr) != NULL) {
 	/*
-	 * The GLFW window of an override-redirect toplevel is never shown, so
+	 * The Wayland window of an override-redirect toplevel is never shown, so
 	 * do not wait for it to become visible.
 	 */
 	wmPtr->flags &= ~WM_UPDATE_PENDING;
 	ApplyPendingGeometry(winPtr);
 	return;
     }
-    if (!glfwGetWindowAttrib(glfwWindow, GLFW_VISIBLE)
+    if (!TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_VISIBLE)
 	    && (infoPtr->flags & TKWL_SHOWN)) {
 	/*
 	 * A window which has been shown before and is now hidden (e.g.
-	 * withdrawn) can be resized: GLFW keeps the size and uses it when the
+	 * withdrawn) can be resized: the client keeps the size and uses it when the
 	 * window is shown again.  As on X11, resize it now, so that its
 	 * children are laid out for the new size.
 	 */
@@ -6364,12 +6435,12 @@ UpdateGeometryInfo(
 	ApplyPendingGeometry(winPtr);
 	return;
     }
-    if (!glfwGetWindowAttrib(glfwWindow, GLFW_VISIBLE)) {
+    if (!TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_VISIBLE)) {
 	/* Newly created windows are hidden until they are first shown.  If a
 	 * window is resized before it has been shown, the missing window
 	 * decorations trigger a wayland error which resets the size back to
 	 * the last successful size, which will be its initial size, 200x200.
-	 * So we wait until GLFW reports the window as visible, which happens
+	 * So we wait until the client reports the window as visible, which happens
 	 * when the compositor has configured it.  Do not wait for the focus:
 	 * the compositor may never give it (no keyboard, or focus stealing
 	 * prevention).
@@ -6396,8 +6467,8 @@ UpdateGeometryInfo(
     }
 
     /* Don't proceed if window isn't ready. */
-    if (glfwWindow == NULL || wmPtr->withdrawn) {
-	DEBUG_LOG("UpdateGeometryInfo: No glfw window");
+    if (wlWindow == NULL || wmPtr->withdrawn) {
+	DEBUG_LOG("UpdateGeometryInfo: No Wayland window");
         return;
     }
 
@@ -6440,7 +6511,7 @@ UpdateHints(TkWindow *winPtr)
  *	None.
  *
  * Side effects:
- *	Calls glfwSetWindowSizeLimits and glfwSetWindowAspectRatio.
+ *	Calls TkWlSetWindowSizeLimits and TkWlSetWindowAspectRatio.
  *
  *----------------------------------------------------------------------
  */
@@ -6449,8 +6520,8 @@ static void
 UpdateSizeHints(TkWindow *winPtr)
 {
     WmInfo *wmPtr = (WmInfo *)winPtr->wmInfoPtr;
-    GLFWwindow *glfwWindow = TkWaylandGetGLFWwindow(winPtr);
-    if (glfwWindow == NULL) {
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
+    if (wlWindow == NULL) {
 	return;
     }
 
@@ -6477,12 +6548,12 @@ UpdateSizeHints(TkWindow *winPtr)
 	}
     }
 
-    glfwSetWindowSizeLimits(glfwWindow, minW, minH,
-	 (maxW > 0) ? maxW : GLFW_DONT_CARE,
-	 (maxH > 0) ? maxH : GLFW_DONT_CARE);
+    TkWlSetWindowSizeLimits(wlWindow, minW, minH,
+	 (maxW > 0) ? maxW : TKWL_DONT_CARE,
+	 (maxH > 0) ? maxH : TKWL_DONT_CARE);
 
     if (wmPtr->sizeHintsFlags & WM_PAspect) {
-        glfwSetWindowAspectRatio(glfwWindow,
+        TkWlSetWindowAspectRatio(wlWindow,
 	    wmPtr->minAspect.x, wmPtr->minAspect.y);
     }
 }
@@ -6498,7 +6569,7 @@ UpdateSizeHints(TkWindow *winPtr)
  *	None.
  *
  * Side effects:
- *	Calls glfwSetWindowTitle.
+ *	Calls TkWlSetWindowTitle.
  *
  *----------------------------------------------------------------------
  */
@@ -6508,9 +6579,9 @@ UpdateTitle(TkWindow *winPtr)
 {
     WmInfo     *wmPtr   = (WmInfo *)winPtr->wmInfoPtr;
     const char *title   = wmPtr->title ? wmPtr->title : winPtr->nameUid;
-    GLFWwindow *glfwWin = TkWaylandGetGLFWwindow(winPtr);
-    if (glfwWin)
-        glfwSetWindowTitle(glfwWin, title);
+    TkWlWindow *wlWin = TkWaylandGetWlWindow(winPtr);
+    if (wlWin)
+        TkWlSetWindowTitle(wlWin, title);
 }
 
 /*
@@ -6559,9 +6630,9 @@ UpdatePhotoIcon(TCL_UNUSED(TkWindow *))
 static void
 UpdateVRootGeometry(WmInfo *wmPtr)
 {
-    GLFWmonitor *monitor = glfwGetPrimaryMonitor();
+    TkWlOutput *monitor = TkWlGetPrimaryMonitor();
     if (monitor != NULL) {
-        const GLFWvidmode *mode = glfwGetVideoMode(monitor);
+        const TkWlVidMode *mode = TkWlGetVideoMode(monitor);
         if (TkWaylandGetScreenSize(&wmPtr->vRootX, &wmPtr->vRootY,
 		&wmPtr->vRootWidth, &wmPtr->vRootHeight, NULL, NULL)) {
 	    /* All outputs, in the same units as the window sizes. */
@@ -6571,13 +6642,13 @@ UpdateVRootGeometry(WmInfo *wmPtr)
 	    float scale = 1.0f;
 
 	    /* The mode is in physical pixels, and the scale is rounded up. */
-	    glfwGetMonitorContentScale(monitor, &scale, NULL);
+	    TkWlGetMonitorContentScale(monitor, &scale, NULL);
 	    if (scale < 1.0f) {
 		scale = 1.0f;
 	    }
             wmPtr->vRootWidth  = (int) (mode->width / scale);
             wmPtr->vRootHeight = (int) (mode->height / scale);
-            glfwGetMonitorPos(monitor, &wmPtr->vRootX, &wmPtr->vRootY);
+            TkWlGetMonitorPos(monitor, &wmPtr->vRootX, &wmPtr->vRootY);
             return;
         }
     }
@@ -6598,7 +6669,7 @@ UpdateVRootGeometry(WmInfo *wmPtr)
  *	(where the panels are), so the whole screen is used, as in other
  *	toolkits.
  *
- *	GLFW reports video modes and work areas in physical pixels, and only
+ *	wl_output reports video modes and work areas in physical pixels, and only
  *	the integer scale of the output, so the logical size of the output is
  *	taken from xdg-output (TkWaylandGetScreenSize) if possible.
  *
@@ -6618,9 +6689,9 @@ GetUsableScreenSize(
     int *widthPtr,
     int *heightPtr)
 {
-    GLFWmonitor *monitor = glfwGetPrimaryMonitor();
-    GLFWwindow *glfwWindow = (winPtr != NULL)
-	    ? TkWaylandGetGLFWwindow(winPtr) : NULL;
+    TkWlOutput *monitor = TkWlGetPrimaryMonitor();
+    TkWlWindow *wlWindow = (winPtr != NULL)
+	    ? TkWaylandGetWlWindow(winPtr) : NULL;
     int w = 0, h = 0, modeW = 0, modeH = 0, vx, vy;
 
     if (monitor == NULL) {
@@ -6628,7 +6699,7 @@ GetUsableScreenSize(
     }
 
     {
-	const GLFWvidmode *mode = glfwGetVideoMode(monitor);
+	const TkWlVidMode *mode = TkWlGetVideoMode(monitor);
 
 	if (mode != NULL) {
 	    modeW = mode->width;
@@ -6637,7 +6708,7 @@ GetUsableScreenSize(
     }
 
     /*
-     * Wayland clients get no work area: GLFW reports the whole output, in
+     * Wayland clients get no work area: the client reports the whole output, in
      * physical pixels, like the video mode.  Use the logical size of all
      * outputs (as on X11), the units of the window sizes.
      */
@@ -6645,13 +6716,11 @@ GetUsableScreenSize(
 	modeW = w;
 	modeH = h;
     } else {
-#if GLFW_VERSION_MAJOR > 3 || (GLFW_VERSION_MAJOR == 3 && GLFW_VERSION_MINOR >= 3)
-	glfwGetMonitorWorkarea(monitor, NULL, NULL, &w, &h);
-#endif
+	TkWlGetMonitorWorkarea(monitor, NULL, NULL, &w, &h);
 	float scale = 1.0f;
 
 	/* Physical pixels; the scale is rounded up. */
-	glfwGetMonitorContentScale(monitor, &scale, NULL);
+	TkWlGetMonitorContentScale(monitor, &scale, NULL);
 	if (scale > 1.0f) {
 	    w = (int) (w / scale);
 	    h = (int) (h / scale);
@@ -6679,7 +6748,7 @@ GetUsableScreenSize(
      * only a fixed allowance for the title bar;  the shadows and borders
      * are outside the window geometry.
      *
-     * For decorations drawn by the compositor use the frame size GLFW
+     * For decorations drawn by the compositor use the frame size the client
      * reports.
      */
 
@@ -6687,8 +6756,8 @@ GetUsableScreenSize(
 	int left = 0, top = 0, right = 0, bottom = 0;
 
 	if (tkWaylandServerDecorations) {
-	    if (glfwWindow != NULL) {
-		glfwGetWindowFrameSize(glfwWindow, &left, &top, &right,
+	    if (wlWindow != NULL) {
+		TkWlGetWindowFrameSize(wlWindow, &left, &top, &right,
 			&bottom);
 	    }
 	} else {
@@ -6768,7 +6837,7 @@ ClampToScreen(
  *
  * WaitForMapNotify --
  *
- *	No-op on Wayland (GLFW visibility is synchronous).
+ *	No-op on Wayland (window visibility is synchronous).
  *
  * Results:
  *	None.
@@ -6784,7 +6853,7 @@ WaitForMapNotify(
 		 TCL_UNUSED(TkWindow *),
 		 TCL_UNUSED(int))
 {
-    /* No-op: GLFW visibility is synchronous. */
+    /* No-op: window visibility is synchronous. */
 }
 
 /*
@@ -6992,15 +7061,15 @@ WmWaitMapProc(
 /*
  *----------------------------------------------------------------------
  *
- * WindowToGLFW --
+ * WindowToWl --
  *
- *	Helper function to find a GLFWwindow from an opaque Window handle.
+ *	Helper function to find a TkWlWindow from an opaque Window handle.
  *	A Window in this port is either:
- *  (a) a GLFWwindow pointer cast to Window (toplevel), or
+ *  (a) a TkWlWindow pointer cast to Window (toplevel), or
  *  (b) a synthetic child-window ID produced in Tk_MakeWindow.
  *
  * Results:
- *	Pointer to the associated GLFWwindow, or NULL if not found.
+ *	Pointer to the associated TkWlWindow, or NULL if not found.
  *
  * Side effects:
  *	None.
@@ -7008,14 +7077,14 @@ WmWaitMapProc(
  *----------------------------------------------------------------------
  */
 
-static GLFWwindow *
-WindowToGLFW(
+static TkWlWindow *
+WindowToWl(
     Window window)
 {
     if (window == None) {
         return NULL;
     }
-    return TkWaylandGetGLFWwindowFromDrawable((Drawable)window);
+    return TkWaylandGetWlWindowFromDrawable((Drawable)window);
 }
 
 /*
@@ -7032,14 +7101,14 @@ WindowToGLFW(
  * XCreateWindow --
  *
  *	Full Xlib window-creation entry point.
- *	In this port every window ultimately corresponds to a GLFW
- *	window (toplevel) or shares a parent's GLFW window (child).
+ *	In this port every window ultimately corresponds to a Wayland
+ *	window (toplevel) or shares a parent's Wayland window (child).
  *
  * Results:
  *	No-op on Wayland.
  *
  * Side effects:
- *	Creates a GLFW window when parent is the root window.
+ *	Creates a Wayland window when parent is the root window.
  *
  *----------------------------------------------------------------------
  */
@@ -7174,7 +7243,7 @@ ExposeVacatedArea(
  *
  * XDestroyWindow --
  *
- *	Destroy a window. The GLFW surface is torn down elsewhere; here we
+ *	Destroy a window. The Wayland surface is torn down elsewhere; here we
  *	only clean up the generic pointer module's per-window state.
  *
  * Results:
@@ -7213,14 +7282,14 @@ XDestroyWindow(
  * XDestroySubwindows --
  *
  *	Destroy all direct subwindows of window.
- *	In this port child windows do not own independent GLFW windows,
+ *	In this port child windows do not own independent Wayland windows,
  *	so this is a no-op that still returns Success for compatibility.
  *
  * Results:
  *	Success.
  *
  * Side effects:
- *	None (child windows share the parent's GLFW window).
+ *	None (child windows share the parent's Wayland window).
  *
  *----------------------------------------------------------------------
  */
@@ -7230,7 +7299,7 @@ XDestroySubwindows(
     TCL_UNUSED(Display *),
     TCL_UNUSED(Window))
 {
-    /* Child windows share the parent GLFW context - nothing to destroy. */
+    /* Child windows share the parent GL context - nothing to destroy. */
     return Success;
 }
 
@@ -7258,7 +7327,7 @@ XMapWindow(
 {
     TkWindow *winPtr = (TkWindow *) Tk_IdToWindow(display, window);
     TkWindow *topPtr;
-    glfwTkInfo *infoPtr;
+    TkWlInfo *infoPtr;
 
     DEBUG_LOG("XMapWindow: %s", Tk_PathName(winPtr));
 
@@ -7281,9 +7350,9 @@ XMapWindow(
     }
     if (topPtr != NULL) {
         if (topPtr->privatePtr != NULL
-                && topPtr->privatePtr->glfwWindow != NULL) {
-            infoPtr = (glfwTkInfo *)glfwGetWindowUserPointer(
-                topPtr->privatePtr->glfwWindow);
+                && topPtr->privatePtr->wlWindow != NULL) {
+            infoPtr = (TkWlInfo *)TkWlGetWindowUserPointer(
+                topPtr->privatePtr->wlWindow);
             if (infoPtr != NULL) {
                 infoPtr->flags |= TKWL_NEEDS_DISPLAY;
                 infoPtr->flags &= ~TKWL_EARLY_EXPOSE_QUEUED;
@@ -7325,7 +7394,7 @@ XMapWindow(
  *	Success.
  *
  * Side effects:
- *	Shows and focuses the GLFW window.
+ *	Shows and focuses the Wayland window.
  *
  *----------------------------------------------------------------------
  */
@@ -7335,17 +7404,17 @@ XMapRaised(
     TCL_UNUSED(Display *),
     Window window)
 {
-    GLFWwindow *gw = WindowToGLFW(window);
+    TkWlWindow *gw = WindowToWl(window);
 
-    if (IsOverrideGLFW(gw)) {
+    if (IsOverrideWl(gw)) {
 	/* Never show the hidden window of a popup; stack the popup. */
 	RaiseOverridePopup(TkWaylandGetTkWindow(gw));
 	return Success;
     }
     if (gw != NULL) {
-        glfwShowWindow(gw);
+        TkWlShowWindow(gw);
 	/* This does nothing in Wayland, except generate an error message. */
-        glfwFocusWindow(gw);
+        TkWlFocusWindow(gw);
     }
 
     return Success;
@@ -7624,7 +7693,7 @@ XMoveResizeWindow(
  *	Success.
  *
  * Side effects:
- *	May move and/or resize the GLFW window.
+ *	May move and/or resize the Wayland window.
  *
  *----------------------------------------------------------------------
  */
@@ -7636,7 +7705,7 @@ XConfigureWindow(
     unsigned int    value_mask,
     XWindowChanges *values)
 {
-    GLFWwindow *gw = WindowToGLFW(window);
+    TkWlWindow *gw = WindowToWl(window);
     int         w  = -1, h  = -1;
     int         resizeNeeded = 0;
 
@@ -7644,18 +7713,18 @@ XConfigureWindow(
         return Success;
     }
 
-    /* Collect the current GLFW state to fill in un-specified fields. */
-    glfwGetWindowSize(gw, &w, &h);
+    /* Collect the current window state to fill in un-specified fields. */
+    TkWlGetWindowSize(gw, &w, &h);
 
     if (value_mask & CWWidth)  { w = values->width;  resizeNeeded = 1; }
     if (value_mask & CWHeight) { h = values->height; resizeNeeded = 1; }
 
-    /* CWBorderWidth: recorded for Tk bookkeeping; no GLFW equivalent. */
+    /* CWBorderWidth: recorded for Tk bookkeeping; no Wayland equivalent. */
     /* CWSibling / CWStackMode: compositor-controlled; ignore. */
 
     if (resizeNeeded) {
-	DEBUG_LOG("XConfigureWindow: calling glfwSetWindowSize -> %dx%d", w, h);
-        glfwSetWindowSize(gw, w, h);
+	DEBUG_LOG("XConfigureWindow: calling TkWlSetWindowSize -> %dx%d", w, h);
+        TkWlSetWindowSize(gw, w, h);
     }
 
     return Success;
@@ -7667,7 +7736,7 @@ XConfigureWindow(
  * XSetWindowBorderWidth --
  *
  *	Change a window's border width.
- *	NanoVG handles border drawing; the GLFW border is the window
+ *	NanoVG handles border drawing; the Wayland border is the window
  *	decoration managed by the compositor.  We accept this call for
  *	Xlib compatibility but take no action.
  *
@@ -7697,14 +7766,14 @@ XSetWindowBorderWidth(
  * XRaiseWindow --
  *
  *	Raise a window to the top of the stack.
- *	GLFW exposes glfwFocusWindow which brings the window to the
+ *	The client has TkWlFocusWindow which brings the window to the
  *	front on most Wayland compositors.
  *
  * Results:
  *	Success.
  *
  * Side effects:
- *	Focuses / raises the GLFW window.
+ *	Focuses / raises the Wayland window.
  *
  *----------------------------------------------------------------------
  */
@@ -7714,14 +7783,14 @@ XRaiseWindow(
     TCL_UNUSED(Display *),
     Window window)
 {
-    GLFWwindow *gw = WindowToGLFW(window);
+    TkWlWindow *gw = WindowToWl(window);
 
-    if (IsOverrideGLFW(gw)) {
+    if (IsOverrideWl(gw)) {
 	RaiseOverridePopup(TkWaylandGetTkWindow(gw));
 	return Success;
     }
     if (gw != NULL) {
-        glfwFocusWindow(gw);
+        TkWlFocusWindow(gw);
     }
 
     return Success;
@@ -7838,11 +7907,11 @@ XRestackWindows(
 
     /* Raise each window in order; the compositor may or may not honor this. */
     for (i = 0; i < nwindows; i++) {
-        GLFWwindow *gw = WindowToGLFW(windows[i]);
-        if (IsOverrideGLFW(gw)) {
+        TkWlWindow *gw = WindowToWl(windows[i]);
+        if (IsOverrideWl(gw)) {
             RaiseOverridePopup(TkWaylandGetTkWindow(gw));
         } else if (gw != NULL) {
-            glfwFocusWindow(gw);
+            TkWlFocusWindow(gw);
         }
     }
 
@@ -7855,8 +7924,8 @@ XRestackWindows(
  * XChangeWindowAttributes --
  *
  *	Change one or more window attributes.
- *	We handle override-redirect (GLFW DECORATED hint) and the
- *	always-on-top semantic (GLFW FLOATING hint).  Other attributes
+ *	We handle override-redirect (TKWL_ATTR_DECORATED) and the
+ *	always-on-top semantic (TKWL_ATTR_FLOATING).  Other attributes
  *	such as background pixel, event mask, etc. are accepted
  *	silently; they are managed by Tk's own machinery or are not
  *	meaningful in Wayland.
@@ -7865,7 +7934,7 @@ XRestackWindows(
  *	Success.
  *
  * Side effects:
- *	May change GLFW window attributes.
+ *	May change Wayland window attributes.
  *
  *----------------------------------------------------------------------
  */
@@ -7880,26 +7949,26 @@ XChangeWindowAttributes(
 
     DEBUG_LOG("XChangeWindowAttributes: valuemask=0x%lx", valuemask);
     fflush(stderr);
-    GLFWwindow *gw;
+    TkWlWindow *gw;
 
     if (attributes == NULL) {
         return Success;
     }
 
-    gw = WindowToGLFW(window);
+    gw = WindowToWl(window);
     if (gw == NULL) {
         return Success;
     }
 
     if (valuemask & CWOverrideRedirect) {
-        glfwSetWindowAttrib(gw, GLFW_DECORATED,
-            attributes->override_redirect ? GLFW_FALSE : GLFW_TRUE);
+        TkWlSetWindowAttrib(gw, TKWL_ATTR_DECORATED,
+            attributes->override_redirect ? 0 : 1);
     }
 
     /*
      * CWCursor is handled by UpdateCursor in tkPointer.c via TkpSetCursor.
      * CWBackPixel, CWBorderPixel, CWEventMask, CWColormap -
-     * all are maintained by Tk's own attribute tables; no GLFW action.
+     * all are maintained by Tk's own attribute tables; no Wayland action.
      */
 
     return Success;
@@ -7912,7 +7981,7 @@ XChangeWindowAttributes(
  *
  *	Set the window background pixel.
  *	Background painting is done by NanoVG during drawing; we store
- *	no per-window background in GLFW.  Accept and return Success.
+ *	no per-window background on Wayland.  Accept and return Success.
  *
  * Results:
  *	Success.
@@ -7929,7 +7998,7 @@ XSetWindowBackground(
     TCL_UNUSED(Window),
     TCL_UNUSED(unsigned long))
 {
-    /* Background is drawn via NanoVG; no GLFW action needed. */
+    /* Background is drawn via NanoVG; no Wayland action needed. */
     return Success;
 }
 
@@ -8020,7 +8089,7 @@ XSetWindowBorderPixmap(
  * XSetInputFocus --
  *
  *	Set keyboard input focus to a window.
- *	GLFW's glfwFocusWindow requests focus from the compositor; the
+ *	TkWlFocusWindow requests focus from the compositor; the
  *	Wayland protocol makes no guarantee that the compositor will
  *	honor the request.
  *
@@ -8028,7 +8097,7 @@ XSetWindowBorderPixmap(
  *	Success.
  *
  * Side effects:
- *	Requests GLFW window focus.
+ *	Requests Wayland window focus.
  *
  *----------------------------------------------------------------------
  */
@@ -8040,15 +8109,15 @@ XSetInputFocus(
     TCL_UNUSED(int),    /* revert_to */
     TCL_UNUSED(Time))   /* time      */
 {
-    GLFWwindow *gw;
+    TkWlWindow *gw;
 
     if (focus == None || focus == PointerRoot) {
         return Success;
     }
 
-    gw = WindowToGLFW(focus);
-    if (gw != NULL && !IsOverrideGLFW(gw)) {
-        glfwFocusWindow(gw);
+    gw = WindowToWl(focus);
+    if (gw != NULL && !IsOverrideWl(gw)) {
+        TkWlFocusWindow(gw);
     }
 
     /* Wayland focus is async - synthesize so focus -force doesn't hang.
@@ -8073,13 +8142,13 @@ XSetInputFocus(
  * XSetWMName --
  *
  *	Set the WM_NAME property (window title) via an XTextProperty.
- *	We decode the text value and forward it to GLFW.
+ *	We decode the text value and forward it to the compositor.
  *
  * Results:
  *	None.
  *
  * Side effects:
- *	Updates the GLFW window title.
+ *	Updates the Wayland window title.
  *
  *----------------------------------------------------------------------
  */
@@ -8090,20 +8159,20 @@ XSetWMName(
     Window        window,
     XTextProperty *text_prop)
 {
-    GLFWwindow *gw;
+    TkWlWindow *gw;
     const char *title;
 
     if (text_prop == NULL || text_prop->value == NULL) {
         return;
     }
 
-    gw = WindowToGLFW(window);
+    gw = WindowToWl(window);
     if (gw == NULL) {
         return;
     }
 
     title = (const char *)text_prop->value;
-    glfwSetWindowTitle(gw, title);
+    TkWlSetWindowTitle(gw, title);
 }
 
 /*
