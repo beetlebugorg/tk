@@ -26,7 +26,45 @@
     var t = arrow === '→' ? '→ ' + names[i] : '← ' + names[i];
     b.querySelector('.lab').textContent = t; b.setAttribute('aria-label', (arrow === '→' ? 'Next step: ' : 'Previous step: ') + names[i]);
   }
+  // The preview rail: pair 1 of the step (or its example picture, or a note), stacked Before over After.
+  var pvd = JSON.parse((d.getElementById('pvdata') || { textContent: '{}' }).textContent);
+  var rail = d.querySelector('.rail .pv');
+  var tlbar = d.querySelector('.tl');
+  function sizeTl() { d.documentElement.style.setProperty('--tlh', tlbar.offsetHeight + 'px'); }
+  sizeTl(); if (window.ResizeObserver) new ResizeObserver(sizeTl).observe(tlbar);
+  var loaded = {};
+  function pre(f) { if (f && !loaded[f]) { var im = new Image(); im.src = 'img/' + f; loaded[f] = im; } }
+  function preload(i) { [i - 1, i + 1].forEach(function (k) { var st = pvd[ids[k]]; if (!st) return; if (st.ps) { pre(st.ps[0].b); pre(st.ps[0].a); } else pre(st.a); }); }
+  function setImg(fig, f, w, h, dd, alt) {
+    var im = fig.querySelector('img');
+    im.src = 'img/' + f; im.alt = alt;
+    if (dd === 1 || /\.svg$/.test(f)) im.removeAttribute('srcset'); else im.srcset = 'img/' + f + ' ' + dd + 'x';
+    im.width = Math.round(w / dd); im.height = Math.round(h / dd);
+    im.style.maxWidth = 'min(100%, ' + Math.round(w / dd) + 'px)';
+  }
+  function railShow(i, k) {
+    if (!rail) return;
+    var st = pvd[ids[i]]; if (!st) return;
+    var b = rail.querySelector('.pvb'), a = rail.querySelector('.pva'), none = rail.querySelector('.pvnone'), cap = rail.querySelector('.pvcap');
+    rail.classList.remove('fade'); void rail.offsetWidth; if (!still) rail.classList.add('fade');
+    if (st.kind === 'none') { b.hidden = a.hidden = true; none.hidden = false; none.textContent = st.cap; cap.textContent = ''; return; }
+    none.hidden = true;
+    if (st.kind === 'one') {
+      b.hidden = true; a.hidden = false; cap.textContent = st.cap;
+      a.querySelector('.pval').textContent = st.lab; a.querySelector('.anote').hidden = true;
+      setImg(a, st.a, st.w, st.h, st.d, st.cap); return;
+    }
+    var p = st.ps[k || 0];
+    b.hidden = a.hidden = false; cap.textContent = p.cap;
+    a.querySelector('.pval').textContent = 'After'; a.querySelector('.anote').hidden = false;
+    setImg(b, p.b, p.w, p.h, p.d, 'Before: ' + p.cap); setImg(a, p.a, p.w, p.h, p.d, 'After: ' + p.cap);
+  }
+  d.addEventListener('click', function (e) {
+    var bt = e.target.closest && e.target.closest('.pvbtn'); if (!bt) return;
+    railShow(ids.indexOf(bt.dataset.pv), +bt.dataset.k);
+  });
   function show(i, moved) {
+    railShow(i, 0); preload(i);
     steps.forEach(function (s, k) { s.hidden = k !== i; });
     dots.forEach(function (a, k) { if (k === i) a.setAttribute('aria-current', 'step'); else a.removeAttribute('aria-current'); });
     center(dots[i], moved);
@@ -45,7 +83,7 @@
   addEventListener('hashchange', function () { hide(); show(cur(), true); });
   d.addEventListener('keydown', function (e) {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    if (e.target.closest && e.target.closest('input,textarea,select,pre,summary,button')) return;
+    if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
     var i = cur();
     if (e.key === 'ArrowRight') go(i + 1);
     else if (e.key === 'ArrowLeft') go(i - 1);
@@ -100,6 +138,7 @@
     var i = dotAt(e.clientX);
     drag.i = i;
     dots.forEach(function (a, k) { a.classList.toggle('under', k === i); });
+    if (drag.pv !== i) { drag.pv = i; railShow(i, 0); }
     open = null; d.querySelectorAll('.tip').forEach(function (x) { x.hidden = true; });
     showTip(dots[i]);
     e.preventDefault();

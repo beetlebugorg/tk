@@ -61,4 +61,22 @@ img/p31-1-before.png	uber-step-pr30 linux-x86_64, wayland wish, weston headless 
 img/p31-1-after.png	uber-step-pr31 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/menu	29,35,489,649	crop	yes: own capture at scale 2
 img/p32-1-before.png	uber-step-pr31 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,28,394,286	crop	yes: own capture at scale 2
 img/p32-1-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	170,90,548,348	crop	yes: own capture at scale 2
+img/pdone-1-before.png	uber-step-pr12 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,28,678,720	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-1-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,28,678,720	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-2-before.png	uber-step-pr12 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/dark	16,28,654,704	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-2-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/dark	16,28,654,704	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-3-before.png	uber-step-pr12 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/hc	16,28,690,728	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-3-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/hc	16,28,690,728	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-4-before.png	uber-step-pr12 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,28,678,236	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-4-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,28,678,236	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-5-before.png	uber-step-pr12 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,194,404,520	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-5-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,232,404,558	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-6-before.png	uber-step-pr12 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,322,544,450	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-6-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,352,544,480	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-7-before.png	uber-step-pr12 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	24,512,652,678	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-7-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	24,554,652,720	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-8-before.png	uber-step-pr12 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/menu	0,40,720,656	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-8-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/menu	0,40,720,656	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-9-before.png	uber-step-pr12 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/classic	16,28,456,646	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
+img/pdone-9-after.png	uber-step-pr32 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/classic	16,28,456,646	crop (GL screenshot, flipped top to bottom, lossless)	yes: own capture at scale 2
 img/done-modern.png	uber-step-pr22 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,28,678,642	crop	yes: own capture at scale 2
