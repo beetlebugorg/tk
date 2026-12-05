@@ -523,7 +523,7 @@ WAYLAND_OBJS            = \
     tkWayland3D.o tkWaylandAccessibility.o tkWaylandButton.o tkWaylandColor.o \
     tkWaylandConfig.o tkWaylandClipboard.o tkWaylandCursor.o tkWaylandDraw.o \
     tkWaylandEmbed.o tkWaylandFocus.o tkWaylandFont.o tkWaylandGC.o \
-    tkWaylandImage.o tkWaylandKey.o tkWaylandMenu.o tkWaylandMenubu.o \
+    tkWaylandImage.o tkWaylandKey.o tkWaylandMenu.o tkWaylandMenubu.o tkWaylandModern.o \
     tkWaylandMouseEvent.o tkWaylandNotify.o tkWaylandPopup.o tkWaylandRenderCPU.o tkWaylandRenderGL.o tkWaylandRenderNVG.o tkWaylandScale.o \
     tkWaylandScrlbr.o tkWaylandSend.o tkWaylandSubwindows.o \
     tkWaylandSysTray.o tkWaylandXId.o tkWaylandXlib.o tkWaylandWm.o \
@@ -704,7 +704,9 @@ WAYLAND_SRCS = \
     $(WAYLAND_DIR)/tkWaylandCursor.c $(WAYLAND_DIR)/tkWaylandDraw.c \
     $(WAYLAND_DIR)/tkWaylandFocus.c $(WAYLAND_DIR)/tkWaylandFont.c \
     $(WAYLAND_DIR)/tkWaylandGC.c $(WAYLAND_DIR)/tkWaylandImage.c \
-    $(WAYLAND_DIR)/tkWaylandKey.c $(WAYLAND_DIR)/tkWaylandMenu.c $(WAYLAND_DIR)/tkWaylandMenubu.c \
+    $(WAYLAND_DIR)/tkWaylandKey.c $(WAYLAND_DIR)/tkWaylandMenu.c \
+	$(WAYLAND_DIR)/tkWaylandMenubu.c \
+    $(WAYLAND_DIR)/tkWaylandModern.c \
     $(WAYLAND_DIR)/ttkWaylandTheme.c \
     $(WAYLAND_DIR)/tkWaylandMouseEvent.c $(WAYLAND_DIR)/tkWaylandNotify.c $(WAYLAND_DIR)/tkWaylandPopup.c $(WAYLAND_DIR)/tkWaylandRenderCPU.c $(WAYLAND_DIR)/tkWaylandRenderGL.c $(WAYLAND_DIR)/tkWaylandRenderNVG.c \
     $(WAYLAND_DIR)/tkWaylandScale.c  $(WAYLAND_DIR)/tkWaylandScrlbr.c $(WAYLAND_DIR)/tkWaylandSend.c $(WAYLAND_DIR)/tkWaylandSubwindows.c \
@@ -1783,6 +1785,9 @@ ttkWaylandTheme.o: $(WAYLAND_DIR)/ttkWaylandTheme.c
 tkWaylandMenubu.o: $(WAYLAND_DIR)/tkWaylandMenubu.c
 	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandMenubu.c
 
+tkWaylandModern.o: $(WAYLAND_DIR)/tkWaylandModern.c
+	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandModern.c
+
 tkWaylandMouseEvent.o: $(WAYLAND_DIR)/tkWaylandMouseEvent.c
 	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandMouseEvent.c
 
@@ -1995,6 +2000,14 @@ ttkFrame.o: $(TTK_DIR)/ttkFrame.c
 
 ttkImage.o: $(TTK_DIR)/ttkImage.c
 	$(CC) -c $(CC_SWITCHES) $(TTK_DIR)/ttkImage.c
+
+# The rules above name only the source file.  These lines make a change of
+# a header of ttk or of the Wayland port compile the files that use it.
+$(TTK_OBJS): $(TTK_DIR)/ttkTheme.h $(TTK_DIR)/ttkThemeInt.h \
+	$(TTK_DIR)/ttkWidget.h $(TTK_DIR)/ttkManager.h
+$(WAYLAND_PORT_OBJS): $(WAYLAND_DIR)/tkWaylandInt.h $(WAYLAND_DIR)/tkWaylandDisplay.h \
+	$(WAYLAND_DIR)/tkWaylandRender.h $(WAYLAND_DIR)/tkWaylandWm.h \
+	$(WAYLAND_DIR)/tkWaylandPort.h $(WAYLAND_DIR)/tkWaylandDefault.h
 
 ttkInit.o: $(TTK_DIR)/ttkInit.c
 	$(CC) -c $(CC_SWITCHES) $(TTK_DIR)/ttkInit.c
