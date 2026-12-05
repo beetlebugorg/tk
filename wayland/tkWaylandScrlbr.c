@@ -16,6 +16,7 @@
 
 #include "tkInt.h"
 #include "tkScrollbar.h"
+#include "default.h"
 #include "tkWaylandInt.h"
 
 /*
@@ -256,6 +257,98 @@ ScrollbarEventProc(
 }
 
 /*
+ *----------------------------------------------------------------------
+ *
+ * ScrollbarModern --
+ *
+ *	Tells if a scroll bar draws the modern look: the option database
+ *	asks for it, and the script did not set -relief, -borderwidth,
+ *	-background, or -troughcolor.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+ScrollbarModern(
+    TkScrollbar *scrollPtr)
+{
+    Tk_Window tkwin = scrollPtr->tkwin;
+
+    return TkWlModernLook(tkwin)
+	    && TkWlModernIsDefault(tkwin, Tk_NameOfRelief(scrollPtr->relief),
+		    "relief", "Relief", DEF_SCROLLBAR_RELIEF)
+	    && TkWlModernIsDefault(tkwin,
+		    Tcl_GetString(scrollPtr->borderWidthObj), "borderWidth",
+		    "BorderWidth", DEF_SCROLLBAR_BORDER_WIDTH)
+	    && TkWlModernIsDefault(tkwin,
+		    Tk_NameOf3DBorder(scrollPtr->bgBorder), "background",
+		    "Background", NULL)
+	    && TkWlModernIsDefault(tkwin,
+		    Tk_NameOfColor(scrollPtr->troughColorPtr), "troughColor",
+		    "Background", NULL);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * DrawModernScrollbar --
+ *
+ *	Draws a scroll bar with the modern look: the background; a trough
+ *	with round ends while the pointer is over the bar; a thin thumb with
+ *	round ends, wider and darker under the pointer; and no arrows.
+ *	WIDTH is the width of the bar inside its inset.  The geometry is
+ *	that of the classic scroll bar.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+DrawModernScrollbar(
+    TkScrollbar *scrollPtr,
+    Drawable d,
+    int width)
+{
+    Tk_Window tkwin = scrollPtr->tkwin;
+    int hot = (scrollPtr->activeField != 0);
+    int v = scrollPtr->vertical;
+    float in = (float) scrollPtr->inset, w = (float) width;
+    float len = (float) (v ? Tk_Height(tkwin) : Tk_Width(tkwin));
+    float t = (scrollPtr->activeField == SLIDER || hot) ? w * 0.6f : w * 0.45f;
+    float first = (float) scrollPtr->sliderFirst;
+    float last = (float) scrollPtr->sliderLast;
+    TkWlColor bg, thumb, track;
+
+    if (!TkWlModernColor(tkwin, "surroundColor", "SurroundColor", &bg)) {
+	bg = TkWaylandXColorToColor(Tk_3DBorderColor(scrollPtr->bgBorder));
+    }
+    TkWlModernFill(d, 0, 0, (float) Tk_Width(tkwin), (float) Tk_Height(tkwin),
+	    0, &bg, NULL);
+    if (hot && TkWlModernColor(tkwin, "trackColor", "TrackColor", &track)) {
+	/* The trough: round ends, the whole length of the bar. */
+	if (v) {
+	    TkWlModernFill(d, in, in, w, len - 2 * in, w / 2, &track, NULL);
+	} else {
+	    TkWlModernFill(d, in, in, len - 2 * in, w, w / 2, &track, NULL);
+	}
+    }
+    if (t < 4.0f) {
+	t = 4.0f;
+    }
+    if (TkWlModernColor(tkwin,
+	    scrollPtr->activeField == SLIDER ? "thumbHoverColor" : "thumbColor",
+	    scrollPtr->activeField == SLIDER ? "ThumbHoverColor" : "ThumbColor",
+	    &thumb) && last > first) {
+	if (v) {
+	    TkWlModernFill(d, in + (w - t) / 2, first + 1, t,
+		    last - first - 2, t / 2, &thumb, NULL);
+	} else {
+	    TkWlModernFill(d, first + 1, in + (w - t) / 2,
+		    last - first - 2, t, t / 2, &thumb, NULL);
+	}
+    }
+}
+
+/*
  *--------------------------------------------------------------
  *
  * TkpDisplayScrollbar --
@@ -301,6 +394,10 @@ TkpDisplayScrollbar(
     }
 
     Drawable drawable = TkWaylandDrawableForTkWindow(winPtr);
+    if (ScrollbarModern(scrollPtr)) {
+	DrawModernScrollbar(scrollPtr, drawable, width);
+	goto done;
+    }
     Tk_GetPixelsFromObj(NULL, scrollPtr->tkwin, scrollPtr->highlightWidthObj,
 			&highlightWidth);
     if (highlightWidth > 0) {

@@ -23,6 +23,7 @@ namespace eval ttk::theme::modern {
     variable contrast 0		;# 1: the high contrast set
     variable accent {}		;# The accent color of the desktop, or {}
     variable reducedMotion 0	;# 1: the desktop asks for less motion
+    variable fieldPadding 8	;# The padding at the sides of the text of a field
 
     # The palette: one dict of colors for each set.  A color with alpha
     # in ztk is here as the color over the background.  ringwidth and
@@ -420,6 +421,7 @@ proc ttk::theme::modern::color {name} {
 
 proc ttk::theme::modern::Settings {} {
     variable contrast
+    variable fieldPadding
     array set c [Colors]
 
     # The cues of the high contrast set that are not color: a bold label
@@ -498,7 +500,7 @@ proc ttk::theme::modern::Settings {} {
 	    -ringcolor $ring
 
 	foreach style {TEntry TCombobox TSpinbox} {
-	    ttk::style configure $style -padding {8 4} \
+	    ttk::style configure $style -padding [list $fieldPadding 4] \
 		-arrowcolor $c(muted) -background $c(bg) \
 		-bordercolor $c(borderstrong)
 	    ttk::style map $style \
@@ -717,6 +719,7 @@ ttk::theme::modern::BindFocus
 
 proc ttk::theme::modern::Classic {} {
     variable contrast
+    variable fieldPadding
     KeepValues
     array set c [Colors]
     foreach {pattern value} [list \
@@ -738,6 +741,9 @@ proc ttk::theme::modern::Classic {} {
 	    *Entry.background $c(field) \
 	    *Spinbox.background $c(field) \
 	    *Listbox.background $c(field) \
+	    *Listbox.selectBackground $c(accent) \
+	    *Listbox.selectForeground $c(accentfg) \
+	    *Listbox.activeStyle underline \
 	    *Text.background $c(field) \
 	    *Canvas.background $c(field) \
 	    *Button.background $c(field) \
@@ -746,10 +752,26 @@ proc ttk::theme::modern::Classic {} {
 	    *Menu.activeBackground $c(accent) \
 	    *Menu.activeForeground $c(accentfg) \
 	    *modernLook 1 \
+	    *Labelframe.padX 10 \
+	    *Labelframe.padY 6 \
+	    *Text.padX 10 \
+	    *Text.padY 6 \
+	    *fieldInset [expr {$fieldPadding + 1 + $c(ringwidth)
+		    + $c(ringoffset)}] \
 	    *surroundColor $c(bg) \
 	    *borderColor $c(border) \
 	    *controlBorderColor $c(borderstrong) \
+	    *highContrast $contrast \
+	    *accentColor $c(accent) \
+	    *accentForeground $c(accentfg) \
+	    *ringColor $c(ring) \
+	    *hoverColor $c(hover) \
+	    *fieldColor $c(field) \
 	    *chevronColor $c(muted) \
+	    *thumbColor $c(thumb) \
+	    *thumbHoverColor $c(thumbhover) \
+	    *trackColor $c(track) \
+	    *knobColor $c(knob) \
 	    *Menu.selectColor $c(fg) \
 	    *Scrollbar.background $c(thumb) \
 	    *Scrollbar.activeBackground $c(thumbhover) \
@@ -836,7 +858,8 @@ proc ttk::theme::modern::KeepValues {} {
 
 # ttk::theme::modern::RemoveOptions --
 #	Give the keys that Classic added their defaults again: the default
-#	of the class for an option of a widget.
+#	of the class for an option of a widget, and 0 for modernLook and
+#	highContrast, which turn the drawing of the modern look off.
 
 proc ttk::theme::modern::RemoveOptions {} {
     variable added
@@ -848,6 +871,9 @@ proc ttk::theme::modern::RemoveOptions {} {
 		&& [dict exists $classOptions $class $name]} {
 	    set current($key) [dict get $classOptions $class $name]
 	    option add $key $current($key) widgetDefault
+	} elseif {[string match *modernLook $key]
+		|| [string match *highContrast $key]} {
+	    option add $key 0 widgetDefault
 	}
     }
 }
