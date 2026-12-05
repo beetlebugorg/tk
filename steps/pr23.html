@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<script>(function(){var d=document.documentElement;d.classList.add('js');try{var t=localStorage.getItem('tk-theme');if(t==='light'||t==='dark')d.setAttribute('data-theme',t)}catch(e){}})()</script>
 <link rel="stylesheet" href="../site.css">
 </head>
 <body>
@@ -16,6 +17,7 @@
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
 <nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
+<fieldset class="theme"><legend>Theme</legend><label><input type="radio" name="theme" value="light"> Light</label><label><input type="radio" name="theme" value="dark"> Dark</label><label><input type="radio" name="theme" value="auto"> Auto</label></fieldset>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr22.html">← Previous: #22 Modern look and colors</a><a rel="next" href="pr24.html">Next: #24 Clean scroll at scale →</a></nav>
@@ -117,5 +119,9 @@
 <footer class="foot">
 <p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
+<script>(function(){var d=document.documentElement,t='auto';try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}
+document.querySelectorAll('.theme input').forEach(function(r){r.checked=r.value===t;r.addEventListener('change',function(){
+if(r.value==='auto')d.removeAttribute('data-theme');else d.setAttribute('data-theme',r.value);
+try{localStorage.setItem('tk-theme',r.value)}catch(e){}})})})()</script>
 </body>
 </html>
