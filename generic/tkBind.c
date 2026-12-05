@@ -2030,10 +2030,27 @@ Tk_DeleteAllBindings(
     }
 
     /*
-     * Don't forget to clear lookup tables.
+     * Don't forget to clear lookup tables. The key of each list in the
+     * lookup table holds the object, so find the lists of this object
+     * through its pattern sequences. A scan of the whole table would cost
+     * time in proportion to all the bound objects.
      */
 
-    ClearLookupTable(&bindPtr->lookupTables, object);
+    for (psPtr = (PatSeq *)Tcl_GetHashValue(hPtr); psPtr; psPtr = psPtr->ptr.nextObj) {
+	PatternTableKey key;
+	Tcl_HashEntry *listPtr;
+
+	SetupPatternKey(&key, psPtr);
+	listPtr = Tcl_FindHashEntry(&bindPtr->lookupTables.listTable, (char *) &key);
+	if (listPtr) {
+	    PSList *psList = (PSList *)Tcl_GetHashValue(listPtr);
+
+	    PSList_Move(&bindPtr->lookupTables.entryPool, psList);
+	    Tcl_Free(psList);
+	    DEBUG(countListItems -= 1;)
+	    Tcl_DeleteHashEntry(listPtr);
+	}
+    }
     ClearPromotionLists(bindPtr, object);
 
     for (psPtr = (PatSeq *)Tcl_GetHashValue(hPtr); psPtr; psPtr = nextPtr) {
