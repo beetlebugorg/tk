@@ -3719,6 +3719,46 @@ TkWaylandComputeCascadeAnchor(
 /*
  *---------------------------------------------------------------------------
  *
+ * MenuPopupDone, MenuPopupDoneIdle --
+ *
+ *     The compositor closed a menu popup, for example after a click
+ *     outside the menus while they had the grab.  Unpost all the menus,
+ *     at idle time, because the compositor calls this in the middle of a
+ *     dispatch.
+ *
+ * Results:
+ *     None.
+ *
+ * Side effects:
+ *     MenuPopupDone queues MenuPopupDoneIdle once.  MenuPopupDoneIdle unposts
+ *     all the menus.
+ *
+ *---------------------------------------------------------------------------
+ */
+
+static int menuPopupDonePending = 0;
+
+static void
+MenuPopupDoneIdle(
+    TCL_UNUSED(void *))
+{
+    menuPopupDonePending = 0;
+    TkWaylandMenuDismissAll();
+}
+
+static void
+MenuPopupDone(
+    TCL_UNUSED(void *))
+{
+    if (!menuPopupDonePending) {
+        menuPopupDonePending = 1;
+        Tcl_DoWhenIdle(MenuPopupDoneIdle, NULL);
+    }
+}
+
+/*
+ *---------------------------------------------------------------------------
+ *
  * TkWaylandPostMenuAtAnchor --
  *
  *     Core menu posting routine.
@@ -3789,6 +3829,29 @@ TkWaylandPostMenuAtAnchor(
     postY = anchorY + anchorH;
 
     /*
+     * A cascade goes beside the row of its entry in its parent menu, the
+     * top of the menu stack (the callers pop the stack to the parent).
+     * As an xdg_popup, the compositor places it, and flips it to the
+     * left of the parent if there is no room on the right.
+     */
+
+    TkWaylandPopup *parentPopup = NULL;
+    int place = TKWAYLAND_POPUP_BELOW;
+    int ax = anchorX, ay = anchorY, aw = anchorW, ah = anchorH;
+
+    if (!isRoot && menuStackDepth > 0) {
+        MenuStackEntry *pe = &menuStack[menuStackDepth - 1];
+
+        parentPopup = pe->popup;
+        place = TKWAYLAND_POPUP_BESIDE;
+        ax = pe->x;
+        aw = pe->w;
+        ah = 0;
+    }
+    int xdg = (parentPopup && TkWaylandPopupIsXdg(parentPopup))
+            || (isRoot && TkWlGetXdgSurface(gw) != NULL);
+
+    /*
      * Remember the menu's natural (unclamped) height before the popup is
      * shrunk to fit the toplevel below. This is the full scrollable
      * content height; TkWaylandClampPopupGeometry() below turns popupH
@@ -3807,7 +3870,28 @@ TkWaylandPostMenuAtAnchor(
      * final rectangle fits. Note this clamps to a *viewport* height, not
      * necessarily the menu's full content height -- see contentH above.
      */
-    TkWaylandClampPopupGeometry(gw, &postX, &postY, &popupW, &popupH);
+    if (xdg) {
+        /*
+         * An xdg_popup can leave the toplevel: only the output limits its
+         * size.
+         */
+
+        TkWlOutput *output = TkWlGetPrimaryMonitor();
+        int outW = 0, outH = 0;
+
+        float scale = 1.0f;
+
+        TkWlGetMonitorWorkarea(output, NULL, NULL, &outW, &outH);
+        TkWlGetMonitorContentScale(output, &scale, NULL);
+        if (scale > 1.0f) {
+            outW = (int) (outW / scale);
+            outH = (int) (outH / scale);
+        }
+        if (outW > 0 && popupW > outW) popupW = outW;
+        if (outH > 0 && popupH > outH) popupH = outH;
+    } else {
+        TkWaylandClampPopupGeometry(gw, &postX, &postY, &popupW, &popupH);
+    }
 
     DEBUG_LOG("TkWaylandPostMenuAtAnchor: menu=%p, gw=%p, anchor=(%d,%d,%d,%d), size=%dx%d, "
         "post=(%d,%d), isRoot=%d",
@@ -3837,18 +3921,49 @@ TkWaylandPostMenuAtAnchor(
         return TCL_ERROR;
     }
 
-    TkWaylandPopup *popup = TkWaylandSubsurfaceCreate(
-        gw, postX, postY, popupW, popupH);
+    TkWaylandPopup *popup;
+
+    if (xdg) {
+        popup = TkWaylandXdgPopupCreate(gw, parentPopup, place,
+                ax, ay, aw, ah, popupW, popupH,
+                passive ? 0 : TkWlPopupGrabSerial());
+    } else {
+        popup = TkWaylandSubsurfaceCreate(gw, postX, postY, popupW, popupH);
+    }
 
     if (!popup) {
         Tcl_SetObjResult(interp, Tcl_NewStringObj(
             "TkWaylandPostMenuAtAnchor: could not create subsurface", -1));
+    /*
+     * A root menu needs a mapped toplevel under it.  Before the toplevel
+     * of the menu maps, its surface has no role yet: a popup on it would
+     * be a subsurface of a surface that has no buffer, and Weston aborts
+     * on that.  The menu then stays unposted, as if the user closed it.
+     */
+
+    if (isRoot) {
+        Tk_Window owner = Tk_Parent(menuPtr->tkwin);
+
+        while (owner != NULL && !Tk_IsTopLevel(owner)) {
+            owner = Tk_Parent(owner);
+        }
+        if (owner != NULL && !Tk_IsMapped(owner)) {
+            DEBUG_LOG("TkWaylandPostMenuAtAnchor: %s is not mapped",
+                    Tk_PathName(owner));
+            return TCL_OK;
+        }
+    }
+
         return TCL_ERROR;
     }
 
     if (!isRoot && menuStackDepth > 0) {
         TkWaylandSubsurfacePlaceAbove(popup, menuStack[menuStackDepth - 1].popup);
     }
+
+    /* The place that the compositor chose. */
+    TkWaylandPopupGetPosition(popup, &postX, &postY);
+    TkWaylandPopupSetDoneProc(popup, MenuPopupDone, NULL);
 
     TkWindow *menuWin = (TkWindow *)menuPtr->tkwin;
     WmInfo   *wmPtr   = (WmInfo *)menuWin->wmInfoPtr;
@@ -5148,7 +5263,7 @@ TkWaylandMenubarHandleClick(
 
                 pendingRootIsMenubar = 1;
                 TkWaylandPostMenuAtAnchor(menuPtr->interp, cascadePtr,
-                    mePtr->x, wmPtr->menuHeight, 0, 0,
+                    mePtr->x, 0, mePtr->width, wmPtr->menuHeight,
                     cascadeW, cascadeH, /*isRoot=*/1, gw);
 
                 /* Force redraw so the highlight stays visible. */
@@ -6012,7 +6127,7 @@ MenubarPostCascadeAtEntry(
 
     pendingRootIsMenubar = 1;
     TkWaylandPostMenuAtAnchor(menuPtr->interp, cascadePtr,
-        mePtr->x, wmPtr->menuHeight, 0, 0,
+        mePtr->x, 0, mePtr->width, wmPtr->menuHeight,
         cascadeW, cascadeH, /*isRoot=*/1, gw);
 
     return 1;

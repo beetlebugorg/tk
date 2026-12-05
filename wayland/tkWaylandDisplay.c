@@ -41,6 +41,8 @@
 #include <string.h>
 #include <time.h>
 
+static void	FlushLeave(void);
+
 TkWlGlobals tkWl;
 
 /*
@@ -577,6 +579,7 @@ TkWlInit(void)
 	TkWlTerminate();
 	return 0;
     }
+    tkWl.popupQueue = wl_display_create_queue(tkWl.display);
     TkWlDecorationsInit();
     return 1;
 }
@@ -657,6 +660,9 @@ TkWlTerminate(void)
 	wl_compositor_destroy(tkWl.compositor);
     }
     wl_registry_destroy(tkWl.registry);
+    if (tkWl.popupQueue) {
+	wl_event_queue_destroy(tkWl.popupQueue);
+    }
     wl_display_flush(tkWl.display);
     wl_display_disconnect(tkWl.display);
     memset(&tkWl, 0, sizeof(tkWl));
@@ -766,7 +772,11 @@ TkWlPollEvents(void)
 	wl_display_cancel_read(display);
     }
     wl_display_dispatch_pending(display);
+    if (tkWl.popupQueue) {
+	wl_display_dispatch_queue_pending(display, tkWl.popupQueue);
+    }
     TkWlDecorationsDispatch();
+    FlushLeave();
     if (wl_display_get_error(display)) {
 	Tcl_Panic("lost the connection to the Wayland compositor: %s",
 		strerror(wl_display_get_error(display)));
@@ -803,6 +813,15 @@ static struct {
     TkWlWindow *pointerWin;	/* Window under the pointer. */
     uint32_t lastSerial;	/* Serial of the last key or button. */
     uint32_t enterSerial;	/* Serial of the last pointer enter. */
+    uint32_t pressSerial;	/* Serial of the last key or button press. */
+    unsigned buttonsDown;	/* Bit (1 << n) for each held button n. */
+    int keysDown;		/* The number of held keys. */
+    int pointerDx, pointerDy;	/* Offset of the surface under the pointer
+				 * in its window: not 0 on a popup. */
+    TkWlWindow *pointerLeft;	/* Window that the pointer left, until the
+				 * pointer frame or the end of the
+				 * dispatch. */
+    TkWlWindow *keyboardLeft;	/* The same for the keyboard focus. */
     int32_t repeatRate;		/* Repeats per second, 0 for none. */
     int32_t repeatDelay;	/* Milliseconds before the first repeat. */
     uint32_t repeatKey;		/* evdev code of the repeating key. */
@@ -813,7 +832,26 @@ static struct {
     int hasAxis, hasAxis120;
 } seat;
 
+/*
+ * The surfaces of the popups (tkWaylandPopup.c).  An xdg_popup is a
+ * surface of its own, but the window code of Tk sees a popup as a part of
+ * the window that posted it, in the coordinates of that window.  So the
+ * input on a popup surface goes to that window, with the offset of the
+ * popup added.
+ */
+
+#define TKWL_MAX_POPUPS 32
+
+static struct {
+    struct wl_surface *surface;
+    TkWlWindow *win;
+    int x, y;
+} popupRefs[TKWL_MAX_POPUPS];
+static int numPopupRefs = 0;
+
 static void	StopRepeat(void);
+static TkWlWindow *ResolveSurface(struct wl_surface *surface, int *dxPtr,
+		    int *dyPtr);
 static void	CursorsTerminate(void);
 
 /*
@@ -1043,13 +1081,23 @@ KeyboardEnter(
     struct wl_surface *surface,
     TCL_UNUSED(struct wl_array *))
 {
-    TkWlWindow *win = TkWlWindowFromSurface(surface);
+    TkWlWindow *win = ResolveSurface(surface, NULL, NULL);
 
     if (win == NULL) {
 	return;
     }
     seat.lastSerial = serial;
     seat.keyboardWin = win;
+    if (seat.keyboardLeft == win) {
+	/*
+	 * The focus moved between a window and its popup: for Tk the focus
+	 * stays on the window.
+	 */
+
+	seat.keyboardLeft = NULL;
+	return;
+    }
+    FlushLeave();
     if (win->callbacks && win->callbacks->focus) {
 	win->callbacks->focus(win, 1);
     }
@@ -1065,9 +1113,10 @@ KeyboardLeave(
     TkWlWindow *win = seat.keyboardWin;
 
     StopRepeat();
+    seat.keysDown = 0;
     seat.keyboardWin = NULL;
-    if (win && win->callbacks && win->callbacks->focus) {
-	win->callbacks->focus(win, 0);
+    if (win) {
+	seat.keyboardLeft = win;
     }
 }
 
@@ -1085,6 +1134,12 @@ KeyboardKey(
 	    ? TKWL_PRESS : TKWL_RELEASE;
 
     seat.lastSerial = serial;
+    if (action == TKWL_PRESS) {
+	seat.pressSerial = serial;
+	seat.keysDown++;
+    } else if (seat.keysDown > 0) {
+	seat.keysDown--;
+    }
     if (action == TKWL_PRESS) {
 	StopRepeat();
 	if (seat.repeatRate > 0 && xkbState && xkb_keymap_key_repeats(
@@ -1180,16 +1235,32 @@ PointerEnter(
     wl_fixed_t sx,
     wl_fixed_t sy)
 {
-    TkWlWindow *win = TkWlWindowFromSurface(surface);
+    int dx, dy;
+    TkWlWindow *win = ResolveSurface(surface, &dx, &dy);
 
     seat.enterSerial = serial;
     if (win == NULL) {
 	return;
     }
     seat.pointerWin = win;
-    win->cursorX = wl_fixed_to_double(sx);
-    win->cursorY = wl_fixed_to_double(sy);
+    seat.pointerDx = dx;
+    seat.pointerDy = dy;
+    win->cursorX = wl_fixed_to_double(sx) + dx;
+    win->cursorY = wl_fixed_to_double(sy) + dy;
     TkWlApplyCursor(win);
+    if (seat.pointerLeft == win) {
+	/*
+	 * The pointer moved between a window and its popup: for Tk it
+	 * stays in the window, and only moves.
+	 */
+
+	seat.pointerLeft = NULL;
+	if (win->callbacks && win->callbacks->cursorPos) {
+	    win->callbacks->cursorPos(win, win->cursorX, win->cursorY);
+	}
+	return;
+    }
+    FlushLeave();
     if (win->callbacks && win->callbacks->cursorEnter) {
 	win->callbacks->cursorEnter(win, 1);
     }
@@ -1204,13 +1275,18 @@ PointerLeave(
 {
     TkWlWindow *win = seat.pointerWin;
 
-    if (win == NULL || win != TkWlWindowFromSurface(surface)) {
+    /*
+     * The surface is NULL when the client destroyed it, for example a
+     * popup that closed under the pointer.
+     */
+
+    if (win == NULL || (surface != NULL
+	    && win != ResolveSurface(surface, NULL, NULL))) {
 	return;
     }
     seat.pointerWin = NULL;
-    if (win->callbacks && win->callbacks->cursorEnter) {
-	win->callbacks->cursorEnter(win, 0);
-    }
+    seat.buttonsDown = 0;
+    seat.pointerLeft = win;
 }
 
 static void
@@ -1226,8 +1302,8 @@ PointerMotion(
     if (win == NULL) {
 	return;
     }
-    win->cursorX = wl_fixed_to_double(sx);
-    win->cursorY = wl_fixed_to_double(sy);
+    win->cursorX = wl_fixed_to_double(sx) + seat.pointerDx;
+    win->cursorY = wl_fixed_to_double(sy) + seat.pointerDy;
     if (win->callbacks && win->callbacks->cursorPos) {
 	win->callbacks->cursorPos(win, win->cursorX, win->cursorY);
     }
@@ -1245,6 +1321,16 @@ PointerButton(
     TkWlWindow *win = seat.pointerWin;
 
     seat.lastSerial = serial;
+    if (button >= TKWL_BTN_LEFT && button < TKWL_BTN_LEFT + 32) {
+	unsigned bit = 1u << (button - TKWL_BTN_LEFT);
+
+	if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+	    seat.pressSerial = serial;
+	    seat.buttonsDown |= bit;
+	} else {
+	    seat.buttonsDown &= ~bit;
+	}
+    }
     if (win == NULL || button < TKWL_BTN_LEFT
 	    || button > TKWL_BTN_LEFT + TKWL_BUTTON_5) {
 	return;
@@ -1455,6 +1541,204 @@ TkWlSeatForgetWindow(
     if (seat.pointerWin == win) {
 	seat.pointerWin = NULL;
     }
+    if (seat.keyboardLeft == win) {
+	seat.keyboardLeft = NULL;
+    }
+    if (seat.pointerLeft == win) {
+	seat.pointerLeft = NULL;
+    }
+
+    /*
+     * The input on the popups of the window has no window to go to.
+     */
+    {
+	int i = 0;
+
+	while (i < numPopupRefs) {
+	    if (popupRefs[i].win == win) {
+		popupRefs[i] = popupRefs[--numPopupRefs];
+	    } else {
+		i++;
+	    }
+	}
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * FlushLeave --
+ *
+ *	Gives the window that the pointer or the keyboard focus left its
+ *	leave callback.  A leave waits until the end of the dispatch: an
+ *	enter on a popup of the same window in that time cancels it.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Calls the leave callbacks of the window that the pointer left and of
+ *	the window that lost the keyboard focus, and clears both.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+FlushLeave(void)
+{
+    TkWlWindow *win = seat.pointerLeft;
+
+    seat.pointerLeft = NULL;
+    if (win && win->callbacks && win->callbacks->cursorEnter) {
+	win->callbacks->cursorEnter(win, 0);
+    }
+    win = seat.keyboardLeft;
+    seat.keyboardLeft = NULL;
+    if (win && win->callbacks && win->callbacks->focus) {
+	win->callbacks->focus(win, 0);
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * ResolveSurface --
+ *
+ *	The window of a surface: the window itself, or the window that a
+ *	popup belongs to.  *dxPtr and *dyPtr get the offset of the surface
+ *	in the window.
+ *
+ * Results:
+ *	The window, or NULL for a surface of no window.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static TkWlWindow *
+ResolveSurface(
+    struct wl_surface *surface,
+    int *dxPtr,
+    int *dyPtr)
+{
+    int i;
+
+    if (dxPtr) {
+	*dxPtr = 0;
+    }
+    if (dyPtr) {
+	*dyPtr = 0;
+    }
+    if (surface == NULL) {
+	return NULL;
+    }
+    for (i = 0; i < numPopupRefs; i++) {
+	if (popupRefs[i].surface == surface) {
+	    if (dxPtr) {
+		*dxPtr = popupRefs[i].x;
+	    }
+	    if (dyPtr) {
+		*dyPtr = popupRefs[i].y;
+	    }
+	    return popupRefs[i].win;
+	}
+    }
+    return TkWlWindowFromSurface(surface);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlAddPopupSurface, TkWlMovePopupSurface, TkWlRemovePopupSurface --
+ *
+ *	Record the surface of a popup, the window that it belongs to, and
+ *	its place in that window, for the input on it.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Changes the table of the popup surfaces.  TkWlAddPopupSurface does
+ *	nothing when the table is full.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlAddPopupSurface(
+    struct wl_surface *surface,
+    TkWlWindow *win,
+    int x,
+    int y)
+{
+    if (numPopupRefs >= TKWL_MAX_POPUPS) {
+	return;
+    }
+    popupRefs[numPopupRefs].surface = surface;
+    popupRefs[numPopupRefs].win = win;
+    popupRefs[numPopupRefs].x = x;
+    popupRefs[numPopupRefs].y = y;
+    numPopupRefs++;
+}
+
+void
+TkWlMovePopupSurface(
+    struct wl_surface *surface,
+    int x,
+    int y)
+{
+    int i;
+
+    for (i = 0; i < numPopupRefs; i++) {
+	if (popupRefs[i].surface == surface) {
+	    popupRefs[i].x = x;
+	    popupRefs[i].y = y;
+	}
+    }
+}
+
+void
+TkWlRemovePopupSurface(
+    struct wl_surface *surface)
+{
+    int i;
+
+    for (i = 0; i < numPopupRefs; i++) {
+	if (popupRefs[i].surface == surface) {
+	    popupRefs[i] = popupRefs[--numPopupRefs];
+	    return;
+	}
+    }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlPopupGrabSerial --
+ *
+ *	The serial for the grab of a popup: the serial of the press of a
+ *	button or a key that is still held.  0 when no button and no key is
+ *	held, for example when a script posts a menu: then the popup takes
+ *	no grab, because the compositor refuses a grab with no press.
+ *
+ * Results:
+ *	The serial, or 0.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+uint32_t
+TkWlPopupGrabSerial(void)
+{
+    if (seat.buttonsDown == 0 && seat.keysDown == 0) {
+	return 0;
+    }
+    return seat.pressSerial;
 }
 
 /*

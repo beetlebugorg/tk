@@ -956,6 +956,7 @@ TkWlHideWindow(
     wl_surface_commit(win->surface);
     win->visible = 0;
     win->hasBuffer = 0;
+    win->presented = 0;
 }
 
 /*
@@ -1479,6 +1480,39 @@ TkWlWindowFromSurface(
 /*
  *----------------------------------------------------------------------
  *
+ * TkWlGetXdgSurface --
+ *
+ *	The xdg_surface of a toplevel, as the parent of a popup.
+ *
+ * Results:
+ *	The xdg_surface, or NULL if the window is not mapped: the parent of
+ *	an xdg_popup must be mapped.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+struct xdg_surface *
+TkWlGetXdgSurface(
+    TkWlWindow *win)
+{
+    if (win == NULL || !win->visible || !win->presented) {
+	return NULL;
+    }
+    if (win->xdgSurface) {
+	return win->xdgSurface;
+    }
+    if (win->frame) {
+	return libdecor_frame_get_xdg_surface(win->frame);
+    }
+    return NULL;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * EGL --
  *
  *	The current context, the swap of the buffers, and the swap
@@ -1529,6 +1563,8 @@ TkWlNoteCommit(
 {
     if (!HasRole(win)) {
 	win->hasBuffer = 1;
+    } else {
+	win->presented = 1;
     }
 }
 

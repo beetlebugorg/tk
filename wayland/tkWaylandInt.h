@@ -799,6 +799,23 @@ MODULE_SCOPE TkWaylandPopup *TkWaylandSubsurfaceCreate(
     TkWlWindow *parentWin,
     int x, int y, int width, int height);
 
+/*
+ * Create an xdg_popup next to an anchor rectangle of the parent window;
+ * see tkWaylandPopup.c.
+ */
+#define TKWAYLAND_POPUP_AT	0	/* Top left corner at the anchor. */
+#define TKWAYLAND_POPUP_BELOW	1	/* Below the anchor rectangle. */
+#define TKWAYLAND_POPUP_BESIDE	2	/* Right of the anchor rectangle. */
+MODULE_SCOPE TkWaylandPopup *TkWaylandXdgPopupCreate(
+    TkWlWindow *parentWin, TkWaylandPopup *parentPopup, int place,
+    int anchorX, int anchorY, int anchorW, int anchorH,
+    int width, int height, uint32_t grabSerial);
+MODULE_SCOPE void TkWaylandPopupSetDoneProc(TkWaylandPopup *popup,
+    void (*proc)(void *clientData), void *clientData);
+MODULE_SCOPE int TkWaylandPopupIsXdg(TkWaylandPopup *popup);
+MODULE_SCOPE void TkWaylandPopupGetRequest(TkWaylandPopup *popup,
+    int *xOut, int *yOut);
+
 /* Destroy a popup. */
 MODULE_SCOPE void TkWaylandPopupDestroy(TkWaylandPopup *popup);
 

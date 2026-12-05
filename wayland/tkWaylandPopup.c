@@ -1,11 +1,25 @@
 /*
  * tkWaylandPopup.c --
  *
- *	Native Wayland subsurface primitive for Tk using wl_shm.
+ *	Native Wayland popups for Tk using wl_shm.
  *
- *	This module implements a lightweight wrapper around wl_subsurface using
- *	wl_shm for buffer management. It uses a software renderer that renders
- *	to the SHM buffer using NanoVG's GLES3 backend.
+ *	A popup is a wl_surface with wl_shm buffers. It uses a software
+ *	renderer that renders to the SHM buffer using NanoVG's GLES3 backend.
+ *
+ *	Menus and override-redirect toplevels are xdg_popups: the compositor
+ *	places them with an xdg_positioner, relative to an anchor rectangle
+ *	in the parent, and flips or slides them so that they stay on the
+ *	output.  So they can leave the window that posted them.  A menu that
+ *	the user posts with a press takes a grab: the compositor gives it the
+ *	input and sends popup_done when the user clicks outside it.  The xdg
+ *	objects of the popups use a queue of their own (tkWl.popupQueue), so
+ *	that a new popup can wait for its first configure without a dispatch
+ *	of the input of the windows.  The input on a popup goes to the
+ *	window that posted it, in the coordinates of that window
+ *	(TkWlAddPopupSurface).
+ *
+ *	A popup on a window that is not mapped, and the menubar, which is a
+ *	part of its window, are wl_subsurfaces of the window.
  *
  * Copyright © 2026 Kevin Walzer
  * Copyright © 2026 Marc Culler
@@ -24,6 +38,7 @@
 #include "tkWaylandInt.h"
 #include <wayland-client.h>
 #include <wayland-util.h>
+#include "xdg-shell-client-protocol.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -112,6 +127,23 @@ struct TkWaylandPopup {
     int                    drawBorder;
     unsigned char          borderR, borderG, borderB, borderA;
     int                    drawShadow;
+
+    /*
+     * xdg_popup.  x and y above are the place in the parent window that
+     * the last configure gave.
+     */
+    struct xdg_surface    *xdgSurface;
+    struct xdg_popup      *xdgPopup;
+    TkWaylandPopup        *parentPopup;  /* Parent popup, or NULL when the
+					  * parent is the window. */
+    int                    place;        /* TKWAYLAND_POPUP_*. */
+    int                    anchorX, anchorY, anchorW, anchorH;
+					 /* Anchor rectangle in the window. */
+    uint32_t               grabSerial;   /* 0 for no grab. */
+    int                    configured;   /* 1 after the first configure. */
+    int                    dismissed;    /* 1 after popup_done. */
+    void                 (*doneProc)(void *clientData);
+    void                  *doneData;
 };
 
 /* Global state for this module. */
@@ -137,6 +169,9 @@ static struct {
 
 static struct wl_surface *TkWaylandPopupGetWLSurface(TkWlWindow *window);
 static int TkWaylandPopupBindGlobals(void);
+static int MakeXdgRole(TkWaylandPopup *popup);
+static void DestroyXdgRole(TkWaylandPopup *popup);
+static void RemapXdgRole(TkWaylandPopup *popup);
 static SoftRenderer* TkWaylandPopupCreateRenderer(int width, int height);
 static void TkWaylandPopupDestroyRenderer(SoftRenderer *renderer);
 static void TkWaylandPopupRendererClear(SoftRenderer *renderer,
@@ -656,6 +691,11 @@ TkWaylandPopupAttachBuffer(
         return 0;
     }
 
+    if (popup->xdgSurface && !popup->configured) {
+	/* A buffer before the first configure is a protocol error. */
+	return 0;
+    }
+
     /* Attach the buffer to the surface. */
     wl_surface_attach(popup->surface, buffer->buffer, 0, 0);
     wl_surface_damage(popup->surface, 0, 0, popup->width, popup->height);
@@ -948,6 +988,450 @@ TkWaylandSubsurfaceCreate(
 
 /*
  *----------------------------------------------------------------------
+ * The xdg_popup role --
+ *
+ *     XdgSurfaceConfigure acknowledges a configure.  XdgPopupConfigure
+ *     records the place that the compositor chose, relative to the
+ *     parent, and XdgPopupDone records that the compositor closed the
+ *     popup, for example after a click outside a popup with a grab.
+ *----------------------------------------------------------------------
+ */
+
+static void
+XdgSurfaceConfigure(
+    void *data,
+    struct xdg_surface *xdgSurface,
+    uint32_t serial)
+{
+    TkWaylandPopup *popup = (TkWaylandPopup *) data;
+
+    xdg_surface_ack_configure(xdgSurface, serial);
+    popup->configured = 1;
+}
+
+static const struct xdg_surface_listener xdgSurfaceListener = {
+    .configure = XdgSurfaceConfigure
+};
+
+static void
+XdgPopupConfigure(
+    void *data,
+    TCL_UNUSED(struct xdg_popup *),
+    int32_t x,
+    int32_t y,
+    TCL_UNUSED(int32_t),	/* width */
+    TCL_UNUSED(int32_t))	/* height */
+{
+    TkWaylandPopup *popup = (TkWaylandPopup *) data;
+
+    popup->x = x + (popup->parentPopup ? popup->parentPopup->x : 0);
+    popup->y = y + (popup->parentPopup ? popup->parentPopup->y : 0);
+    TkWlMovePopupSurface(popup->surface, popup->x, popup->y);
+    DEBUG_LOG("XdgPopupConfigure: %p at (%d,%d)", (void *) popup,
+	    popup->x, popup->y);
+}
+
+static void
+XdgPopupDone(
+    void *data,
+    TCL_UNUSED(struct xdg_popup *))
+{
+    TkWaylandPopup *popup = (TkWaylandPopup *) data;
+
+    popup->dismissed = 1;
+    if (popup->doneProc) {
+	popup->doneProc(popup->doneData);
+    }
+}
+
+static const struct xdg_popup_listener xdgPopupListener = {
+    .configure = XdgPopupConfigure,
+    .popup_done = XdgPopupDone
+};
+
+/*
+ *----------------------------------------------------------------------
+ * MakeXdgRole --
+ *
+ *     Gives the surface of a popup the role of an xdg_popup, with a
+ *     positioner from its anchor, and waits for the first configure.
+ *
+ *     The anchor rectangle is in the coordinates of the window; the
+ *     positioner takes it in the coordinates of the parent.  The
+ *     placement:
+ *
+ *     TKWAYLAND_POPUP_AT      The top left corner at the anchor point.
+ *                             The compositor slides the popup onto the
+ *                             output.
+ *     TKWAYLAND_POPUP_BELOW   Below the anchor rectangle, left edges
+ *                             aligned; above it if there is no room
+ *                             below.  A menu that a click or a menubutton
+ *                             posts.
+ *     TKWAYLAND_POPUP_BESIDE  Right of the anchor rectangle, top edges
+ *                             aligned; left of it if there is no room on
+ *                             the right.  A cascade beside its parent.
+ *
+ * Results:
+ *     1 if the popup is configured, 0 if the parent has no xdg_surface.
+ *
+ * Side effects:
+ *     Makes the xdg_surface and the xdg_popup of the popup, and dispatches
+ *     the popup queue until the first configure, at most 3 roundtrips.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+MakeXdgRole(
+    TkWaylandPopup *popup)
+{
+    struct xdg_wm_base *wmBase;
+    struct xdg_positioner *positioner;
+    struct xdg_surface *parentXdg;
+    enum xdg_positioner_anchor anchor = XDG_POSITIONER_ANCHOR_TOP_LEFT;
+    enum xdg_positioner_constraint_adjustment adjust;
+    int ox = 0, oy = 0, ax, ay, aw, ah, pw = 0, ph = 0;
+
+    parentXdg = popup->parentPopup ? popup->parentPopup->xdgSurface
+	    : TkWlGetXdgSurface(popup->parentWin);
+    if (parentXdg == NULL || tkWl.wmBase == NULL || tkWl.popupQueue == NULL) {
+	return 0;
+    }
+    if (popup->parentPopup) {
+	ox = popup->parentPopup->x;
+	oy = popup->parentPopup->y;
+    }
+
+    wmBase = (struct xdg_wm_base *) wl_proxy_create_wrapper(tkWl.wmBase);
+    if (wmBase == NULL) {
+	return 0;
+    }
+    wl_proxy_set_queue((struct wl_proxy *) wmBase, tkWl.popupQueue);
+    popup->xdgSurface = xdg_wm_base_get_xdg_surface(wmBase, popup->surface);
+    positioner = xdg_wm_base_create_positioner(wmBase);
+    wl_proxy_wrapper_destroy(wmBase);
+    xdg_surface_add_listener(popup->xdgSurface, &xdgSurfaceListener, popup);
+
+    /*
+     * The anchor rectangle must be inside the parent, and not empty.  A
+     * script can post a menu at a point outside its window: then the
+     * anchor is the nearest point of the window.
+     */
+
+    ax = popup->anchorX - ox;
+    ay = popup->anchorY - oy;
+    aw = popup->anchorW > 0 ? popup->anchorW : 1;
+    ah = popup->anchorH > 0 ? popup->anchorH : 1;
+    if (popup->parentPopup) {
+	pw = popup->parentPopup->width;
+	ph = popup->parentPopup->height;
+    } else {
+	TkWlGetWindowSize(popup->parentWin, &pw, &ph);
+    }
+    if (pw > 0 && ph > 0) {
+	ax = (ax < 0) ? 0 : (ax > pw - 1) ? pw - 1 : ax;
+	ay = (ay < 0) ? 0 : (ay > ph - 1) ? ph - 1 : ay;
+	aw = (aw > pw - ax) ? pw - ax : aw;
+	ah = (ah > ph - ay) ? ph - ay : ah;
+    }
+    xdg_positioner_set_size(positioner, popup->width, popup->height);
+    xdg_positioner_set_anchor_rect(positioner, ax, ay, aw, ah);
+    switch (popup->place) {
+    case TKWAYLAND_POPUP_BELOW:
+	if (popup->anchorH > 0) {
+	    anchor = XDG_POSITIONER_ANCHOR_BOTTOM_LEFT;
+	}
+	adjust = XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X
+		| XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y
+		| XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y;
+	break;
+    case TKWAYLAND_POPUP_BESIDE:
+	if (popup->anchorW > 0) {
+	    anchor = XDG_POSITIONER_ANCHOR_TOP_RIGHT;
+	}
+	adjust = XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X
+		| XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X
+		| XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y;
+	break;
+    default:
+	adjust = XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X
+		| XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y;
+	break;
+    }
+    xdg_positioner_set_anchor(positioner, anchor);
+    xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+    xdg_positioner_set_constraint_adjustment(positioner, adjust);
+
+    popup->xdgPopup = xdg_surface_get_popup(popup->xdgSurface, parentXdg,
+	    positioner);
+    xdg_positioner_destroy(positioner);
+    xdg_popup_add_listener(popup->xdgPopup, &xdgPopupListener, popup);
+    if (popup->grabSerial && tkWl.seat) {
+	xdg_popup_grab(popup->xdgPopup, tkWl.seat, popup->grabSerial);
+    }
+
+    /*
+     * Until the configure, the place is the anchor point, as for a
+     * subsurface.
+     */
+
+    popup->x = popup->anchorX;
+    popup->y = popup->anchorY;
+    if (popup->place == TKWAYLAND_POPUP_BELOW) {
+	popup->y += popup->anchorH;
+    } else if (popup->place == TKWAYLAND_POPUP_BESIDE) {
+	popup->x += popup->anchorW;
+    }
+
+    popup->configured = 0;
+    popup->dismissed = 0;
+    wl_surface_commit(popup->surface);
+    {
+	int tries;
+
+	/*
+	 * A compositor answers the first commit with a configure in one
+	 * roundtrip.  The wait has a bound: with no configure after three,
+	 * the caller falls back to a subsurface.
+	 */
+
+	for (tries = 0; tries < 3 && !popup->configured && !popup->dismissed;
+		tries++) {
+	    if (wl_display_roundtrip_queue(popupGlobals.wlDisplay,
+		    tkWl.popupQueue) < 0) {
+		break;
+	    }
+	}
+    }
+
+    /*
+     * With TK_WAYLAND_DEBUG_POPUP set, print the request and the place
+     * that the compositor chose, for tests/waylandPopup.test.
+     */
+
+    if (getenv("TK_WAYLAND_DEBUG_POPUP")) {
+	fprintf(stderr, "TKPOPUP place %d anchor %d %d %d %d size %d %d"
+		" at %d %d parent %s grab %d\n", popup->place, popup->anchorX,
+		popup->anchorY, popup->anchorW, popup->anchorH, popup->width,
+		popup->height, popup->x, popup->y,
+		popup->parentPopup ? "popup" : "window", popup->grabSerial != 0);
+    }
+    return popup->configured;
+}
+
+/*
+ *----------------------------------------------------------------------
+ * DestroyXdgRole, RemapXdgRole --
+ *
+ *     Destroy the xdg objects of a popup.  Remap a popup after a change
+ *     of its size or its anchor: a new xdg_popup on the same surface,
+ *     with no buffer between the two, as xdg_surface requires.
+ *
+ * Results:
+ *     None.
+ *
+ * Side effects:
+ *     DestroyXdgRole destroys the xdg objects of the popup and of its child
+ *     popups.  RemapXdgRole makes the role of the popup again, with no grab.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+DestroyXdgRole(
+    TkWaylandPopup *popup)
+{
+    if (popup->xdgPopup) {
+	xdg_popup_destroy(popup->xdgPopup);
+	popup->xdgPopup = NULL;
+    }
+    if (popup->xdgSurface) {
+	xdg_surface_destroy(popup->xdgSurface);
+	popup->xdgSurface = NULL;
+    }
+    popup->configured = 0;
+}
+
+static void
+RemapXdgRole(
+    TkWaylandPopup *popup)
+{
+    DestroyXdgRole(popup);
+    wl_surface_attach(popup->surface, NULL, 0, 0);
+    wl_surface_commit(popup->surface);
+    popup->grabSerial = 0;	/* A grab needs a new press. */
+    MakeXdgRole(popup);
+    TkWlMovePopupSurface(popup->surface, popup->x, popup->y);
+}
+
+/*
+ *----------------------------------------------------------------------
+ * TkWaylandXdgPopupCreate --
+ *
+ *     Create a popup as an xdg_popup, placed by the compositor next to an
+ *     anchor rectangle (see MakeXdgRole).  parentPopup is the popup that
+ *     a cascade belongs to, else NULL.  grabSerial is the serial of the
+ *     press that posts a menu, or 0 for a popup with no grab; a popup
+ *     with a grab needs a parent with a grab, or no parent popup.
+ *
+ *     If the parent window is not mapped, the popup is a subsurface at
+ *     the anchor point.
+ *
+ * Results:
+ *     The popup, or NULL on failure.  TkWaylandPopupGetPosition gives the
+ *     place that the compositor chose.
+ *
+ * Side effects:
+ *     Makes a surface, a buffer, and the xdg role of the popup, and adds the
+ *     popup to the list of popups and to the input table of the display.
+ *
+ *----------------------------------------------------------------------
+ */
+
+MODULE_SCOPE TkWaylandPopup *
+TkWaylandXdgPopupCreate(
+    TkWlWindow *parentWin,
+    TkWaylandPopup *parentPopup,
+    int place,
+    int anchorX, int anchorY, int anchorW, int anchorH,
+    int width,
+    int height,
+    uint32_t grabSerial)
+{
+    TkWaylandPopup *popup;
+    WlShmBuffer *buffer;
+    int x = anchorX, y = anchorY;
+
+    if (place == TKWAYLAND_POPUP_BELOW) {
+	y += anchorH;
+    } else if (place == TKWAYLAND_POPUP_BESIDE) {
+	x += anchorW;
+    }
+    if (parentPopup && !parentPopup->xdgPopup) {
+	parentPopup = NULL;
+    }
+    if (!parentPopup && TkWlGetXdgSurface(parentWin) == NULL) {
+	return TkWaylandSubsurfaceCreate(parentWin, x, y, width, height);
+    }
+    if (!popupGlobals.initialized) {
+	if (!TkWaylandPopupBindGlobals()) {
+	    return NULL;
+	}
+	popupGlobals.initialized = 1;
+    }
+    if (parentPopup && !parentPopup->grabSerial) {
+	grabSerial = 0;
+    }
+
+    popup = (TkWaylandPopup *) calloc(1, sizeof(TkWaylandPopup));
+    if (!popup) {
+	return NULL;
+    }
+    popup->parentWin = parentWin;
+    popup->parentPopup = parentPopup;
+    popup->width = width;
+    popup->height = height;
+    popup->place = place;
+    popup->anchorX = anchorX;
+    popup->anchorY = anchorY;
+    popup->anchorW = anchorW;
+    popup->anchorH = anchorH;
+    popup->grabSerial = grabSerial;
+    popup->surfaceMapped = 1;
+    popup->shm = popupGlobals.shm;
+    wl_list_init(&popup->buffers);
+    popup->drawBorder = 1;
+    popup->borderR = popup->borderG = popup->borderB = 180;
+    popup->borderA = 255;
+    popup->drawShadow = 1;
+
+    popup->renderer = TkWaylandPopupCreateRenderer(width, height);
+    if (!popup->renderer) {
+	free(popup);
+	return NULL;
+    }
+    TkWaylandPopupRendererClear(popup->renderer, 0, 0, 0, 0);
+    popup->surface = wl_compositor_create_surface(popupGlobals.compositor);
+    if (!popup->surface || !MakeXdgRole(popup)) {
+	DEBUG_LOG("TkWaylandXdgPopupCreate: no xdg_popup");
+	DestroyXdgRole(popup);
+	if (popup->surface) {
+	    wl_surface_destroy(popup->surface);
+	}
+	TkWaylandPopupDestroyRenderer(popup->renderer);
+	free(popup);
+	return TkWaylandSubsurfaceCreate(parentWin, x, y, width, height);
+    }
+    TkWlAddPopupSurface(popup->surface, parentWin, popup->x, popup->y);
+
+    buffer = TkWaylandPopupCreateShmBuffer(popupGlobals.shm, width, height);
+    if (buffer) {
+	wl_list_insert(&popup->buffers, &buffer->link);
+	popup->buffer_count = 1;
+	popup->current_buffer = buffer;
+	TkWaylandPopupCopyPixelsToBuffer(popup, buffer);
+	TkWaylandPopupAttachBuffer(popup, buffer);
+    }
+    DEBUG_LOG("TkWaylandXdgPopupCreate: %p at (%d,%d) size %dx%d grab %u",
+	    (void *) popup, popup->x, popup->y, width, height, grabSerial);
+    return popup;
+}
+
+/*
+ *----------------------------------------------------------------------
+ * TkWaylandPopupSetDoneProc, TkWaylandPopupGetRequest,
+ * TkWaylandPopupIsXdg --
+ *
+ *     Set the procedure that runs when the compositor closes a popup.
+ *     Give the place that Tk asked for: the anchor point of an
+ *     xdg_popup, which the compositor can move.  Tell whether a popup is
+ *     an xdg_popup.
+ *
+ * Results:
+ *     TkWaylandPopupGetRequest gives the place in *xPtr and *yPtr.
+ *     TkWaylandPopupIsXdg gives 1 for an xdg_popup, else 0.
+ *
+ * Side effects:
+ *     TkWaylandPopupSetDoneProc sets the procedure of the popup.
+ *
+ *----------------------------------------------------------------------
+ */
+
+MODULE_SCOPE void
+TkWaylandPopupSetDoneProc(
+    TkWaylandPopup *popup,
+    void (*proc)(void *clientData),
+    void *clientData)
+{
+    if (popup) {
+	popup->doneProc = proc;
+	popup->doneData = clientData;
+    }
+}
+
+MODULE_SCOPE void
+TkWaylandPopupGetRequest(
+    TkWaylandPopup *popup,
+    int *xOut,
+    int *yOut)
+{
+    if (popup && popup->xdgPopup) {
+	*xOut = popup->anchorX;
+	*yOut = popup->anchorY;
+    } else {
+	TkWaylandPopupGetPosition(popup, xOut, yOut);
+    }
+}
+
+MODULE_SCOPE int
+TkWaylandPopupIsXdg(
+    TkWaylandPopup *popup)
+{
+    return popup && popup->xdgPopup;
+}
+
+/*
+ *----------------------------------------------------------------------
  * TkWaylandPopupDestroy --
  *
  *     Destroy a subsurface popup and free all resources.
@@ -1005,7 +1489,11 @@ TkWaylandPopupDestroy(
      * During application shutdown, the Wayland connection may already
      * have been torn down. Avoid issuing protocol requests in that case.
      */
+    if (popup->surface) {
+	TkWlRemovePopupSurface(popup->surface);
+    }
     if (!shutdownInProgress) {
+	DestroyXdgRole(popup);
         if (popup->subsurface) {
             wl_subsurface_destroy(popup->subsurface);
         }
@@ -1291,7 +1779,8 @@ TkWaylandPopupFlushPixels(
     if (buffer && buffer->data) {
         TkWaylandPopupCopyPixelsToBuffer(popup, buffer);
 
-        if (popup->surface) {
+        if (popup->surface
+		&& (!popup->xdgSurface || popup->configured)) {
             wl_surface_attach(popup->surface, buffer->buffer, 0, 0);
             wl_surface_damage(popup->surface, 0, 0, popup->width,
                     popup->height);
@@ -1705,6 +2194,18 @@ TkWaylandSubsurfaceReconfigure(
     if (popup->subsurface) {
         wl_subsurface_set_position(popup->subsurface, x, y);
     }
+    if (popup->xdgPopup) {
+	/*
+	 * A new place for an override-redirect window: a new point
+	 * anchor.  The compositor gives the new place in the configure.
+	 */
+
+	popup->anchorX = x;
+	popup->anchorY = y;
+	popup->anchorW = popup->anchorH = 0;
+	popup->place = TKWAYLAND_POPUP_AT;
+	RemapXdgRole(popup);
+    }
 
     /* Create a new buffer for the new size. */
     if (popup->shm && width > 0 && height > 0) {
@@ -1787,6 +2288,10 @@ TkWaylandPopupResize(
         if (popup->renderer) {
             TkWaylandPopupRendererClear(popup->renderer, 0, 0, 0, 0);
         }
+    }
+    if (popup->xdgPopup) {
+	/* The positioner has the size: place the popup again. */
+	RemapXdgRole(popup);
     }
 
     /* Create a new buffer for the new size. */
