@@ -3248,14 +3248,11 @@ TextInputDestroyProc(
  * ----------------------------------------------------------------------------
  */
 
-void
-TkWaylandTextInputFocus(
-    Tk_Window tkwin,		/* The toplevel. */
+static void
+TextInputSetFocus(
+    Tk_Window tkwin,
     int focused)
 {
-    if (!textInput.textInput) {
-	return;
-    }
     if (focused) {
 	if (textInput.toplevel == tkwin) {
 	    return;
@@ -3274,6 +3271,64 @@ TkWaylandTextInputFocus(
 		TextInputDestroyProc, tkwin);
 	textInput.toplevel = NULL;
     }
+}
+
+void
+TkWaylandTextInputFocus(
+    Tk_Window tkwin,		/* The toplevel. */
+    int focused)
+{
+    if (textInput.textInput) {
+	TextInputSetFocus(tkwin, focused);
+    }
+}
+
+/*
+ * ----------------------------------------------------------------------------
+ * TkWlTestTextInput --
+ *
+ *         The test command "testwaylandtextinput": calls the handlers of the
+ *         text-input events as if the compositor sent them, with no
+ *         zwp_text_input_v3 object.  OP is "focus" or "unfocus" (the
+ *         toplevel of TKWIN gets or loses the keyboard focus), "preedit"
+ *         or "commit" (with the string ARG), "done", or "leave".
+ *
+ * Results:
+ *         1, or 0 for an unknown OP.
+ *
+ * Side effects:
+ *         The effects of the event.
+ * ----------------------------------------------------------------------------
+ */
+
+int
+TkWlTestTextInput(
+    Tk_Window tkwin,
+    const char *op,
+    const char *arg)
+{
+    Tk_Window toplevel = tkwin;
+
+    while (toplevel && !Tk_IsTopLevel(toplevel)) {
+	toplevel = Tk_Parent(toplevel);
+    }
+    if (strcmp(op, "focus") == 0 || strcmp(op, "unfocus") == 0) {
+	if (toplevel == NULL) {
+	    return 0;
+	}
+	TextInputSetFocus(toplevel, op[0] == 'f');
+    } else if (strcmp(op, "preedit") == 0) {
+	TextInputPreeditString(NULL, NULL, arg, 0, 0);
+    } else if (strcmp(op, "commit") == 0) {
+	TextInputCommitString(NULL, NULL, arg);
+    } else if (strcmp(op, "done") == 0) {
+	TextInputDone(NULL, NULL, 0);
+    } else if (strcmp(op, "leave") == 0) {
+	TextInputLeave(NULL, NULL, NULL);
+    } else {
+	return 0;
+    }
+    return 1;
 }
 
 /*
