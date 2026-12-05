@@ -320,6 +320,15 @@ main:has(> .tl) { padding-top: 0; }
 .zpair img.px { image-rendering: pixelated; width: auto; max-width: 100%; height: auto; }
 figure.one img { width: auto; }
 
+/* small before/after pairs, one per change */
+.cpairs { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 1.5rem; }
+.cpairs .cap { font-weight: 600; margin: 0 0 .4rem; }
+.cpair { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+.cpair figure { margin: 0; max-width: 100%; }
+.cpair figcaption { font-size: .85rem; font-weight: 600; color: var(--mut, inherit); margin-bottom: .2rem; }
+.cpair img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); }
+.oldafter { font-style: italic; }
+
 /* Diagrams: the shared rules of the slides, scoped */
 .deck {
   --ink: #161B22;
