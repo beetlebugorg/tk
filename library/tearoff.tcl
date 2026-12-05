@@ -78,14 +78,18 @@ proc ::tk::TearOffMenu {w {x 0} {y 0}} {
 	}
     }
 
-    if {[tk windowingsystem] eq "win32"} {
-	# [Bug 3181181]: Find the toplevel window for the menu
+    if {[tk windowingsystem] in {win32 wayland}} {
+	# [Bug 3181181]: Find the toplevel window for the menu.  On Wayland,
+	# the parent keeps the menu above its window, and a tiling compositor
+	# floats it.
 	set parent [winfo toplevel $parent]
 	while {[winfo class $parent] eq "Menu"} {
 	    set parent [winfo toplevel [winfo parent $parent]]
 	}
 	wm transient $menu [winfo toplevel $parent]
-	wm attributes $menu -toolwindow 1
+	if {[tk windowingsystem] eq "win32"} {
+	    wm attributes $menu -toolwindow 1
+	}
     }
 
     $menu post $x $y

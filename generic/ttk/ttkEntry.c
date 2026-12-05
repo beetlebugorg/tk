@@ -1150,10 +1150,17 @@ EntryDoLayout(void *recordPtr)
 {
     Entry *entryPtr = (Entry *)recordPtr;
     WidgetCore *corePtr = &entryPtr->core;
-    Tk_TextLayout textLayout = entryPtr->entry.textLayout;
+    Tk_TextLayout textLayout;
     Tcl_Size leftIndex = entryPtr->entry.xscroll.first;
     Tcl_Size rightIndex;
     Ttk_Box textarea;
+
+    /* Measure the text again: a change of the font or of the scale of
+     * the display (the world changed) can change its width.  A layout from
+     * before the change puts the insert cursor inside the last character.
+     */
+    EntryUpdateTextLayout(entryPtr);
+    textLayout = entryPtr->entry.textLayout;
 
     Ttk_PlaceLayout(corePtr->layout,corePtr->state,Ttk_WinBox(corePtr->tkwin));
     textarea = Ttk_ClientRegion(corePtr->layout, "textarea");

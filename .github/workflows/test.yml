@@ -1,0 +1,53 @@
+# The Tk test files of a patch, on the base and on the branch, under Xvfb.
+# The job fails when the branch has a failure that the base does not have.
+name: Test
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The branch to test
+        required: true
+      base:
+        description: The base to compare with
+        default: main
+      files:
+        description: The test files, such as "bind.test canvas.test"
+        required: true
+permissions:
+  contents: read
+env:
+  TCL_REF: base-5002dc1
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base }}
+          path: base
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          path: head
+      - name: Packages
+        run: sudo apt-get update -q && sudo apt-get install -y -q libx11-dev libtommath-dev libxss-dev libxft-dev libcups2-dev libatk1.0-dev libatk-bridge2.0-dev libharfbuzz-dev libspeechd-dev xvfb xfonts-75dpi xfonts-100dpi xfonts-scalable > /dev/null
+      - name: Build Tcl
+        run: |
+          git clone -q --depth 1 --branch $TCL_REF https://github.com/beetlebugorg/tcl.git tcl
+          (cd tcl/unix && ./configure -q --prefix=$PWD/../../inst >/dev/null && make -j4 -s >/dev/null && make -s install >/dev/null)
+      - name: Build both
+        run: |
+          for d in base head; do
+            (cd $d/unix && ./configure -q --with-tcl=$GITHUB_WORKSPACE/inst/lib >/dev/null && make -j4 -s >/dev/null)
+          done
+      - name: Test both
+        run: |
+          for d in base head; do
+            (cd $d/unix && xvfb-run -a make test TESTFLAGS="-file '${{ inputs.files }}'" > ../../$d.log 2>&1 || true)
+            echo "== $d"; grep -E '^all\.tcl:|Total|^==== .* FAILED' $d.log | sort -u | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          grep -E '^==== .* FAILED' base.log | sort -u > base.f
+          grep -E '^==== .* FAILED' head.log | sort -u > head.f
+          grep -q 'Total' head.log || { echo "no test totals for the branch"; tail -30 head.log; exit 1; }
+          if comm -13 base.f head.f | grep .; then echo "new failures on the branch"; exit 1; fi
+          echo "no new failures"

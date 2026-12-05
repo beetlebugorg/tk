@@ -1,0 +1,183 @@
+'\"
+'\" Copyright (c) 2026 Jeremy Collins
+'\"
+'\" See the file "license.terms" for information on usage and redistribution
+'\" of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+'\"
+.TH tk::colorscheme n 9.1 Tk "Tk Built-In Commands"
+.so man.macros
+.BS
+'\" Note:  do not modify the .SH NAME line immediately below!
+.SH NAME
+tk::colorscheme, ttk::theme::modern::setContrast, ttk::theme::modern::setAccent \- appearance of Tk on Wayland
+.SH SYNOPSIS
+\fBtk::colorscheme\fR ?\fBdark\fR|\fBlight\fR?
+.sp
+\fBttk::theme::modern::setContrast\fR ?\fBhigh\fR|\fBnormal\fR?
+.sp
+\fBttk::theme::modern::setAccent\fR ?\fIcolor\fR?
+.sp
+\fB::tk::wayland::appearance\fR
+.sp
+\fB::tk::wayland::appearance watch\fR ?\fIcommand\fR?
+.BE
+.SH DESCRIPTION
+.PP
+On Wayland, the default ttk theme is \fBmodern\fR. It has a palette of four
+sets of colors: light, dark, and a high contrast set of each. The classic
+widgets get the colors of the set in use from the option database, at the
+priority \fBwidgetDefault\fR. An option that a script sets always wins.
+.PP
+At the start, Tk reads the appearance settings of the desktop from the
+settings portal (the keys of \fBorg.freedesktop.appearance\fR). It
+follows each later change of these settings. The variables of the
+environment in \fBENVIRONMENT\fR below win over these settings. These commands change the appearance while the application
+runs. Each change restyles the ttk widgets and gives the classic widgets
+the new colors.
+.TP
+\fBtk::colorscheme\fR ?\fIscheme\fR?
+.
+With no argument, returns the color scheme in use: \fBdark\fR or
+\fBlight\fR. With an argument, uses that scheme and returns it.
+.TP
+\fBttk::theme::modern::setContrast\fR ?\fIcontrast\fR?
+.
+With no argument, returns the contrast in use: \fBhigh\fR or
+\fBnormal\fR. With an argument, uses that contrast. The high contrast sets
+also give these cues: a bold label on the selected tab, an edge of 2
+pixels on a pressed button, an edge on the trough of a progress bar,
+and a check mark and an edge of 2 pixels on the selected segment of a
+segmented control.
+.TP
+\fBttk::theme::modern::setAccent\fR ?\fIcolor\fR?
+.
+With no argument, returns the accent color in use, or an empty string for
+the accent of the palette. With an argument, uses \fIcolor\fR as the accent
+color. The theme makes the accent, hover, pressed, foreground, focus ring,
+and selection colors of each set from it. The value \fBnone\fR or an empty
+string gives the accent of the palette again.
+.TP
+\fB::tk::wayland::appearance\fR
+.
+Returns a dictionary of the keys of \fBorg.freedesktop.appearance\fR that
+the settings portal gives, for example \fBcolor-scheme\fR, \fBcontrast\fR,
+\fBaccent-color\fR, and \fBreduced-motion\fR. A key with an integer value gives an integer.
+The accent color is a list of three numbers from 0 to 1. The dictionary is
+empty in a safe interpreter, and when there is no session bus or no portal.
+.TP
+\fB::tk::wayland::appearance watch\fR ?\fIcommand\fR?
+.
+With \fIcommand\fR, calls the command prefix \fIcommand\fR at idle time,
+with a key and its value appended, at each change of a key of
+\fBorg.freedesktop.appearance\fR. The value has the form of the
+dictionary above. An empty \fIcommand\fR stops the calls. With no
+\fIcommand\fR, returns the command in use. The modern theme sets the
+command \fBttk::theme::modern::SettingChanged\fR. A safe interpreter
+gets no calls.
+.SH "CLASSIC WIDGETS"
+.PP
+While \fBmodern\fR is the ttk theme in use, the classic buttons, check
+buttons, radio buttons, menu buttons, entries, spin boxes, list boxes, text
+widgets, label frames, scales, and scroll bars also get the modern look:
+round edges, a focus ring, and the accent color. The theme sets these
+names in the option database, at the priority \fBwidgetDefault\fR:
+.TP
+\fBmodernLook\fR
+.
+\fB1\fR turns the modern look on. Another ttk theme sets it to \fB0\fR,
+and gives the color options of the classic widgets their defaults again.
+.TP
+\fBhighContrast\fR
+.
+\fB1\fR in the high contrast sets.
+.TP
+\fBsurroundColor\fR, \fBborderColor\fR, \fBcontrolBorderColor\fR, \fBaccentColor\fR, \fBaccentForeground\fR, \fBringColor\fR, \fBhoverColor\fR, \fBfieldColor\fR, \fBchevronColor\fR, \fBthumbColor\fR, \fBthumbHoverColor\fR, \fBtrackColor\fR, \fBknobColor\fR
+.
+The colors of the parts of the modern look.
+.PP
+A widget draws the classic way when its \fB\-relief\fR,
+\fB\-borderwidth\fR, or \fB\-background\fR has a value other than the
+default. A label frame draws only its edge, so it checks only
+\fB\-relief\fR and \fB\-borderwidth\fR. A menu button has the modern
+look only with an indicator (an option menu), and it does not check
+\fB\-relief\fR, because \fBtk_optionMenu\fR sets it.
+.PP
+A check button or a radio button with \fB\-indicatoron\fR false draws as a
+segment of a segmented control. In the dark scheme, a canvas with the
+default background draws a text or a line item with the default
+\fB\-fill\fR in the text color of the theme. The value of \fB\-fill\fR
+does not change.
+.SH ENVIRONMENT
+.PP
+These variables have an effect only on Wayland.
+.TP
+\fBTK_COLOR_SCHEME\fR
+.
+\fBdark\fR or \fBlight\fR: the color scheme at the start.
+.TP
+\fBTK_CONTRAST\fR
+.
+\fBhigh\fR or \fBnormal\fR: the contrast at the start.
+.TP
+\fBTK_ACCENT_COLOR\fR
+.
+A color, or \fBnone\fR: the accent color at the start.
+.TP
+\fBTK_REDUCED_MOTION\fR
+.
+A boolean. True asks for less motion. The value is in the variable
+\fBttk::theme::modern::reducedMotion\fR.
+.TP
+\fBTK_WAYLAND_RENDERER\fR
+.
+\fBgl\fR or \fBcpu\fR: the device that draws the windows. With no value,
+Tk uses the GL device (EGL and OpenGL ES), and the CPU device (wl_shm
+buffers) if EGL does not start.
+.PP
+These variables are for the development of Tk. Each one writes lines to
+the standard error when it is set to any value.
+.TP
+\fBTK_WAYLAND_DEBUG_CURSOR\fR
+.
+Writes the name of each cursor that Tk does not know.
+.TP
+\fBTK_WAYLAND_DEBUG_DAMAGE\fR
+.
+Writes the damaged rectangles of each frame.
+.TP
+\fBTK_WAYLAND_DEBUG_FRAME\fR
+.
+With the CPU device, writes the time of each frame: in draws, in clip
+masks, in clears, and in the present.
+.TP
+\fBTK_WAYLAND_DEBUG_LATENCY\fR
+.
+Writes the time from a key press or a button press to the first commit of
+the window after it.
+.TP
+\fBTK_WAYLAND_DEBUG_POPUP\fR
+.
+Writes the request and the place of each popup window.
+.TP
+\fBTK_WAYLAND_DEBUG_SCALE120\fR
+.
+For the tests: a fixed fractional scale of each window, in 120ths (for
+example 180 for 1.5), from 120 to 480. Tk uses it only when the compositor
+has wp_viewporter.
+.TP
+\fBTK_WAYLAND_DEBUG_SHADOW\fR
+.
+With the CPU device, compares each frame with a copy that has only the
+damaged rectangles, as a compositor keeps it, and writes the number of
+pixels that differ.
+.TP
+\fBTK_WAYLAND_DEBUG_TIME\fR
+.
+Writes the time of each step of the start of Tk.
+.SH "SEE ALSO"
+ttk::style(n), ttk_intro(n), option(n)
+.SH KEYWORDS
+appearance, color scheme, contrast, accent color, theme, Wayland
+'\" Local Variables:
+'\" mode: nroff
+'\" End:

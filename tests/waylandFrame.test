@@ -1,0 +1,139 @@
+# This file is a Tcl script to measure the presents and the processor time
+# of the Wayland port: an idle window, a blinking insertion cursor, a window
+# that redraws as fast as it can, and a withdrawn window that redraws.  It
+# runs a child process with TK_WAYLAND_DEBUG_DAMAGE, which writes one line
+# for each swap of the buffers of a window.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2; # needed in mode -singleproc 0
+
+# Load the main script main.tcl, which takes care of:
+# - setup for the application and the root window
+# - importing commands from the tcltest namespace
+# - loading of the testutils mechanism along with its utility procs
+# - loading of Tk specific test constraints (additionally to constraints
+#   provided by the package tcltest)
+source [file join [tcltest::configure -testdir] main.tcl]
+
+# The child has four phases of 2 s each.  Before each phase, and at the end,
+# it writes the processor time that it used so far, in clock ticks of
+# /proc/self/stat.
+#   idle: nothing changes.
+#   blink: the insertion cursor of an entry blinks.
+#   busy: a label changes every 2 ms.
+#   hidden: the window is withdrawn, and the label changes every 2 ms.
+set frameScript {
+    proc cpu {} {
+	set f [open /proc/self/stat]
+	set stat [read $f]
+	close $f
+	set stat [string range $stat [string last ) $stat]+2 end]
+	return [expr {[lindex $stat 11] + [lindex $stat 12]}]
+    }
+    proc mark {phase} {
+	puts stderr "TKMARK $phase [clock milliseconds] [cpu]"
+    }
+    proc tick {} {
+	global n stop
+	.l configure -text [incr n]
+	if {!$stop} {
+	    after 2 tick
+	}
+    }
+    set n 0
+    set stop 0
+    frame .f -width 300 -height 200
+    entry .e
+    label .l -text 0
+    pack .f .e .l -fill x
+    update
+    after 1000 {
+	mark idle
+	after 2000 {
+	    focus -force .e
+	    update
+	    mark blink
+	    after 2000 {
+		focus .f
+		mark busy
+		tick
+		after 2000 {
+		    wm withdraw .
+		    mark hidden
+		    after 2000 {
+			set stop 1
+			mark end
+			exit
+		    }
+		}
+	    }
+	}
+    }
+}
+
+# Runs the child.  Returns a dict with, for each phase: the number of swaps,
+# the swaps per second, and the processor time in percent of the wall time.
+proc frameCounts {} {
+    set script [makeFile $::frameScript frame.tcl]
+    set ::env(TK_WAYLAND_DEBUG_DAMAGE) 1
+    try {
+	set out [exec [interpreter] $script 2>@1]
+    } finally {
+	unset ::env(TK_WAYLAND_DEBUG_DAMAGE)
+	removeFile frame.tcl
+    }
+    set ticks 100
+    catch {set ticks [exec getconf CLK_TCK]}
+    set phase none
+    set marks {}
+    set swaps {}
+    foreach line [split $out \n] {
+	if {[regexp {TKMARK (\w+) (\d+) (\d+)} $line -> phase ms cpu]} {
+	    lappend marks $phase $ms $cpu
+	    dict set swaps $phase 0
+	    continue
+	}
+	if {[regexp {tkWaylandDamage: \d+x\d+} $line]} {
+	    dict incr swaps $phase
+	}
+    }
+    set result {}
+    foreach {phase ms cpu} [lrange $marks 0 end-3] {nphase nms ncpu} [lrange $marks 3 end] {
+	set secs [expr {($nms - $ms) / 1000.0}]
+	dict set result $phase [list swaps [dict get $swaps $phase] \
+		perSecond [format %.1f [expr {[dict get $swaps $phase] / $secs}]] \
+		cpu [format %.1f [expr {100.0 * ($ncpu - $cpu) / $ticks / $secs}]]]
+    }
+    return $result
+}
+
+# The compositor of the CI shows 60 frames per second.  With frame pacing,
+# a window that redraws as fast as it can presents at most one frame for
+# each frame of the compositor.
+test waylandFrame-1.1 {presents and processor time of an idle, a blinking, a busy, and a hidden window} -constraints {
+    wayland
+} -body {
+    set counts [frameCounts]
+    puts "waylandFrame-1.1: $counts"
+    list [dict get $counts hidden swaps] \
+	[expr {[dict get $counts busy perSecond] <= 75}]
+} -cleanup {
+    unset -nocomplain counts
+} -result {0 1}
+
+#
+# CLEANUP
+#
+
+rename frameCounts {}
+unset frameScript
+cleanupTests
+return
+
+# Local variables:
+# mode: tcl
+# End:
