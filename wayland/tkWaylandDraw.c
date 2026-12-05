@@ -2294,12 +2294,16 @@ TkScrollWindow(
      * BeginDraw/EndDraw display-proc path, so nothing will otherwise
      * mark the toplevel dirty -- do that ourselves or the scrolled
      * content won't reach the screen until something else happens to
-     * trigger a present.
+     * trigger a present.  The damage is the source and the destination
+     * of the copy.
      */
     {
         glfwTkInfo *infoPtr = glfwGetWindowUserPointer(glfwWindow);
         if (infoPtr) {
             infoPtr->flags |= TKWL_NEEDS_DISPLAY;
+            TkWaylandAddDamage(infoPtr, (int)offX + x + (dx < 0 ? dx : 0),
+                    (int)offY + y + (dy < 0 ? dy : 0),
+                    width + abs(dx), height + abs(dy));
         }
     }
 
