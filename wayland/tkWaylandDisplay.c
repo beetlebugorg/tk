@@ -1329,6 +1329,73 @@ static const struct wl_keyboard_listener keyboardListener = {
 /*
  *----------------------------------------------------------------------
  *
+ * TkWlTestKeyboard --
+ *
+ *	The test command "testwaylandkeyboard": calls the handlers of the
+ *	keyboard events as if the compositor sent them.  OP is "enter" (the
+ *	toplevel of TKWIN gets the keyboard), "leave", "press" or "release"
+ *	(the key with the evdev code A), "repeat" (the repeat rate A per
+ *	second and the delay B in milliseconds), or "state".
+ *
+ * Results:
+ *	For "repeat", the old rate and delay.  For "state", 1 when a key
+ *	repeats, then the number of keys down.  Else an empty object.  NULL
+ *	for an unknown OP, or a TKWIN with no Wayland window.
+ *
+ * Side effects:
+ *	The effects of the event.
+ *
+ *----------------------------------------------------------------------
+ */
+
+Tcl_Obj *
+TkWlTestKeyboard(
+    Tk_Window tkwin,
+    const char *op,
+    int a,
+    int b)
+{
+    Tcl_Obj *elem[2];
+
+    if (strcmp(op, "enter") == 0) {
+	TkWlWindow *win;
+
+	while (!Tk_IsTopLevel(tkwin) && Tk_Parent(tkwin) != NULL) {
+	    tkwin = Tk_Parent(tkwin);
+	}
+	win = TkWaylandGetWlWindow((TkWindow *) tkwin);
+	if (win == NULL) {
+	    return NULL;
+	}
+	seat.keyboardWin = win;
+	seat.keyboardLeft = NULL;
+	if (win->callbacks && win->callbacks->focus) {
+	    win->callbacks->focus(win, 1);
+	}
+    } else if (strcmp(op, "leave") == 0) {
+	KeyboardLeave(NULL, NULL, 0, NULL);
+    } else if (strcmp(op, "press") == 0 || strcmp(op, "release") == 0) {
+	KeyboardKey(NULL, NULL, seat.lastSerial, 0, (uint32_t) a,
+		op[0] == 'p' ? WL_KEYBOARD_KEY_STATE_PRESSED
+		: WL_KEYBOARD_KEY_STATE_RELEASED);
+    } else if (strcmp(op, "repeat") == 0) {
+	elem[0] = Tcl_NewWideIntObj(seat.repeatRate);
+	elem[1] = Tcl_NewWideIntObj(seat.repeatDelay);
+	KeyboardRepeatInfo(NULL, NULL, a, b);
+	return Tcl_NewListObj(2, elem);
+    } else if (strcmp(op, "state") == 0) {
+	elem[0] = Tcl_NewWideIntObj(seat.repeatTimer != NULL);
+	elem[1] = Tcl_NewWideIntObj(seat.keysDown);
+	return Tcl_NewListObj(2, elem);
+    } else {
+	return NULL;
+    }
+    return Tcl_NewObj();
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * Pointer listener --
  *
  *	The scroll of one frame of the pointer is summed and delivered at
