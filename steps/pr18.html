@@ -58,6 +58,63 @@
 <h2>What changes for a user</h2>
 <p class="user">Tk keeps running when the IBus input method service quits.</p>
 <h2>For scripts</h2><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>testwaylandfd</code></td><td data-l="What it does">A test command for the input method connection.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/5e03da5807aa6744d510cc198de1d67814267ea8/generic/tkTest.c#L290" title="generic/tkTest.c, line 290, at the commit of this PR">tkTest.c:290</a><span class="wdir">generic/</span></span></td></tr></tbody></table></div><h3>Syntax</h3><h4>API: a test command</h4><pre class="code"><code>testwaylandfd reuse <span class="cm">;# test command in tkTest.c</span></code></pre><h2>For C code</h2><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div>
+<section class="example" aria-label="Example of #18"><h2>Example</h2><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> IBus quits, a file gets the number of its old socket, and Tk crashes before the fix and keeps running after it.</p>
+<h3>Builds</h3>
+<ul><li>Before: the archive of step 17 (<code>uber-step-pr17</code>).</li><li>After: the archive of step 18 (<code>uber-step-pr18</code>).</li></ul>
+<h3>The setup</h3>
+<p>Weston has no <code>text-input-v3</code>, so Tk connects to IBus at the address in <code>IBUS_ADDRESS</code>. <code>fake-ibus.py</code> takes the place of IBus. It accepts one D-Bus client, answers each method call with an error, and quits after 1 s. <code>run.sh WISH</code> starts its own headless weston and the fake IBus, and then runs the script.</p>
+<h3>The script</h3>
+<p><code>ibus-quits.tcl</code>:</p>
+<details class="long"><summary>Show all 32 lines</summary><pre class="code"><code># Tk on Wayland is connected to IBus, and IBus quits after 1 s.
+# On each pass of the event loop, the script opens a file. It keeps
+# the file when the file got the number of a socket that Tk had at
+# the start, for example the IBus socket. Else it closes the file.
+set me [info script]
+pack [entry .e]
+focus .e
+update
+set socks {}
+foreach f [glob /proc/self/fd/*] {
+    if {![catch {file readlink $f} l] &amp;&amp; [string match socket:* $l]} {
+        lappend socks [file tail $f]
+    }
+}
+puts &quot;sockets at start: [lsort -integer $socks]&quot;
+set kept {}
+proc take {} {
+    set ch [open $::me r]
+    set fd [string range $ch 4 end]
+    if {$fd in $::socks} {
+        lappend ::kept $fd
+        puts &quot;a file took the number $fd&quot;
+    } else {
+        close $ch
+    }
+    after 0 take
+}
+take
+after 3000 {
+    puts &quot;Tk still runs: [winfo exists .e]&quot;
+    exit 0
+}</code></pre></details>
+<p>On each pass of the event loop, the script opens a file. It keeps the file only when the file got the number of a socket that Tk had at the start.</p>
+<h3>The output</h3>
+<p>Before (#17), run 1 of 5:</p>
+<pre class="code"><code>fake IBus: client connected
+fake IBus: quit
+sockets at start: 5 6 25 36 38 46
+a file took the number 36
+timeout: the monitored command dumped core
+exit code of wish: 139</code></pre>
+<p>After (#18), run 1 of 5:</p>
+<pre class="code"><code>fake IBus: client connected
+fake IBus: quit
+sockets at start: 5 6 25 36 38 39 40 48
+a file took the number 36
+Tk still runs: 1
+exit code of wish: 0</code></pre>
+<div class="tw"><table class="extab"><tr><th scope="col">Build</th><th scope="col">Runs</th><th scope="col">Segmentation fault</th><th scope="col">Ran to the end</th></tr><tr><td>#17 (before)</td><td>5</td><td>5</td><td>0</td></tr><tr><td>#18 (after)</td><td>5</td><td>0</td><td>5</td></tr></table></div>
+<p>Socket 36 is the IBus connection. When IBus quits, sd-bus closes it, and the next file gets the number 36. Before the fix, the notifier then removed its watch of descriptor 36. The epoll notifier of Tcl got <code>EPERM</code> for the regular file, and the process crashed. After the fix, the notifier watches its own copy of the descriptor. It closes the copy when it removes the watch.</p></details></section>
 <section class="try" aria-labelledby="try18"><h2 id="try18">Test build</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr18/tcltk-uber-step-pr18-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr18/tcltk-uber-step-pr18-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr18/tcltk-uber-step-pr18-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr18/tcltk-uber-step-pr18-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr18/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: Quit IBus while <span class="mono">wayland/bin/wish</span> runs: Tk keeps running.</p>

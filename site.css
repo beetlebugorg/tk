@@ -343,6 +343,19 @@ figure.one img { width: auto; }
 .sktab tr.trow td { color: var(--mu); }
 .sktab tr.trow .sk { background: none; border: 1px solid var(--line); color: var(--mu); font-weight: 400; }
 
+/* examples */
+.example { margin: 28px 0; }
+.example .look { font-size: 1.05rem; }
+.exd > summary { cursor: pointer; font-weight: 600; margin: .3rem 0; }
+.exfig { margin: 1rem 0; max-width: 100%; }
+.exfig img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); background: #fff; }
+.exfig img.px { image-rendering: pixelated; }
+.exfig figcaption { font-size: .9rem; color: var(--mu); margin-top: .3rem; }
+.extab { border-collapse: collapse; font-size: 15px; }
+.extab th, .extab td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.known { color: var(--tx); }
+.knownl { border-left: 4px solid #b65a55; padding: .3rem .8rem; max-width: 65ch; }
+
 /* Diagrams: the shared rules of the slides, scoped */
 .deck {
   --ink: #161B22;

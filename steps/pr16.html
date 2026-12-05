@@ -66,6 +66,47 @@ int  (*bindTarget)(TkWlRenderer *r, TkWlTarget *t);
 int  (*present)(TkWlRenderer *r, TkWlWindow *win,
                 TkWlTarget *t, const TkWlRect *damage,
                 int count);</code></pre><h5>Targets</h5><p>The backing store of a toplevel, a pixmap, and the buffer of a popup: create, delete, bind, clear, copy, read, and make an image from a rectangle.</p>
+<section class="example" aria-label="Example of #16"><h2>Example</h2><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> before this PR, 12 files of the Wayland port and the NanoVG renderer called NanoVG, OpenGL, or EGL. After it, only the 2 renderer files do, and the pixels stay the same.</p>
+<h3>The device</h3>
+<p><code>struct TkWlDevice</code> in <code>wayland/tkWaylandRender.h</code>, lines 231-268 at tag <code>uber-step-pr16</code> (Tk commit 1fe48a0710), <code>device.h</code>:</p>
+<pre class="code"><code>struct TkWlDevice {
+    const char *name;
+    /* The connection. */            init, terminate
+    /* The output of a window. */    attachWindow, detachWindow, resizeWindow,
+                                     makeCurrent, swapWindow
+    /* Renderers. */                 initRenderer, freeRenderer
+    /* Targets (pixels, y down). */  createTarget, deleteTarget, bindTarget,
+                                     clearTarget, copyTarget, readTarget,
+                                     imageFromTarget, clipMask, present
+};</code></pre>
+<p>In 5 lines:</p>
+<ol><li>A device is the part that is not drawing: the EGL setup, the buffers of a window, the targets, and the present.</li><li>A target is the backing store of a toplevel, a pixmap, or the buffer of a popup.</li><li><code>tkWaylandRenderGL.c</code> is the GL device. It has the EGL code, the framebuffer objects, the clip shader, the blits, and the present with damage.</li><li>The interface uses pixels with y down. The GL device turns y around for GL, so <code>XGetImage</code> and the popups no longer flip rows.</li><li>The CPU device of step 17 implements the same table with <code>wl_shm</code> buffers.</li></ol>
+<h3>The calls, before and after</h3>
+<p><code>gl-calls.py REPO REV</code> counts the calls of <code>nvg*</code>, <code>gl*</code>, <code>egl*</code>, and <code>fons*</code> in each C file of <code>wayland/</code>, with no comments (<code>gl-calls.txt</code>):</p>
+<pre class="code"><code>== uber-step-pr15 (55aa9c65d1)          == uber-step-pr16 (1fe48a0710)
+   20  tkWaylandDraw.c                     130  tkWaylandRenderGL.c
+   91  tkWaylandFont.c                      50  tkWaylandRenderNVG.c
+    6  tkWaylandGC.c                       180  total
+   39  tkWaylandImage.c
+   75  tkWaylandInit.c
+  173  tkWaylandMenu.c
+   11  tkWaylandNotify.c
+   56  tkWaylandPopup.c
+   29  tkWaylandRenderNVG.c
+   47  tkWaylandSubwindows.c
+   18  tkWaylandSurface.c
+    2  tkWaylandWm.c
+    2  tkWaylandXId.c
+  569  total</code></pre>
+<p>The new test <code>tests/waylandRenderer.test</code> makes the same check, and fails on a call outside the two files.</p>
+<h3>The pixels</h3>
+<p><code>widgets.tcl</code> shows 12 classic and ttk widgets. <code>../common/shot.sh WISH widgets.tcl DIR</code> runs it on a headless weston with the kiosk shell and takes a screenshot. The capture of weston comes out upside down, so <code>magick -flip</code> turns it back (no resampling).</p>
+<pre class="code"><code>$ magick compare -metric AE widgets-pr15.png widgets-pr16.png null:
+0 (0)
+$ sha256sum widgets-pr15.png widgets-pr16.png
+372d7f1d49e77b7a...  widgets-pr15.png
+372d7f1d49e77b7a...  widgets-pr16.png</code></pre>
+<p>The two captures are the same file. <code>widgets-crop.png</code> is the top-left 360x300 of the capture.</p><figure class="exfig"><img class="px" src="../img/ex/s16-widgets-crop.png" srcset="../img/ex/s16-widgets-crop.png 2x" width="360" height="300" alt="Top left of the capture: the same pixels with the builds of steps 15 and 16." loading="lazy"><figcaption>Top left of the capture: the same pixels with the builds of steps 15 and 16.</figcaption></figure></details></section>
 <section class="try" aria-labelledby="try16"><h2 id="try16">Test build</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr16/tcltk-uber-step-pr16-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr16/tcltk-uber-step-pr16-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr16/tcltk-uber-step-pr16-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr16/tcltk-uber-step-pr16-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr16/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: The widget demo on GL looks the same; <span class="mono">TK_WAYLAND_DEBUG_DAMAGE=1</span> prints the swaps.</p>

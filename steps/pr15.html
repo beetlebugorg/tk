@@ -68,6 +68,47 @@
   void (*fill)(TkWlRenderer *r);
   float (*text)(TkWlRenderer *r, float x, float y, ...);
 } TkWlRendererProcs;</code></pre><h5>Kinds of calls</h5><p>State (save, restore, translate, scale, scissor) · paths (moveTo, lineTo, arc, rect, circle) · paint (colors, stroke width, caps, joins, patterns) · text (face, size, align, text, textBounds).</p>
+<section class="example" aria-label="Example of #15"><h2>Example</h2><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> the 3D borders and the buttons now draw through a table of procedures, and the pixels of a set of widgets stay the same, bit for bit.</p>
+<h3>The interface</h3>
+<p><code>TkWlRendererProcs</code> in <code>wayland/tkWaylandRender.h</code>, lines 77-123 at tag <code>uber-step-pr15</code> (Tk commit 55aa9c65d1), <code>renderer-procs.h</code>:</p>
+<pre class="code"><code>typedef struct TkWlRendererProcs {
+    const char *name;
+    /* State. */  save, restore, translate, scale, scissor
+    /* Paths. */  beginPath, moveTo, lineTo, arc, rect, circle, closePath, pathWinding
+    /* Paint. */  fillColor, strokeColor, strokeWidth, lineCap, lineJoin,
+                  fillPattern, strokePattern, fill, stroke
+    /* Text. */   findFont, fontFace, fontSize, textAlign, text, textBounds
+} TkWlRendererProcs;
+
+struct TkWlRenderer {
+    const TkWlRendererProcs *procs;
+    void *data;                 /* The state of the renderer. */
+};</code></pre>
+<p>In 5 lines:</p>
+<ol><li>A renderer is a table of procedures and a pointer to its state.</li><li>Each NanoVG call of the drawing code becomes a call through the table, with the same arguments (<code>TkWlRBeginPath(r)</code> calls <code>r-&gt;procs-&gt;beginPath(r)</code>).</li><li>The first renderer, <code>tkWaylandRenderNVG.c</code>, makes the NanoVG call of the same name in each procedure.</li><li>The colors, the winding, the caps, the joins, and the alignment have the values of NanoVG, so the floats are the same.</li><li>A second renderer (the CPU device of step 17) implements the same table.</li></ol>
+<p>One call site, <code>wayland/tkWayland3D.c</code> (<code>call-site.diff</code>):</p>
+<pre class="code"><code>-        nvgBeginPath(dc.vg);
+-        nvgRect(dc.vg, (float)x, (float)y, (float)width, (float)height);
+-        nvgFillColor(dc.vg, leftBevel ? waylandBorderPtr-&gt;lightColor :
++        TkWlRBeginPath(dc.r);
++        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
++        TkWlRFillColor(dc.r, leftBevel ? waylandBorderPtr-&gt;lightColor :
+                      waylandBorderPtr-&gt;darkColor);
+-        nvgFill(dc.vg);
++        TkWlRFill(dc.r);</code></pre>
+<h3>The calls, before and after</h3>
+<p><code>gl-calls.py REPO REV</code> counts the calls of <code>nvg*</code>, <code>gl*</code>, <code>egl*</code>, and <code>fons*</code> in each C file of <code>wayland/</code>, with no comments. <code>gl-calls.txt</code>, the files that this PR changes:</p>
+<div class="tw"><table class="extab"><tr><th scope="col">File</th><th scope="col">Step 14</th><th scope="col">Step 15</th></tr><tr><td><code>tkWayland3D.c</code></td><td>36</td><td>0</td></tr><tr><td><code>tkWaylandButton.c</code></td><td>31</td><td>0</td></tr><tr><td><code>tkWaylandDraw.c</code></td><td>139</td><td>20</td></tr><tr><td><code>tkWaylandRenderNVG.c</code> (new)</td><td>-</td><td>29</td></tr><tr><td>All files of <code>wayland/</code></td><td>735</td><td>569</td></tr></table></div>
+<p>The 20 calls left in <code>tkWaylandDraw.c</code> are the stipple images and the GL blit of <code>TkScrollWindow</code>. Step 16 moves them.</p>
+<h3>The pixels</h3>
+<p><code>widgets.tcl</code> shows 12 classic and ttk widgets. <code>../common/shot.sh WISH widgets.tcl DIR</code> runs it on a headless weston with the kiosk shell and takes a screenshot. The capture of weston comes out upside down, so <code>magick -flip</code> turns it back (no resampling).</p>
+<pre class="code"><code>$ magick compare -metric AE widgets-pr14.png widgets-pr15.png null:
+0 (0)
+$ sha256sum widgets-pr14.png widgets-pr15.png widgets-pr16.png
+372d7f1d49e77b7a...  widgets-pr14.png
+372d7f1d49e77b7a...  widgets-pr15.png
+372d7f1d49e77b7a...  widgets-pr16.png</code></pre>
+<p>The captures of the archives of steps 14, 15, and 16 are the same file.</p><figure class="exfig"><img class="px" src="../img/ex/s15-widgets-crop.png" srcset="../img/ex/s15-widgets-crop.png 2x" width="360" height="300" alt="Top left of the capture: the same pixels with the builds of steps 14, 15, and 16." loading="lazy"><figcaption>Top left of the capture: the same pixels with the builds of steps 14, 15, and 16.</figcaption></figure></details><h2 class="known">Known problem</h2><p class="knownl">In the test build of step 15, a large window that the compositor resized at the start stayed black after its first frame. The example draws the whole window again before the capture.</p></section>
 <section class="try" aria-labelledby="try15"><h2 id="try15">Test build</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr15/tcltk-uber-step-pr15-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr15/tcltk-uber-step-pr15-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr15/tcltk-uber-step-pr15-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr15/tcltk-uber-step-pr15-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr15/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: The widget demo looks the same as the step before.</p>

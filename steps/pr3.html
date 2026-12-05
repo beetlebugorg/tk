@@ -61,6 +61,35 @@
 image create photo snap
 testsnapshot .f snap
 snap get 10 10  <span class="cm">;# red green blue</span></code></pre><h2>For C code</h2><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div>
+<section class="example" aria-label="Example of #3"><h2>Example</h2><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> one call of <code>testsnapshot</code> reads the full window into a photo, and the test then checks pixels with <code>$photo get</code>.</p>
+<h3>Build</h3>
+<p>No build. The step archives have <code>wish</code>, not the test shell <code>tktest</code>, so <code>testsnapshot</code> is not in them. The example below is a test of <code>tests/snapshot.test</code> and the CI run of the PR.</p>
+<h3>The script</h3>
+<p><code>snapshot-2.2.tcl</code> (from <code>tests/snapshot.test</code>, tag <code>uber-step-pr12</code>, lines 85-102):</p>
+<details class="long"><summary>Show all 17 lines</summary><pre class="code"><code>test snapshot-2.2 {testsnapshot: a filled canvas rectangle} -constraints {
+    testsnapshot
+} -setup {
+    image create photo snap
+    canvas .c -width 60 -height 40 -background white -borderwidth 0 \
+	-highlightthickness 0
+    pack .c
+    .c create rectangle 10 10 30 30 -fill black -outline {}
+    waitDrawn
+} -body {
+    testsnapshot .c snap
+    list [pixelIs snap 20 20 {0 0 0}] [pixelIs snap 5 5 {255 255 255}] \
+	[pixelIs snap 45 20 {255 255 255}]
+} -cleanup {
+    destroy .c
+    image delete snap
+} -result {1 1 1}</code></pre></details>
+<p><code>pixelIs</code> gives 1 when each channel of the pixel is within 2 levels of the color. Before this PR, a test called <code>testpixel</code> once for each pixel.</p>
+<h3>The output</h3>
+<p>The CI run of the PR (run 47352633711, job "test (gcc, default)", headless gnome-shell):</p>
+<pre class="code"><code>snapshot.test
+all.tcl: Total 9974 Passed 9030 Skipped 940 Failed 4
+Files with failing tests: unixEmbed.test</code></pre>
+<p><code>snapshot.test</code> ran, and no test of it failed. The list of skipped constraints in the same log has no <code>testsnapshot</code>. The 4 failures are <code>unixEmbed-9.4</code> to <code>unixEmbed-9.7</code>. They fail on the code before this PR too.</p></details></section>
 <section class="try" aria-labelledby="try3"><h2 id="try3">Test build</h2>
 <p>This step has no test build of its own. The test build of #12 has this change too: <a href="pr12.html#try12">the test build of #12</a>.</p>
 <p>What to try: <span class="mono">tktest</span> with <span class="mono">tests/snapshot.test</span>: 6 pixel tests.</p>

@@ -58,6 +58,25 @@
 <h2>What changes for a user</h2>
 <p class="user">Widgets that draw off screen first, such as a photo with a gamma, now show their pixels on Wayland.</p>
 <h2>For scripts</h2><p>No change for scripts.</p><h2>For C code</h2><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div>
+<section class="example" aria-label="Known problem of #4"><h2 class="known">Known problem</h2><p class="knownl">A photo image with <code>-gamma</code> or <code>-palette</code> draws as a black rectangle on Wayland, in every test build that has #4.</p><details class="exd"><summary>How we found it</summary><p class="look"><b>Look at:</b> the right image goes through a pixmap and <code>XCopyArea</code>, and in the step archives it shows black. This example finds a problem; it does not show the fix working.</p>
+<h3>Build</h3>
+<p>No build of step 4. The archive of step 12 (<code>uber-step-pr12</code>) has #4, so the capture uses it.</p>
+<h3>Why this script</h3>
+<p><code>wish</code> can reach <code>XCopyArea</code> in one way: a photo image with a <code>-gamma</code> or <code>-palette</code>. Tk draws such an image into the pixmap of the instance, and copies the pixmap to the window (<code>DisplayInstancePixmap</code> in <code>generic/tkImgPhInstance.c</code>). The double buffers of the entry and the text widget are off on Wayland (<code>TK_NO_DOUBLE_BUFFERING</code> in <code>wayland/tkWaylandPort.h</code>). The PR tests use the <code>square</code> widget of <code>tktest</code>, which is not in the archives.</p>
+<h3>The script</h3>
+<p><code>gamma-photo.tcl</code>: two photo images with the same pixels, a gradient of 160x100. The right one has <code>-gamma 1.6</code>.</p>
+<pre class="code"><code>foreach name {plain gamma} {image create photo $name -width 160 -height 100}
+# ... fill both with the same gradient ...
+gamma configure -gamma 1.6
+grid [label .t1 -text &quot;-gamma 1 (direct)&quot;] [label .t2 -text &quot;-gamma 1.6 (pixmap + XCopyArea)&quot;]
+grid [label .p -image plain -bd 0] [label .g -image gamma -bd 0]</code></pre>
+<p><code>../common/shot.sh WISH gamma-photo.tcl DIR</code> runs it on a headless weston with the kiosk shell and takes a screenshot with <code>weston-screenshooter</code>. The capture of weston comes out upside down, so <code>magick -flip</code> turns it back (no resampling).</p>
+<h3>The output</h3>
+<p><code>gamma-pr12.png</code> (410x140, a crop of <code>gamma-pr12-full.png</code>, 1024x768):</p>
+<ul><li>Left: the gradient.</li><li>Right: a black rectangle of 160x100, where a lighter gradient is expected.</li></ul>
+<pre class="code"><code>pixel 80,50: plain 128 128 128, gamma image data 128 128 128</code></pre>
+<p>The image data of both photos is the same. Only the display of the right one fails.</p>
+<p>The same script gives the same black rectangle with the archives of steps 16, 19, and 26 (GL device), and of step 19 with <code>TK_WAYLAND_RENDERER=cpu</code>. So the fault is either in <code>XPutImage</code> into a pixmap or in <code>XCopyArea</code> from it, in all builds that have #4. The PR notes that the Wayland GC has no clip region, and <code>DisplayInstancePixmap</code> sets a clip mask. That is a possible cause. It needs a check in the code.</p><figure class="exfig"><img class="px" src="../img/ex/s4-gamma-pr12.png" srcset="../img/ex/s4-gamma-pr12.png 2x" width="410" height="140" alt="Left: a photo with -gamma 1. Right: the same photo with -gamma 1.6 draws black." loading="lazy"><figcaption>Left: a photo with -gamma 1. Right: the same photo with -gamma 1.6 draws black.</figcaption></figure></details></section>
 <section class="try" aria-labelledby="try4"><h2 id="try4">Test build</h2>
 <p>This step has no test build of its own. The test build of #12 has this change too: <a href="pr12.html#try12">the test build of #12</a>.</p>
 <p>What to try: In <span class="mono">wayland/bin/wish</span>: a photo with <span class="mono">-gamma 2</span> in a label shows its pixels.</p>

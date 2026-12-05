@@ -60,6 +60,39 @@
 <h2>For scripts</h2><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>TK_WAYLAND_DEBUG_DAMAGE</code></td><td data-l="What it does">A debug variable that shows the redrawn parts.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/926c086643adaeed7797ffd702680314ab4d1994/wayland/tkWaylandInit.c#L511" title="wayland/tkWaylandInit.c, line 511, at the commit of this PR">tkWaylandInit.c:511</a><span class="wdir">wayland/</span></span></td></tr></tbody></table></div><h3>Syntax</h3><h4>API: a debug variable</h4><pre class="code"><code>TK_WAYLAND_DEBUG_DAMAGE=1 wish app.tcl
 <span class="cm"># one line per swap: the size and the rectangles,</span>
 <span class="cm"># or "full" and the reason</span></code></pre><h2>For C code</h2><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div>
+<section class="example" aria-label="Example of #11"><h2>Example</h2><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> when one label changes, Tk tells the compositor that only the 300x21 strip of the label changed, not the whole window.</p>
+<h3>Build</h3>
+<p>After: the archive of step 12 (<code>uber-step-pr12</code>), which has #11. Before: no build. The first frame of a window is still a full swap, and its request shows what each swap sent before #11.</p>
+<h3>The script</h3>
+<p><code>counter.tcl</code>: a 300x200 frame and a label under it. The label text changes every 250 ms, 8 times.</p>
+<pre class="code"><code>frame .f -width 300 -height 200 -background &quot;#dfe8f3&quot;
+label .l -text &quot;count 0&quot; -anchor w -font {Helvetica -16}
+pack .f -fill x
+pack .l -fill x
+update
+after 500 {puts stderr &quot;MARK start&quot;; tick 1}
+proc tick {n} {
+    .l configure -text &quot;count $n&quot;
+    if {$n &lt; 8} {after 250 [list tick [incr n]]} else {after 100 {puts stderr &quot;MARK end&quot;; exit}}
+}</code></pre>
+<p>Run it on a headless weston:</p>
+<pre class="code"><code>TK_WAYLAND_DEBUG_DAMAGE=1 WAYLAND_DEBUG=client tcltk/wayland/bin/wish9.2 counter.tcl</code></pre>
+<h3>The output</h3>
+<p>Trimmed (<code>excerpt.txt</code>). The times are from the first line. The <code>tkWaylandDamage</code> lines are what Tk gives to EGL (y from the bottom). The <code>wl_surface</code> lines are what the compositor gets.</p>
+<pre class="code"><code>     0.0 ms  -&gt; wl_surface#31.damage(0, 0, 2147483647, 2147483647)
+     0.0 ms  -&gt; wl_surface#31.commit()
+             tkWaylandDamage: 300x221 full nodamage
+    59.3 ms  -&gt; wl_surface#31.damage(0, 0, 2147483647, 2147483647)
+    59.3 ms  -&gt; wl_surface#31.commit()
+             tkWaylandDamage: 300x221 0,0,300,221
+    74.7 ms  -&gt; wl_surface#31.damage_buffer(0, 0, 300, 221)
+    74.7 ms  -&gt; wl_surface#31.commit()
+             MARK start
+             tkWaylandDamage: 300x221 0,0,300,21
+   563.0 ms  -&gt; wl_surface#31.damage_buffer(0, 200, 300, 21)
+   563.0 ms  -&gt; wl_surface#31.commit()</code></pre>
+<ul><li>A full swap sends <code>damage(0, 0, INT32_MAX, INT32_MAX)</code>: all of the window. Before #11, each swap was a full swap.</li><li>Each of the 8 label changes sends <code>damage_buffer(0, 200, 300, 21)</code>: 9.5% of the window.</li></ul>
+<p>The EGL driver must send the rectangles. Here it is NVIDIA EGL 1.5, which does. The Mesa software driver of the CI sends full damage for each commit (see the PR text).</p><figure class="exfig"><img src="../img/ex/s11-damage.svg" width="900" height="502" alt="The window at 2:1: only the strip of the label (orange) is damaged at each change." loading="lazy"><figcaption>The window at 2:1: only the strip of the label (orange) is damaged at each change.</figcaption></figure></details></section>
 <section class="try" aria-labelledby="try11"><h2 id="try11">Test build</h2>
 <p>This step has no test build of its own. The test build of #12 has this change too: <a href="pr12.html#try12">the test build of #12</a>.</p>
 <p>What to try: <span class="mono">TK_WAYLAND_DEBUG_DAMAGE=1</span> <span class="mono">wayland/bin/wish</span>, focus an entry: each blink swaps a small rectangle.</p>

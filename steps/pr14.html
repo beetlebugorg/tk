@@ -60,6 +60,39 @@
 <h2>For scripts</h2><p>No change for scripts.</p><h2>For C code</h2><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div><h3>Internal C functions</h3><h4>C API (internal)</h4><pre class="code"><code>void TkWlRequestFrame(TkWlWindow *window);
 int TkWlFramePending(TkWlWindow *window);
 <span class="cm">/* tkWaylandDisplay.h: renderFBO waits while pending */</span></code></pre>
+<section class="example" aria-label="Example of #14"><h2>Example</h2><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> a label that changes every 2 ms gave 120 commits per second before, and now gives one commit for each frame callback: 60 per second on a 60 Hz output.</p>
+<h3>Builds</h3>
+<ul><li>Before: the archive of step 13 (<code>uber-step-pr13</code>).</li><li>After: the archive of step 14 (<code>uber-step-pr14</code>).</li></ul>
+<h3>The script</h3>
+<p><code>busy-label.tcl</code>: a label changes its text every 2 ms for 2 s. The script prints the processor time of the process for that time (from <code>/proc/self/stat</code>).</p>
+<pre class="code"><code>pack [label .l -width 20 -font {Helvetica 24}]
+update
+after 500 {set ::t0 [clock milliseconds]; set ::c0 [cpu]; puts stderr &quot;MARK start&quot;; tick 0}
+proc tick {n} {
+    .l configure -text &quot;frame $n&quot;
+    if {[clock milliseconds] - $::t0 &lt; 2000} {after 2 [list tick [incr n]]} else {... print and exit}
+}</code></pre>
+<p><code>run.sh WISH LOG</code> starts a headless weston (60 Hz), runs the script with <code>WAYLAND_DEBUG=client</code>, and <code>count.py</code> counts the commits of the window surface between the two marks.</p>
+<h3>The output</h3>
+<p>3 runs of each build (<code>logs/</code>):</p>
+<div class="tw"><table class="extab"><tr><th scope="col">Build</th><th scope="col">Commits in 2 s</th><th scope="col">Commits per second</th><th scope="col">Median time between commits</th><th scope="col">Processor time</th></tr><tr><td>#13 (before)</td><td>240, 240, 241</td><td>120.1, 120.5, 120.8</td><td>8.2 ms</td><td>890-900 ms (44-45%)</td></tr><tr><td>#14 (after)</td><td>121, 121, 121</td><td>60.7, 60.6, 60.8</td><td>16.7 ms</td><td>870-880 ms (43-44%)</td></tr></table></div>
+<p>The protocol log of the window, run 1, from a commit (<code>excerpt-pr13.txt</code>, <code>excerpt-pr14.txt</code>):</p>
+<p>Before (#13): a commit every 8 ms. Tk asks for no frame callback. The <code>done(1)</code> events are the sync callbacks of EGL.</p>
+<pre class="code"><code>   0.00 ms  -&gt; wl_surface#31.commit()
+   8.06 ms  wl_callback#36.done(1)
+   8.11 ms  -&gt; wl_surface#31.commit()
+  16.16 ms  wl_callback#36.done(1)
+  16.41 ms  -&gt; wl_surface#31.commit()</code></pre>
+<p>After (#14): Tk asks for a frame callback, and commits again when the compositor calls back.</p>
+<pre class="code"><code>   0.00 ms  -&gt; wl_surface#31.commit()
+  16.52 ms  wl_callback#36.done(555298482)
+  16.58 ms  -&gt; wl_surface#31.frame(new id wl_callback#36)
+  16.66 ms  -&gt; wl_surface#31.commit()
+  33.28 ms  wl_callback#36.done(555298499)
+  33.32 ms  -&gt; wl_surface#31.frame(new id wl_callback#36)
+  33.70 ms  -&gt; wl_surface#31.commit()</code></pre>
+<p><code>commits.svg</code> shows the commits of the first 200 ms of run 1 on a grid of 16.7 ms frames.</p>
+<p>On this machine (headless weston, NVIDIA GPU), the processor time drops by about 2%. Most of the time goes to the 947-971 label redraws, which this change does not touch. The PR measured 20% less on the CI, where Mesa draws in software.</p><figure class="exfig"><img src="../img/ex/s14-commits.svg" width="760" height="190" alt="The commits of the first 200 ms: before, 24; after, 13, one for each frame." loading="lazy"><figcaption>The commits of the first 200 ms: before, 24; after, 13, one for each frame.</figcaption></figure></details></section>
 <section class="try" aria-labelledby="try14"><h2 id="try14">Test build</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr14/tcltk-uber-step-pr14-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr14/tcltk-uber-step-pr14-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr14/tcltk-uber-step-pr14-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr14/tcltk-uber-step-pr14-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr14/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: A label that changes every 2 ms: presents follow the refresh rate of the output.</p>

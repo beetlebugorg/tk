@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="502" viewBox="0 0 900 502" font-family="sans-serif" font-size="13">
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="10" y="20" font-weight="bold">Damage of one label change (window 300x221)</text>
+<g transform="translate(10,35)">
+<rect x="0" y="0" width="600" height="442" fill="#f4f4f4" stroke="#333" stroke-width="1"/>
+<rect x="0" y="0" width="600" height="400" fill="#dfe8f3"/>
+<text x="300.0" y="200" text-anchor="middle" fill="#556">frame .f (300x200): no change</text>
+<rect x="0" y="400" width="600" height="42" fill="#c8582a" fill-opacity="0.35" stroke="#c8582a" stroke-width="2"/>
+<text x="8" y="428">label .l: "count 3"</text>
+</g>
+<g transform="translate(630,55)">
+<text x="0" y="0" font-weight="bold">Request at each commit</text>
+<text x="0" y="24" fill="#c8582a">After (#11, build of #12):</text>
+<text x="0" y="42" font-family="monospace" font-size="12">damage_buffer(0, 200, 300, 21)</text>
+<text x="0" y="60">9.5% of the window</text>
+<text x="0" y="96" fill="#333">A full swap (each swap before #11):</text>
+<text x="0" y="114" font-family="monospace" font-size="12">damage(0, 0, 2147483647,</text>
+<text x="0" y="130" font-family="monospace" font-size="12">       2147483647)</text>
+<text x="0" y="148">all of the window</text>
+</g>
+<text x="10" y="494" fill="#555">Scale 2:1. Headless weston, NVIDIA EGL. Source: WAYLAND_DEBUG=client of the build of #12.</text>
+</svg>

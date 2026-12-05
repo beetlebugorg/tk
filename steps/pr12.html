@@ -63,6 +63,34 @@ zxdg_decoration_manager_v1 <span class="cm">or libdecor</span>
 wp_fractional_scale_manager_v1 · wp_viewporter
 wp_cursor_shape_manager_v1 · xdg_activation_v1
 zwp_text_input_manager_v3</code></pre><h5>Build</h5><ul><li><span class="mono">configure</span> looks for EGL in place of glfw3; <span class="mono">HAVE_GLFW</span> is gone.</li><li>The Makefile runs <span class="mono">wayland-scanner</span> on wayland-protocols 1.32 or later.</li><li>C API of the client: <span class="mono">TkWl*</span> in <span class="mono">wayland/tkWaylandDisplay.h</span>.</li></ul>
+<section class="example" aria-label="Example of #12"><h2>Example</h2><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> the Wayland Tk library links libwayland-client and no GLFW, and Tk binds each Wayland global itself.</p>
+<h3>Build</h3>
+<p>After: the archive of step 12 (<code>uber-step-pr12</code>, Tk commit 91e86ec85f). Before: no build. The PR removes these lines of <code>unix/configure.ac</code>, so before this PR the library needed <code>glfw3 &gt;= 3.4</code>:</p>
+<pre class="code"><code>if pkg-config --exists &quot;glfw3 &gt;= 3.4&quot;; then
+    GLFW_CFLAGS=&quot;$(pkg-config --cflags glfw3)&quot;
+    GLFW_LIBS=&quot;$(pkg-config --libs glfw3)&quot;
+    GLFW_LIBS=&quot;$GLFW_LIBS -lEGL&quot;</code></pre>
+<h3>The command</h3>
+<pre class="code"><code>readelf -d tcltk/wayland/lib/libtcl9tk9.2.so | grep NEEDED
+ldd tcltk/wayland/bin/wish9.2 | grep -iE &quot;glfw|wayland|egl|gles|xkb|decor&quot;</code></pre>
+<h3>The output</h3>
+<pre class="code"><code>libm.so.6  libcups.so.2  libatk-1.0.so.0  libgobject-2.0.so.0  libglib-2.0.so.0
+libatk-bridge-2.0.so.0  libharfbuzz.so.0  libwayland-client.so.0
+libwayland-cursor.so.0  libwayland-egl.so.1  libxkbcommon.so.0  libEGL.so.1
+libGLESv2.so.2  libdecor-0.so.0  libsystemd.so.0  libfontconfig.so.1  libc.so.6
+
+libwayland-client.so.0 =&gt; /usr/lib/libwayland-client.so.0
+libwayland-cursor.so.0 =&gt; /usr/lib/libwayland-cursor.so.0
+libwayland-egl.so.1 =&gt; /usr/lib/libwayland-egl.so.1
+libxkbcommon.so.0 =&gt; /usr/lib/libxkbcommon.so.0
+libEGL.so.1 =&gt; /usr/lib/libEGL.so.1
+libGLESv2.so.2 =&gt; /usr/lib/libGLESv2.so.2
+libdecor-0.so.0 =&gt; /usr/lib/libdecor-0.so.0</code></pre>
+<p>No line has <code>glfw</code>.</p>
+<h3>The globals that Tk binds</h3>
+<p><code>RegistryGlobal</code> in <code>wayland/tkWaylandDisplay.c</code>, lines 108-170 at tag <code>uber-step-pr12</code> (<code>registry-excerpt.c</code>), binds these globals:</p>
+<div class="tw"><table class="extab"><tr><th scope="col">Global</th><th scope="col">What Tk uses it for</th></tr><tr><td><code>wl_compositor</code>, <code>wl_subcompositor</code></td><td>surfaces and subsurfaces</td></tr><tr><td><code>wl_shm</code></td><td>image cursors</td></tr><tr><td><code>xdg_wm_base</code></td><td>toplevel windows</td></tr><tr><td><code>wl_seat</code></td><td>keyboard and pointer</td></tr><tr><td><code>wl_output</code></td><td>outputs and their scale</td></tr><tr><td><code>wp_cursor_shape_manager_v1</code></td><td>cursors by name</td></tr><tr><td><code>wp_fractional_scale_manager_v1</code>, <code>wp_viewporter</code></td><td>fractional scale</td></tr><tr><td><code>zxdg_decoration_manager_v1</code></td><td>server-side decorations</td></tr><tr><td><code>xdg_activation_v1</code></td><td>focus requests</td></tr><tr><td><code>zwp_text_input_manager_v3</code></td><td>input methods</td></tr></table></div>
+<p>GLFW had no way to give Tk <code>xdg_popup</code>, <code>wl_surface.frame</code>, or its seat serials. Steps 13 and 14 use them.</p></details></section>
 <section class="try" aria-labelledby="try12"><h2 id="try12">Test build</h2>
 <p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr12/tcltk-uber-step-pr12-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr12/tcltk-uber-step-pr12-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr12/tcltk-uber-step-pr12-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr12/tcltk-uber-step-pr12-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr12/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: The widget demo in <span class="mono">wayland/bin/wish</span>: windows, keys, cursors, and the clipboard work; no libglfw.</p>

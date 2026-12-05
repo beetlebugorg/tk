@@ -46,6 +46,35 @@
 image create photo snap
 testsnapshot .f snap
 snap get 10 10  <span class="cm">;# red green blue</span></code></pre><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+<section class="example" aria-label="Example of #3"><h3>Example</h3><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> one call of <code>testsnapshot</code> reads the full window into a photo, and the test then checks pixels with <code>$photo get</code>.</p>
+<h4>Build</h4>
+<p>No build. The step archives have <code>wish</code>, not the test shell <code>tktest</code>, so <code>testsnapshot</code> is not in them. The example below is a test of <code>tests/snapshot.test</code> and the CI run of the PR.</p>
+<h4>The script</h4>
+<p><code>snapshot-2.2.tcl</code> (from <code>tests/snapshot.test</code>, tag <code>uber-step-pr12</code>, lines 85-102):</p>
+<details class="long"><summary>Show all 17 lines</summary><pre class="code"><code>test snapshot-2.2 {testsnapshot: a filled canvas rectangle} -constraints {
+    testsnapshot
+} -setup {
+    image create photo snap
+    canvas .c -width 60 -height 40 -background white -borderwidth 0 \
+	-highlightthickness 0
+    pack .c
+    .c create rectangle 10 10 30 30 -fill black -outline {}
+    waitDrawn
+} -body {
+    testsnapshot .c snap
+    list [pixelIs snap 20 20 {0 0 0}] [pixelIs snap 5 5 {255 255 255}] \
+	[pixelIs snap 45 20 {255 255 255}]
+} -cleanup {
+    destroy .c
+    image delete snap
+} -result {1 1 1}</code></pre></details>
+<p><code>pixelIs</code> gives 1 when each channel of the pixel is within 2 levels of the color. Before this PR, a test called <code>testpixel</code> once for each pixel.</p>
+<h4>The output</h4>
+<p>The CI run of the PR (run 47352633711, job "test (gcc, default)", headless gnome-shell):</p>
+<pre class="code"><code>snapshot.test
+all.tcl: Total 9974 Passed 9030 Skipped 940 Failed 4
+Files with failing tests: unixEmbed.test</code></pre>
+<p><code>snapshot.test</code> ran, and no test of it failed. The list of skipped constraints in the same log has no <code>testsnapshot</code>. The 4 failures are <code>unixEmbed-9.4</code> to <code>unixEmbed-9.7</code>. They fail on the code before this PR too.</p></details></section>
 <p class="small">What to try: <span class="mono">tktest</span> with <span class="mono">tests/snapshot.test</span>: 6 pixel tests.</p>
 
 <section class="dl" aria-label="Test build"><h3>Try it</h3><p>This step has no test build of its own: the build tools came later. Step #12 is the first with a test build, and it has this change too. <a class="dlb" href="#step-12">Go to step #12</a></p><p class="ptrow"><a class="dlb pt" href="patches/line/01-pr3-wl-snapshot.patch" download>Download the patch of #3 <span class="sz">(9 KB)</span></a> <span class="small">Only the change of this PR. <a href="patches/index.html">All patches</a></span></p></section>
@@ -57,6 +86,25 @@ snap get 10 10  <span class="cm">;# red green blue</span></code></pre><h3>For C 
 <p class="smeta"><span class="badge b-none" title="It changes only how Tk works on Wayland. It needs no TIP.">No TIP needed</span><a href="https://github.com/beetlebugorg/tk/pull/4/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/0c52cf52441d5aafc60851840586bf60f53a8c7b...2df67734a7b1cc7f8b28def11db243733564d89e" title="Only the commits of #4, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a><a href="patches/line/02-pr4-wl-copyarea.patch" download>Patch <span class="sz">(12 KB)</span></a></p>
 <p class="user">Widgets that draw off screen first, such as a photo with a gamma, now show their pixels on Wayland.</p>
 <section class="scr" aria-labelledby="sc-4"><h3 id="sc-4">For scripts</h3><p>No change for scripts.</p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+<section class="example" aria-label="Known problem of #4"><h3 class="known">Known problem</h3><p class="knownl">A photo image with <code>-gamma</code> or <code>-palette</code> draws as a black rectangle on Wayland, in every test build that has #4.</p><details class="exd"><summary>How we found it</summary><p class="look"><b>Look at:</b> the right image goes through a pixmap and <code>XCopyArea</code>, and in the step archives it shows black. This example finds a problem; it does not show the fix working.</p>
+<h4>Build</h4>
+<p>No build of step 4. The archive of step 12 (<code>uber-step-pr12</code>) has #4, so the capture uses it.</p>
+<h4>Why this script</h4>
+<p><code>wish</code> can reach <code>XCopyArea</code> in one way: a photo image with a <code>-gamma</code> or <code>-palette</code>. Tk draws such an image into the pixmap of the instance, and copies the pixmap to the window (<code>DisplayInstancePixmap</code> in <code>generic/tkImgPhInstance.c</code>). The double buffers of the entry and the text widget are off on Wayland (<code>TK_NO_DOUBLE_BUFFERING</code> in <code>wayland/tkWaylandPort.h</code>). The PR tests use the <code>square</code> widget of <code>tktest</code>, which is not in the archives.</p>
+<h4>The script</h4>
+<p><code>gamma-photo.tcl</code>: two photo images with the same pixels, a gradient of 160x100. The right one has <code>-gamma 1.6</code>.</p>
+<pre class="code"><code>foreach name {plain gamma} {image create photo $name -width 160 -height 100}
+# ... fill both with the same gradient ...
+gamma configure -gamma 1.6
+grid [label .t1 -text &quot;-gamma 1 (direct)&quot;] [label .t2 -text &quot;-gamma 1.6 (pixmap + XCopyArea)&quot;]
+grid [label .p -image plain -bd 0] [label .g -image gamma -bd 0]</code></pre>
+<p><code>../common/shot.sh WISH gamma-photo.tcl DIR</code> runs it on a headless weston with the kiosk shell and takes a screenshot with <code>weston-screenshooter</code>. The capture of weston comes out upside down, so <code>magick -flip</code> turns it back (no resampling).</p>
+<h4>The output</h4>
+<p><code>gamma-pr12.png</code> (410x140, a crop of <code>gamma-pr12-full.png</code>, 1024x768):</p>
+<ul><li>Left: the gradient.</li><li>Right: a black rectangle of 160x100, where a lighter gradient is expected.</li></ul>
+<pre class="code"><code>pixel 80,50: plain 128 128 128, gamma image data 128 128 128</code></pre>
+<p>The image data of both photos is the same. Only the display of the right one fails.</p>
+<p>The same script gives the same black rectangle with the archives of steps 16, 19, and 26 (GL device), and of step 19 with <code>TK_WAYLAND_RENDERER=cpu</code>. So the fault is either in <code>XPutImage</code> into a pixmap or in <code>XCopyArea</code> from it, in all builds that have #4. The PR notes that the Wayland GC has no clip region, and <code>DisplayInstancePixmap</code> sets a clip mask. That is a possible cause. It needs a check in the code.</p><figure class="exfig"><img class="px" src="img/ex/s4-gamma-pr12.png" srcset="img/ex/s4-gamma-pr12.png 2x" width="410" height="140" alt="Left: a photo with -gamma 1. Right: the same photo with -gamma 1.6 draws black." loading="lazy"><figcaption>Left: a photo with -gamma 1. Right: the same photo with -gamma 1.6 draws black.</figcaption></figure></details></section>
 <p class="small">What to try: In <span class="mono">wayland/bin/wish</span>: a photo with <span class="mono">-gamma 2</span> in a label shows its pixels.</p>
 
 <section class="dl" aria-label="Test build"><h3>Try it</h3><p>This step has no test build of its own: the build tools came later. Step #12 is the first with a test build, and it has this change too. <a class="dlb" href="#step-12">Go to step #12</a></p><p class="ptrow"><a class="dlb pt" href="patches/line/02-pr4-wl-copyarea.patch" download>Download the patch of #4 <span class="sz">(12 KB)</span></a> <span class="small">Only the change of this PR. <a href="patches/index.html">All patches</a></span></p></section>
@@ -71,6 +119,7 @@ snap get 10 10  <span class="cm">;# red green blue</span></code></pre><h3>For C 
 enable · set_cursor_rectangle · commit
 &lt;&lt;TkStartIMEMarkedText&gt;&gt; &lt;&lt;TkEndIMEMarkedText&gt;&gt;
 &lt;&lt;TkClearIMEMarkedText&gt;&gt;</code></pre></section>
+
 <p class="small">What to try: Type in an entry of <span class="mono">wayland/bin/wish</span> with fcitx5 or ibus: the preedit shows at the cursor.</p>
 
 <section class="dl" aria-label="Test build"><h3>Try it</h3><p>This step has no test build of its own: the build tools came later. Step #12 is the first with a test build, and it has this change too. <a class="dlb" href="#step-12">Go to step #12</a></p><p class="ptrow"><a class="dlb pt" href="patches/line/03-pr5-wl-text-input.patch" download>Download the patch of #5 <span class="sz">(66 KB)</span></a> <span class="small">Only the change of this PR. <a href="patches/index.html">All patches</a></span></p></section>
@@ -84,6 +133,39 @@ enable · set_cursor_rectangle · commit
 <section class="scr" aria-labelledby="sc-11"><h3 id="sc-11">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>TK_WAYLAND_DEBUG_DAMAGE</code></td><td data-l="What it does">A debug variable that shows the redrawn parts.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/926c086643adaeed7797ffd702680314ab4d1994/wayland/tkWaylandInit.c#L511" title="wayland/tkWaylandInit.c, line 511, at the commit of this PR">tkWaylandInit.c:511</a><span class="wdir">wayland/</span></span></td></tr></tbody></table></div><h4>Syntax</h4><h4>API: a debug variable</h4><pre class="code"><code>TK_WAYLAND_DEBUG_DAMAGE=1 wish app.tcl
 <span class="cm"># one line per swap: the size and the rectangles,</span>
 <span class="cm"># or "full" and the reason</span></code></pre><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+<section class="example" aria-label="Example of #11"><h3>Example</h3><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> when one label changes, Tk tells the compositor that only the 300x21 strip of the label changed, not the whole window.</p>
+<h4>Build</h4>
+<p>After: the archive of step 12 (<code>uber-step-pr12</code>), which has #11. Before: no build. The first frame of a window is still a full swap, and its request shows what each swap sent before #11.</p>
+<h4>The script</h4>
+<p><code>counter.tcl</code>: a 300x200 frame and a label under it. The label text changes every 250 ms, 8 times.</p>
+<pre class="code"><code>frame .f -width 300 -height 200 -background &quot;#dfe8f3&quot;
+label .l -text &quot;count 0&quot; -anchor w -font {Helvetica -16}
+pack .f -fill x
+pack .l -fill x
+update
+after 500 {puts stderr &quot;MARK start&quot;; tick 1}
+proc tick {n} {
+    .l configure -text &quot;count $n&quot;
+    if {$n &lt; 8} {after 250 [list tick [incr n]]} else {after 100 {puts stderr &quot;MARK end&quot;; exit}}
+}</code></pre>
+<p>Run it on a headless weston:</p>
+<pre class="code"><code>TK_WAYLAND_DEBUG_DAMAGE=1 WAYLAND_DEBUG=client tcltk/wayland/bin/wish9.2 counter.tcl</code></pre>
+<h4>The output</h4>
+<p>Trimmed (<code>excerpt.txt</code>). The times are from the first line. The <code>tkWaylandDamage</code> lines are what Tk gives to EGL (y from the bottom). The <code>wl_surface</code> lines are what the compositor gets.</p>
+<pre class="code"><code>     0.0 ms  -&gt; wl_surface#31.damage(0, 0, 2147483647, 2147483647)
+     0.0 ms  -&gt; wl_surface#31.commit()
+             tkWaylandDamage: 300x221 full nodamage
+    59.3 ms  -&gt; wl_surface#31.damage(0, 0, 2147483647, 2147483647)
+    59.3 ms  -&gt; wl_surface#31.commit()
+             tkWaylandDamage: 300x221 0,0,300,221
+    74.7 ms  -&gt; wl_surface#31.damage_buffer(0, 0, 300, 221)
+    74.7 ms  -&gt; wl_surface#31.commit()
+             MARK start
+             tkWaylandDamage: 300x221 0,0,300,21
+   563.0 ms  -&gt; wl_surface#31.damage_buffer(0, 200, 300, 21)
+   563.0 ms  -&gt; wl_surface#31.commit()</code></pre>
+<ul><li>A full swap sends <code>damage(0, 0, INT32_MAX, INT32_MAX)</code>: all of the window. Before #11, each swap was a full swap.</li><li>Each of the 8 label changes sends <code>damage_buffer(0, 200, 300, 21)</code>: 9.5% of the window.</li></ul>
+<p>The EGL driver must send the rectangles. Here it is NVIDIA EGL 1.5, which does. The Mesa software driver of the CI sends full damage for each commit (see the PR text).</p><figure class="exfig"><img src="img/ex/s11-damage.svg" width="900" height="502" alt="The window at 2:1: only the strip of the label (orange) is damaged at each change." loading="lazy"><figcaption>The window at 2:1: only the strip of the label (orange) is damaged at each change.</figcaption></figure></details></section>
 <p class="small">What to try: <span class="mono">TK_WAYLAND_DEBUG_DAMAGE=1</span> <span class="mono">wayland/bin/wish</span>, focus an entry: each blink swaps a small rectangle.</p>
 
 <section class="dl" aria-label="Test build"><h3>Try it</h3><p>This step has no test build of its own: the build tools came later. Step #12 is the first with a test build, and it has this change too. <a class="dlb" href="#step-12">Go to step #12</a></p><p class="ptrow"><a class="dlb pt" href="patches/line/04-pr11-wl-damage.patch" download>Download the patch of #11 <span class="sz">(15 KB)</span></a> <span class="small">Only the change of this PR. <a href="patches/index.html">All patches</a></span></p></section>
@@ -100,6 +182,34 @@ zxdg_decoration_manager_v1 <span class="cm">or libdecor</span>
 wp_fractional_scale_manager_v1 · wp_viewporter
 wp_cursor_shape_manager_v1 · xdg_activation_v1
 zwp_text_input_manager_v3</code></pre><h5>Build</h5><ul><li><span class="mono">configure</span> looks for EGL in place of glfw3; <span class="mono">HAVE_GLFW</span> is gone.</li><li>The Makefile runs <span class="mono">wayland-scanner</span> on wayland-protocols 1.32 or later.</li><li>C API of the client: <span class="mono">TkWl*</span> in <span class="mono">wayland/tkWaylandDisplay.h</span>.</li></ul></section>
+<section class="example" aria-label="Example of #12"><h3>Example</h3><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> the Wayland Tk library links libwayland-client and no GLFW, and Tk binds each Wayland global itself.</p>
+<h4>Build</h4>
+<p>After: the archive of step 12 (<code>uber-step-pr12</code>, Tk commit 91e86ec85f). Before: no build. The PR removes these lines of <code>unix/configure.ac</code>, so before this PR the library needed <code>glfw3 &gt;= 3.4</code>:</p>
+<pre class="code"><code>if pkg-config --exists &quot;glfw3 &gt;= 3.4&quot;; then
+    GLFW_CFLAGS=&quot;$(pkg-config --cflags glfw3)&quot;
+    GLFW_LIBS=&quot;$(pkg-config --libs glfw3)&quot;
+    GLFW_LIBS=&quot;$GLFW_LIBS -lEGL&quot;</code></pre>
+<h4>The command</h4>
+<pre class="code"><code>readelf -d tcltk/wayland/lib/libtcl9tk9.2.so | grep NEEDED
+ldd tcltk/wayland/bin/wish9.2 | grep -iE &quot;glfw|wayland|egl|gles|xkb|decor&quot;</code></pre>
+<h4>The output</h4>
+<pre class="code"><code>libm.so.6  libcups.so.2  libatk-1.0.so.0  libgobject-2.0.so.0  libglib-2.0.so.0
+libatk-bridge-2.0.so.0  libharfbuzz.so.0  libwayland-client.so.0
+libwayland-cursor.so.0  libwayland-egl.so.1  libxkbcommon.so.0  libEGL.so.1
+libGLESv2.so.2  libdecor-0.so.0  libsystemd.so.0  libfontconfig.so.1  libc.so.6
+
+libwayland-client.so.0 =&gt; /usr/lib/libwayland-client.so.0
+libwayland-cursor.so.0 =&gt; /usr/lib/libwayland-cursor.so.0
+libwayland-egl.so.1 =&gt; /usr/lib/libwayland-egl.so.1
+libxkbcommon.so.0 =&gt; /usr/lib/libxkbcommon.so.0
+libEGL.so.1 =&gt; /usr/lib/libEGL.so.1
+libGLESv2.so.2 =&gt; /usr/lib/libGLESv2.so.2
+libdecor-0.so.0 =&gt; /usr/lib/libdecor-0.so.0</code></pre>
+<p>No line has <code>glfw</code>.</p>
+<h4>The globals that Tk binds</h4>
+<p><code>RegistryGlobal</code> in <code>wayland/tkWaylandDisplay.c</code>, lines 108-170 at tag <code>uber-step-pr12</code> (<code>registry-excerpt.c</code>), binds these globals:</p>
+<div class="tw"><table class="extab"><tr><th scope="col">Global</th><th scope="col">What Tk uses it for</th></tr><tr><td><code>wl_compositor</code>, <code>wl_subcompositor</code></td><td>surfaces and subsurfaces</td></tr><tr><td><code>wl_shm</code></td><td>image cursors</td></tr><tr><td><code>xdg_wm_base</code></td><td>toplevel windows</td></tr><tr><td><code>wl_seat</code></td><td>keyboard and pointer</td></tr><tr><td><code>wl_output</code></td><td>outputs and their scale</td></tr><tr><td><code>wp_cursor_shape_manager_v1</code></td><td>cursors by name</td></tr><tr><td><code>wp_fractional_scale_manager_v1</code>, <code>wp_viewporter</code></td><td>fractional scale</td></tr><tr><td><code>zxdg_decoration_manager_v1</code></td><td>server-side decorations</td></tr><tr><td><code>xdg_activation_v1</code></td><td>focus requests</td></tr><tr><td><code>zwp_text_input_manager_v3</code></td><td>input methods</td></tr></table></div>
+<p>GLFW had no way to give Tk <code>xdg_popup</code>, <code>wl_surface.frame</code>, or its seat serials. Steps 13 and 14 use them.</p></details></section>
 <p class="small">What to try: The widget demo in <span class="mono">wayland/bin/wish</span>: windows, keys, cursors, and the clipboard work; no libglfw.</p>
 
 <section class="dl" aria-label="Test build">
@@ -120,6 +230,7 @@ zwp_text_input_manager_v3</code></pre><h5>Build</h5><ul><li><span class="mono">c
 xdg_surface.get_popup <span class="cm">(parent: window or menu)</span>
 xdg_popup.grab <span class="cm">(the serial of the press)</span>
 xdg_popup.popup_done → <span class="cm">unpost at idle time</span></code></pre></section>
+
 <p class="small">What to try: Widget demo, Menus: a menu leaves its window, and a click outside closes it.</p>
 
 <section class="dl" aria-label="Test build">
@@ -139,6 +250,39 @@ xdg_popup.popup_done → <span class="cm">unpost at idle time</span></code></pre
 <section class="scr" aria-labelledby="sc-14"><h3 id="sc-14">For scripts</h3><p>No change for scripts.</p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div><h4>Internal C functions</h4><h4>C API (internal)</h4><pre class="code"><code>void TkWlRequestFrame(TkWlWindow *window);
 int TkWlFramePending(TkWlWindow *window);
 <span class="cm">/* tkWaylandDisplay.h: renderFBO waits while pending */</span></code></pre></section>
+<section class="example" aria-label="Example of #14"><h3>Example</h3><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> a label that changes every 2 ms gave 120 commits per second before, and now gives one commit for each frame callback: 60 per second on a 60 Hz output.</p>
+<h4>Builds</h4>
+<ul><li>Before: the archive of step 13 (<code>uber-step-pr13</code>).</li><li>After: the archive of step 14 (<code>uber-step-pr14</code>).</li></ul>
+<h4>The script</h4>
+<p><code>busy-label.tcl</code>: a label changes its text every 2 ms for 2 s. The script prints the processor time of the process for that time (from <code>/proc/self/stat</code>).</p>
+<pre class="code"><code>pack [label .l -width 20 -font {Helvetica 24}]
+update
+after 500 {set ::t0 [clock milliseconds]; set ::c0 [cpu]; puts stderr &quot;MARK start&quot;; tick 0}
+proc tick {n} {
+    .l configure -text &quot;frame $n&quot;
+    if {[clock milliseconds] - $::t0 &lt; 2000} {after 2 [list tick [incr n]]} else {... print and exit}
+}</code></pre>
+<p><code>run.sh WISH LOG</code> starts a headless weston (60 Hz), runs the script with <code>WAYLAND_DEBUG=client</code>, and <code>count.py</code> counts the commits of the window surface between the two marks.</p>
+<h4>The output</h4>
+<p>3 runs of each build (<code>logs/</code>):</p>
+<div class="tw"><table class="extab"><tr><th scope="col">Build</th><th scope="col">Commits in 2 s</th><th scope="col">Commits per second</th><th scope="col">Median time between commits</th><th scope="col">Processor time</th></tr><tr><td>#13 (before)</td><td>240, 240, 241</td><td>120.1, 120.5, 120.8</td><td>8.2 ms</td><td>890-900 ms (44-45%)</td></tr><tr><td>#14 (after)</td><td>121, 121, 121</td><td>60.7, 60.6, 60.8</td><td>16.7 ms</td><td>870-880 ms (43-44%)</td></tr></table></div>
+<p>The protocol log of the window, run 1, from a commit (<code>excerpt-pr13.txt</code>, <code>excerpt-pr14.txt</code>):</p>
+<p>Before (#13): a commit every 8 ms. Tk asks for no frame callback. The <code>done(1)</code> events are the sync callbacks of EGL.</p>
+<pre class="code"><code>   0.00 ms  -&gt; wl_surface#31.commit()
+   8.06 ms  wl_callback#36.done(1)
+   8.11 ms  -&gt; wl_surface#31.commit()
+  16.16 ms  wl_callback#36.done(1)
+  16.41 ms  -&gt; wl_surface#31.commit()</code></pre>
+<p>After (#14): Tk asks for a frame callback, and commits again when the compositor calls back.</p>
+<pre class="code"><code>   0.00 ms  -&gt; wl_surface#31.commit()
+  16.52 ms  wl_callback#36.done(555298482)
+  16.58 ms  -&gt; wl_surface#31.frame(new id wl_callback#36)
+  16.66 ms  -&gt; wl_surface#31.commit()
+  33.28 ms  wl_callback#36.done(555298499)
+  33.32 ms  -&gt; wl_surface#31.frame(new id wl_callback#36)
+  33.70 ms  -&gt; wl_surface#31.commit()</code></pre>
+<p><code>commits.svg</code> shows the commits of the first 200 ms of run 1 on a grid of 16.7 ms frames.</p>
+<p>On this machine (headless weston, NVIDIA GPU), the processor time drops by about 2%. Most of the time goes to the 947-971 label redraws, which this change does not touch. The PR measured 20% less on the CI, where Mesa draws in software.</p><figure class="exfig"><img src="img/ex/s14-commits.svg" width="760" height="190" alt="The commits of the first 200 ms: before, 24; after, 13, one for each frame." loading="lazy"><figcaption>The commits of the first 200 ms: before, 24; after, 13, one for each frame.</figcaption></figure></details></section>
 <p class="small">What to try: A label that changes every 2 ms: presents follow the refresh rate of the output.</p>
 
 <section class="dl" aria-label="Test build">
@@ -166,6 +310,47 @@ int TkWlFramePending(TkWlWindow *window);
   void (*fill)(TkWlRenderer *r);
   float (*text)(TkWlRenderer *r, float x, float y, ...);
 } TkWlRendererProcs;</code></pre><h5>Kinds of calls</h5><p>State (save, restore, translate, scale, scissor) · paths (moveTo, lineTo, arc, rect, circle) · paint (colors, stroke width, caps, joins, patterns) · text (face, size, align, text, textBounds).</p></section>
+<section class="example" aria-label="Example of #15"><h3>Example</h3><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> the 3D borders and the buttons now draw through a table of procedures, and the pixels of a set of widgets stay the same, bit for bit.</p>
+<h4>The interface</h4>
+<p><code>TkWlRendererProcs</code> in <code>wayland/tkWaylandRender.h</code>, lines 77-123 at tag <code>uber-step-pr15</code> (Tk commit 55aa9c65d1), <code>renderer-procs.h</code>:</p>
+<pre class="code"><code>typedef struct TkWlRendererProcs {
+    const char *name;
+    /* State. */  save, restore, translate, scale, scissor
+    /* Paths. */  beginPath, moveTo, lineTo, arc, rect, circle, closePath, pathWinding
+    /* Paint. */  fillColor, strokeColor, strokeWidth, lineCap, lineJoin,
+                  fillPattern, strokePattern, fill, stroke
+    /* Text. */   findFont, fontFace, fontSize, textAlign, text, textBounds
+} TkWlRendererProcs;
+
+struct TkWlRenderer {
+    const TkWlRendererProcs *procs;
+    void *data;                 /* The state of the renderer. */
+};</code></pre>
+<p>In 5 lines:</p>
+<ol><li>A renderer is a table of procedures and a pointer to its state.</li><li>Each NanoVG call of the drawing code becomes a call through the table, with the same arguments (<code>TkWlRBeginPath(r)</code> calls <code>r-&gt;procs-&gt;beginPath(r)</code>).</li><li>The first renderer, <code>tkWaylandRenderNVG.c</code>, makes the NanoVG call of the same name in each procedure.</li><li>The colors, the winding, the caps, the joins, and the alignment have the values of NanoVG, so the floats are the same.</li><li>A second renderer (the CPU device of step 17) implements the same table.</li></ol>
+<p>One call site, <code>wayland/tkWayland3D.c</code> (<code>call-site.diff</code>):</p>
+<pre class="code"><code>-        nvgBeginPath(dc.vg);
+-        nvgRect(dc.vg, (float)x, (float)y, (float)width, (float)height);
+-        nvgFillColor(dc.vg, leftBevel ? waylandBorderPtr-&gt;lightColor :
++        TkWlRBeginPath(dc.r);
++        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
++        TkWlRFillColor(dc.r, leftBevel ? waylandBorderPtr-&gt;lightColor :
+                      waylandBorderPtr-&gt;darkColor);
+-        nvgFill(dc.vg);
++        TkWlRFill(dc.r);</code></pre>
+<h4>The calls, before and after</h4>
+<p><code>gl-calls.py REPO REV</code> counts the calls of <code>nvg*</code>, <code>gl*</code>, <code>egl*</code>, and <code>fons*</code> in each C file of <code>wayland/</code>, with no comments. <code>gl-calls.txt</code>, the files that this PR changes:</p>
+<div class="tw"><table class="extab"><tr><th scope="col">File</th><th scope="col">Step 14</th><th scope="col">Step 15</th></tr><tr><td><code>tkWayland3D.c</code></td><td>36</td><td>0</td></tr><tr><td><code>tkWaylandButton.c</code></td><td>31</td><td>0</td></tr><tr><td><code>tkWaylandDraw.c</code></td><td>139</td><td>20</td></tr><tr><td><code>tkWaylandRenderNVG.c</code> (new)</td><td>-</td><td>29</td></tr><tr><td>All files of <code>wayland/</code></td><td>735</td><td>569</td></tr></table></div>
+<p>The 20 calls left in <code>tkWaylandDraw.c</code> are the stipple images and the GL blit of <code>TkScrollWindow</code>. Step 16 moves them.</p>
+<h4>The pixels</h4>
+<p><code>widgets.tcl</code> shows 12 classic and ttk widgets. <code>../common/shot.sh WISH widgets.tcl DIR</code> runs it on a headless weston with the kiosk shell and takes a screenshot. The capture of weston comes out upside down, so <code>magick -flip</code> turns it back (no resampling).</p>
+<pre class="code"><code>$ magick compare -metric AE widgets-pr14.png widgets-pr15.png null:
+0 (0)
+$ sha256sum widgets-pr14.png widgets-pr15.png widgets-pr16.png
+372d7f1d49e77b7a...  widgets-pr14.png
+372d7f1d49e77b7a...  widgets-pr15.png
+372d7f1d49e77b7a...  widgets-pr16.png</code></pre>
+<p>The captures of the archives of steps 14, 15, and 16 are the same file.</p><figure class="exfig"><img class="px" src="img/ex/s15-widgets-crop.png" srcset="img/ex/s15-widgets-crop.png 2x" width="360" height="300" alt="Top left of the capture: the same pixels with the builds of steps 14, 15, and 16." loading="lazy"><figcaption>Top left of the capture: the same pixels with the builds of steps 14, 15, and 16.</figcaption></figure></details><h3 class="known">Known problem</h3><p class="knownl">In the test build of step 15, a large window that the compositor resized at the start stayed black after its first frame. The example draws the whole window again before the capture.</p></section>
 <p class="small">What to try: The widget demo looks the same as the step before.</p>
 
 <section class="dl" aria-label="Test build">
@@ -191,6 +376,47 @@ int  (*bindTarget)(TkWlRenderer *r, TkWlTarget *t);
 int  (*present)(TkWlRenderer *r, TkWlWindow *win,
                 TkWlTarget *t, const TkWlRect *damage,
                 int count);</code></pre><h5>Targets</h5><p>The backing store of a toplevel, a pixmap, and the buffer of a popup: create, delete, bind, clear, copy, read, and make an image from a rectangle.</p></section>
+<section class="example" aria-label="Example of #16"><h3>Example</h3><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> before this PR, 12 files of the Wayland port and the NanoVG renderer called NanoVG, OpenGL, or EGL. After it, only the 2 renderer files do, and the pixels stay the same.</p>
+<h4>The device</h4>
+<p><code>struct TkWlDevice</code> in <code>wayland/tkWaylandRender.h</code>, lines 231-268 at tag <code>uber-step-pr16</code> (Tk commit 1fe48a0710), <code>device.h</code>:</p>
+<pre class="code"><code>struct TkWlDevice {
+    const char *name;
+    /* The connection. */            init, terminate
+    /* The output of a window. */    attachWindow, detachWindow, resizeWindow,
+                                     makeCurrent, swapWindow
+    /* Renderers. */                 initRenderer, freeRenderer
+    /* Targets (pixels, y down). */  createTarget, deleteTarget, bindTarget,
+                                     clearTarget, copyTarget, readTarget,
+                                     imageFromTarget, clipMask, present
+};</code></pre>
+<p>In 5 lines:</p>
+<ol><li>A device is the part that is not drawing: the EGL setup, the buffers of a window, the targets, and the present.</li><li>A target is the backing store of a toplevel, a pixmap, or the buffer of a popup.</li><li><code>tkWaylandRenderGL.c</code> is the GL device. It has the EGL code, the framebuffer objects, the clip shader, the blits, and the present with damage.</li><li>The interface uses pixels with y down. The GL device turns y around for GL, so <code>XGetImage</code> and the popups no longer flip rows.</li><li>The CPU device of step 17 implements the same table with <code>wl_shm</code> buffers.</li></ol>
+<h4>The calls, before and after</h4>
+<p><code>gl-calls.py REPO REV</code> counts the calls of <code>nvg*</code>, <code>gl*</code>, <code>egl*</code>, and <code>fons*</code> in each C file of <code>wayland/</code>, with no comments (<code>gl-calls.txt</code>):</p>
+<pre class="code"><code>== uber-step-pr15 (55aa9c65d1)          == uber-step-pr16 (1fe48a0710)
+   20  tkWaylandDraw.c                     130  tkWaylandRenderGL.c
+   91  tkWaylandFont.c                      50  tkWaylandRenderNVG.c
+    6  tkWaylandGC.c                       180  total
+   39  tkWaylandImage.c
+   75  tkWaylandInit.c
+  173  tkWaylandMenu.c
+   11  tkWaylandNotify.c
+   56  tkWaylandPopup.c
+   29  tkWaylandRenderNVG.c
+   47  tkWaylandSubwindows.c
+   18  tkWaylandSurface.c
+    2  tkWaylandWm.c
+    2  tkWaylandXId.c
+  569  total</code></pre>
+<p>The new test <code>tests/waylandRenderer.test</code> makes the same check, and fails on a call outside the two files.</p>
+<h4>The pixels</h4>
+<p><code>widgets.tcl</code> shows 12 classic and ttk widgets. <code>../common/shot.sh WISH widgets.tcl DIR</code> runs it on a headless weston with the kiosk shell and takes a screenshot. The capture of weston comes out upside down, so <code>magick -flip</code> turns it back (no resampling).</p>
+<pre class="code"><code>$ magick compare -metric AE widgets-pr15.png widgets-pr16.png null:
+0 (0)
+$ sha256sum widgets-pr15.png widgets-pr16.png
+372d7f1d49e77b7a...  widgets-pr15.png
+372d7f1d49e77b7a...  widgets-pr16.png</code></pre>
+<p>The two captures are the same file. <code>widgets-crop.png</code> is the top-left 360x300 of the capture.</p><figure class="exfig"><img class="px" src="img/ex/s16-widgets-crop.png" srcset="img/ex/s16-widgets-crop.png 2x" width="360" height="300" alt="Top left of the capture: the same pixels with the builds of steps 15 and 16." loading="lazy"><figcaption>Top left of the capture: the same pixels with the builds of steps 15 and 16.</figcaption></figure></details></section>
 <p class="small">What to try: The widget demo on GL looks the same; <span class="mono">TK_WAYLAND_DEBUG_DAMAGE=1</span> prints the swaps.</p>
 
 <section class="dl" aria-label="Test build">
@@ -210,6 +436,7 @@ int  (*present)(TkWlRenderer *r, TkWlWindow *win,
 <section class="scr" aria-labelledby="sc-17"><h3 id="sc-17">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="Kind"><span class="sk sk-new">New</span></td><td data-l="Command or option"><code>TK_WAYLAND_RENDERER=gl|cpu</code></td><td data-l="What it does">An environment variable that selects how Tk draws.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/9ffa8d78bb49e2e824c124efdb707302060c62e8/wayland/tkWaylandRenderNVG.c#L327" title="wayland/tkWaylandRenderNVG.c, line 327, at the commit of this PR">tkWaylandRenderNVG.c:327</a><span class="wdir">wayland/</span></span></td></tr><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>TK_WAYLAND_DEBUG_SHADOW</code></td><td data-l="What it does">A debug variable for the CPU device.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/9ffa8d78bb49e2e824c124efdb707302060c62e8/wayland/tkWaylandRenderCPU.c#L216" title="wayland/tkWaylandRenderCPU.c, line 216, at the commit of this PR">tkWaylandRenderCPU.c:216</a><span class="wdir">wayland/</span></span></td></tr></tbody></table></div><h4>Syntax</h4><h4>Choose the device, and the results</h4><h5>Environment</h5><pre class="code"><code>TK_WAYLAND_RENDERER=cpu wish app.tcl <span class="cm"># or gl</span>
 <span class="cm"># unset: GL, and CPU when EGL does not start</span>
 TK_WAYLAND_DEBUG_DAMAGE=1 <span class="cm"># same lines for both devices</span></code></pre><h5>CI suites, one run with each device</h5><div class="tw"><table><tr><th scope="col">Suite</th><th scope="col">GL</th><th scope="col">CPU</th></tr><tr><td>Classic, 9982 tests</td><td>9038 passed, 4 failed</td><td>9037 passed, 5 failed</td></tr><tr><td>Ttk, 2066 tests</td><td>2036 passed, 0 failed</td><td>2036 passed, 0 failed</td></tr></table></div><h5>Speed</h5><p>A busy redraw at 60 presents per second: 46% of a core on CPU, 43.5% with GL on llvmpipe.</p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+
 <p class="small">What to try: <span class="mono">TK_WAYLAND_RENDERER=cpu</span> <span class="mono">wayland/bin/wish</span>: the widget demo with no GPU.</p>
 
 <section class="dl" aria-label="Test build">
@@ -227,6 +454,63 @@ TK_WAYLAND_DEBUG_DAMAGE=1 <span class="cm"># same lines for both devices</span><
 <p class="smeta"><span class="badge b-none" title="It changes only how Tk works on Wayland. It needs no TIP.">No TIP needed</span><a href="https://github.com/beetlebugorg/tk/pull/18/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/9ffa8d78bb49e2e824c124efdb707302060c62e8...5e03da5807aa6744d510cc198de1d67814267ea8" title="Only the commits of #18, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a><a href="patches/line/11-pr18-wl-notify-fix.patch" download>Patch <span class="sz">(13 KB)</span></a></p>
 <p class="user">Tk keeps running when the IBus input method service quits.</p>
 <section class="scr" aria-labelledby="sc-18"><h3 id="sc-18">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>testwaylandfd</code></td><td data-l="What it does">A test command for the input method connection.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/5e03da5807aa6744d510cc198de1d67814267ea8/generic/tkTest.c#L290" title="generic/tkTest.c, line 290, at the commit of this PR">tkTest.c:290</a><span class="wdir">generic/</span></span></td></tr></tbody></table></div><h4>Syntax</h4><h4>API: a test command</h4><pre class="code"><code>testwaylandfd reuse <span class="cm">;# test command in tkTest.c</span></code></pre><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+<section class="example" aria-label="Example of #18"><h3>Example</h3><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> IBus quits, a file gets the number of its old socket, and Tk crashes before the fix and keeps running after it.</p>
+<h4>Builds</h4>
+<ul><li>Before: the archive of step 17 (<code>uber-step-pr17</code>).</li><li>After: the archive of step 18 (<code>uber-step-pr18</code>).</li></ul>
+<h4>The setup</h4>
+<p>Weston has no <code>text-input-v3</code>, so Tk connects to IBus at the address in <code>IBUS_ADDRESS</code>. <code>fake-ibus.py</code> takes the place of IBus. It accepts one D-Bus client, answers each method call with an error, and quits after 1 s. <code>run.sh WISH</code> starts its own headless weston and the fake IBus, and then runs the script.</p>
+<h4>The script</h4>
+<p><code>ibus-quits.tcl</code>:</p>
+<details class="long"><summary>Show all 32 lines</summary><pre class="code"><code># Tk on Wayland is connected to IBus, and IBus quits after 1 s.
+# On each pass of the event loop, the script opens a file. It keeps
+# the file when the file got the number of a socket that Tk had at
+# the start, for example the IBus socket. Else it closes the file.
+set me [info script]
+pack [entry .e]
+focus .e
+update
+set socks {}
+foreach f [glob /proc/self/fd/*] {
+    if {![catch {file readlink $f} l] &amp;&amp; [string match socket:* $l]} {
+        lappend socks [file tail $f]
+    }
+}
+puts &quot;sockets at start: [lsort -integer $socks]&quot;
+set kept {}
+proc take {} {
+    set ch [open $::me r]
+    set fd [string range $ch 4 end]
+    if {$fd in $::socks} {
+        lappend ::kept $fd
+        puts &quot;a file took the number $fd&quot;
+    } else {
+        close $ch
+    }
+    after 0 take
+}
+take
+after 3000 {
+    puts &quot;Tk still runs: [winfo exists .e]&quot;
+    exit 0
+}</code></pre></details>
+<p>On each pass of the event loop, the script opens a file. It keeps the file only when the file got the number of a socket that Tk had at the start.</p>
+<h4>The output</h4>
+<p>Before (#17), run 1 of 5:</p>
+<pre class="code"><code>fake IBus: client connected
+fake IBus: quit
+sockets at start: 5 6 25 36 38 46
+a file took the number 36
+timeout: the monitored command dumped core
+exit code of wish: 139</code></pre>
+<p>After (#18), run 1 of 5:</p>
+<pre class="code"><code>fake IBus: client connected
+fake IBus: quit
+sockets at start: 5 6 25 36 38 39 40 48
+a file took the number 36
+Tk still runs: 1
+exit code of wish: 0</code></pre>
+<div class="tw"><table class="extab"><tr><th scope="col">Build</th><th scope="col">Runs</th><th scope="col">Segmentation fault</th><th scope="col">Ran to the end</th></tr><tr><td>#17 (before)</td><td>5</td><td>5</td><td>0</td></tr><tr><td>#18 (after)</td><td>5</td><td>0</td><td>5</td></tr></table></div>
+<p>Socket 36 is the IBus connection. When IBus quits, sd-bus closes it, and the next file gets the number 36. Before the fix, the notifier then removed its watch of descriptor 36. The epoll notifier of Tcl got <code>EPERM</code> for the regular file, and the process crashed. After the fix, the notifier watches its own copy of the descriptor. It closes the copy when it removes the watch.</p></details></section>
 <p class="small">What to try: Quit IBus while <span class="mono">wayland/bin/wish</span> runs: Tk keeps running.</p>
 
 <section class="dl" aria-label="Test build">
@@ -246,6 +530,21 @@ TK_WAYLAND_DEBUG_DAMAGE=1 <span class="cm"># same lines for both devices</span><
 <section class="scr" aria-labelledby="sc-19"><h3 id="sc-19">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>TK_WAYLAND_DEBUG_TIME</code>, <code>_LATENCY</code>, <code>_FRAME</code></td><td data-l="What it does">Debug variables for start and frame times.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/b9ce0c436ecc64289d05dbe7316887b1dada4a6c/wayland/tkWaylandDisplay.c#L705" title="wayland/tkWaylandDisplay.c, line 705, at the commit of this PR">tkWaylandDisplay.c:705</a><span class="wdir">wayland/</span></span></td></tr></tbody></table></div><h4>Syntax</h4><h4>Three debug variables, and the start in numbers</h4><h5>Environment</h5><pre class="code"><code>TK_WAYLAND_DEBUG_TIME=1    <span class="cm"># each phase of the start</span>
 TK_WAYLAND_DEBUG_FRAME=1   <span class="cm"># each CPU frame by part</span>
 TK_WAYLAND_DEBUG_LATENCY=1 <span class="cm"># key or button to commit</span></code></pre><h5>From exec to the buffers of the start (gallery, 3 runs)</h5><div class="tw"><table><tr><th scope="col">Device</th><th scope="col">First, before</th><th scope="col">First, after</th><th scope="col">Last, before</th><th scope="col">Last, after</th></tr><tr><td>CPU</td><td>181–188 ms</td><td>126–130 ms</td><td>1488–1491 ms</td><td>255–265 ms</td></tr><tr><td>GL</td><td>277–289 ms</td><td>265–284 ms</td><td>331–347 ms</td><td>315–342 ms</td></tr></table></div><h5>One label, after the change</h5><p>First frame: 86 ms on CPU, 269 ms on GL. Before: about 175 ms and 230–284 ms.</p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+<section class="example" aria-label="Example of #19"><h3>Example</h3><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> with the CPU device, a window of 200 widgets finishes its start in 184 ms in place of 363 ms. On this machine the GL device does not start faster.</p>
+<h4>Builds</h4>
+<ul><li>Before: the archive of step 18 (<code>uber-step-pr18</code>).</li><li>After: the archive of step 19 (<code>uber-step-pr19</code>).</li></ul>
+<h4>The scripts</h4>
+<ul><li><code>one-label.tcl</code>: one label, then exit after 1.2 s.</li><li><code>many-widgets.tcl</code>: 20 rows of 10 kinds of widget (label, entry, check button, radio button, scale, spin box, button, ttk button, ttk combobox, canvas with a line), then exit after 2.5 s.</li></ul>
+<p><code>run.sh RUNS WISH...</code> starts its own headless weston. <code>first-frame.py</code> runs each wish <code>RUNS</code> times with <code>TK_WAYLAND_RENDERER=gl</code> and <code>=cpu</code> and <code>WAYLAND_DEBUG=client</code>. A frame is a <code>wl_surface.commit</code> after a <code>wl_surface.attach</code> of a buffer. The script gives the time from the exec of wish to the first frame and to the last frame of the start.</p>
+<pre class="code"><code>SCRIPT=many-widgets.tcl ./run.sh 10 pr18/tcltk/wayland/bin/wish9.2 pr19/tcltk/wayland/bin/wish9.2</code></pre>
+<h4>The output</h4>
+<p>Median of 10 runs, with the range (<code>many-widgets.txt</code>, <code>one-label.txt</code>):</p>
+<div class="tw"><table class="extab"><tr><th scope="col">Script</th><th scope="col">Renderer</th><th scope="col">First frame, #18</th><th scope="col">First frame, #19</th><th scope="col">Last frame, #18</th><th scope="col">Last frame, #19</th></tr><tr><td>200 widgets</td><td>CPU</td><td>116 ms (113-123)</td><td>113 ms (112-128)</td><td>363 ms (342-521)</td><td><b>184 ms (181-202)</b></td></tr><tr><td>200 widgets</td><td>GL</td><td>195 ms (190-232)</td><td>221 ms (200-274)</td><td>320 ms (311-413)</td><td>355 ms (335-409)</td></tr><tr><td>one label</td><td>CPU</td><td>113 ms (112-143)</td><td>115 ms (112-131)</td><td>176 ms (174-208)</td><td>178 ms (173-206)</td></tr><tr><td>one label</td><td>GL</td><td>201 ms (189-213)</td><td>213 ms (206-256)</td><td>267 ms (255-285)</td><td>281 ms (272-354)</td></tr></table></div>
+<p><code>start.svg</code> shows the last-frame column.</p>
+<ul><li>CPU, 200 widgets: the start takes half the time. Before, each widget draw cleared a clip mask of 4 MB. The PR makes the clip mask a list of rectangles and makes the raster faster.</li><li>GL: 11-13% slower on this machine (headless weston, NVIDIA GPU). The PR measured on Hyprland with an NVIDIA RTX 4070 at scale 1.5, and its GL first frame came at 265-284 ms after and 277-289 ms before. The GL frames of this PR also clear the stencil before each draw, which fixes missing strokes on NVIDIA.</li><li>One label: no change. The PR saved 28 ms of <code>pgrep</code> in the accessibility code. Here the AT-SPI bridge does not start, because the run has no D-Bus bus, so that saving cannot show.</li></ul>
+<p>The phases of one start of the step 19 archive with 200 widgets (<code>TK_WAYLAND_DEBUG_TIME</code>, <code>phases-pr19.txt</code>, trimmed):</p>
+<div class="tw"><table class="extab"><tr><th scope="col">Phase</th><th scope="col">GL</th><th scope="col">CPU</th></tr><tr><td>Connect, globals, first events</td><td>22.9 ms</td><td>17.5 ms</td></tr><tr><td>EGL ready in its thread</td><td>74.4 ms</td><td>-</td></tr><tr><td>TkpInit done</td><td>159.0 ms</td><td>71.7 ms</td></tr><tr><td>First font done</td><td>188.9 ms</td><td>101.5 ms</td></tr><tr><td>Map</td><td>261.2 ms</td><td>119.2 ms</td></tr><tr><td>First frame</td><td>315.0 ms</td><td>172.1 ms</td></tr></table></div>
+<p>These times are from one run with the debug output on, so they are not the same as the medians above.</p><figure class="exfig"><img src="img/ex/s19-start.svg" width="760" height="348" alt="Time from exec to the last frame of the start, before and after." loading="lazy"><figcaption>Time from exec to the last frame of the start, before and after.</figcaption></figure></details></section>
 <p class="small">What to try: <span class="mono">TK_WAYLAND_DEBUG_TIME=1</span> <span class="mono">wayland/bin/wish</span>: the time of each phase of the start.</p>
 
 <section class="dl" aria-label="Test build">
@@ -263,6 +562,7 @@ TK_WAYLAND_DEBUG_LATENCY=1 <span class="cm"># key or button to commit</span></co
 <p class="smeta"><span class="badge b-none" title="It changes only how Tk works on Wayland. It needs no TIP.">No TIP needed</span><a href="https://github.com/beetlebugorg/tk/pull/20/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/b9ce0c436ecc64289d05dbe7316887b1dada4a6c...2b3dbf8b0190591aea99c6b490ecaa31f25cfb6d" title="Only the commits of #20, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a><a href="patches/line/13-pr20-wl-render-menu.patch" download>Patch <span class="sz">(24 KB)</span></a></p>
 <p class="user">At a scale such as 1.5, menu text is as sharp as the rest of the window.</p>
 <section class="scr" aria-labelledby="sc-20"><h3 id="sc-20">For scripts</h3><p>No change for scripts.</p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+
 <p class="small">What to try: At scale 1.5, open a menu: its text is as sharp as a label.</p>
 
 <section class="dl" aria-label="Test build">
@@ -280,6 +580,7 @@ TK_WAYLAND_DEBUG_LATENCY=1 <span class="cm"># key or button to commit</span></co
 <p class="smeta"><span class="badge b-none" title="It changes only how Tk works on Wayland. It needs no TIP.">No TIP needed</span><a href="https://github.com/beetlebugorg/tk/pull/21/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/2b3dbf8b0190591aea99c6b490ecaa31f25cfb6d...e7d478d933edbe6d99d73976866c567f004d62a9" title="Only the commits of #21, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a><a href="patches/line/14-pr21-wl-render-menu-look.patch" download>Patch <span class="sz">(30 KB)</span></a></p>
 <p class="user">Menus get round corners, a shadow, and a round highlight.</p>
 <section class="scr" aria-labelledby="sc-21"><h3 id="sc-21">For scripts</h3><p>No change for scripts.</p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr><tr><td data-l="What">Private header <code>generic/tkMenu.h</code>: <code>TkWaylandMenuEventuallyRedraw</code>, <code>TkWaylandMenuIsPosted</code>, <code>TkWaylandMenuUnpost</code>. Only with <code>TK_USE_WAYLAND</code>. All <code>MODULE_SCOPE</code>: private, not in the stub table.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/e7d478d933edbe6d99d73976866c567f004d62a9/generic/tkMenu.h#L566" title="generic/tkMenu.h, line 566, at the commit of this PR">tkMenu.h:566</a><span class="wdir">generic/</span></span></td></tr></tbody></table></div></section>
+
 <p class="small">What to try: Open any menu: round corners, a shadow, and a round active fill.</p>
 <section class="pairs" aria-labelledby="pp21"><h3 id="pp21">Pictures: each change, before and after</h3><p class="small">Before: the test build of #20. After: the test build of #21. Tk on Wayland at scale 2, CPU device. Each pair shows the same widget.</p><p class="small oldafter">After: from the build before the review fixes.</p><ol class="cpairs"><li><p class="cap">Menus get round corners, a shadow, and a round highlight on the active entry.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p21-1-before.png" srcset="img/p21-1-before.png 2x" width="231" height="308" alt="Before: a popup menu; the entry Quit is active" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p21-1-after.png" srcset="img/p21-1-after.png 2x" width="231" height="308" alt="After: a popup menu; the entry Quit is active" loading="lazy"></figure></div></li></ol></section>
 <section class="dl" aria-label="Test build">
@@ -304,6 +605,7 @@ ttk::theme::modern::setAccent #3679b9   <span class="cm">;# or none</span>
 TK_CONTRAST=high|normal
 TK_ACCENT_COLOR=#3679b9|none
 TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widgets and gives the classic widgets the new colors, except options that a script set.</p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr><tr><td data-l="What">Private header <code>generic/ttk/ttkWidget.h</code>: <code>Ttk_PlatformInit</code> calls <code>Ttk_WaylandPlatformInit</code>. All <code>MODULE_SCOPE</code>: private, not in the stub table.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/931b76877aaddd5646ece16d5e587726acf5ae91/generic/ttk/ttkWidget.h#L265" title="generic/ttk/ttkWidget.h, line 265, at the commit of this PR">ttkWidget.h:265</a><span class="wdir">generic/ttk/</span></span></td></tr></tbody></table></div></section>
+
 <p class="small">What to try: In <span class="mono">wayland/bin/wish</span>: <span class="mono">tk::colorscheme dark</span>, then <span class="mono">ttk::theme::modern::setContrast high</span>; or start with <span class="mono">TK_CONTRAST=high</span>.</p>
 <section class="pairs" aria-labelledby="pp22"><h3 id="pp22">Pictures: each change, before and after</h3><p class="small">Before: the test build of #21. After: the test build of #22. Tk on Wayland at scale 2, CPU device. Each pair shows the same widget.</p><p class="small oldafter">After: from the build before the review fixes.</p><ol class="cpairs"><li><p class="cap">Buttons: the modern look in place of the gray “default” theme.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p22-1-before.png" srcset="img/p22-1-before.png 2x" width="331" height="57" alt="Before: three buttons: Save, Cancel, and a disabled button" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p22-1-after.png" srcset="img/p22-1-after.png 2x" width="331" height="57" alt="After: three buttons: Save, Cancel, and a disabled button" loading="lazy"></figure></div></li><li><p class="cap">Entry: round corners, and a focus ring set apart from the field.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p22-2-before.png" srcset="img/p22-2-before.png 2x" width="210" height="49" alt="Before: an entry with the keyboard focus" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p22-2-after.png" srcset="img/p22-2-after.png 2x" width="210" height="49" alt="After: an entry with the keyboard focus" loading="lazy"></figure></div></li><li><p class="cap">Check buttons and radio buttons: new indicators in the accent color.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p22-3-before.png" srcset="img/p22-3-before.png 2x" width="197" height="68" alt="Before: two check buttons and two radio buttons" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p22-3-after.png" srcset="img/p22-3-after.png 2x" width="197" height="68" alt="After: two check buttons and two radio buttons" loading="lazy"></figure></div></li><li><p class="cap">Scale and progress bar: a thin track in the accent color.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p22-4-before.png" srcset="img/p22-4-before.png 2x" width="264" height="64" alt="Before: a scale and a progress bar" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p22-4-after.png" srcset="img/p22-4-after.png 2x" width="264" height="64" alt="After: a scale and a progress bar" loading="lazy"></figure></div></li><li><p class="cap">Tabs: a line under the selected tab in place of raised tabs.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p22-5-before.png" srcset="img/p22-5-before.png 2x" width="314" height="83" alt="Before: a notebook with three tabs" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p22-5-after.png" srcset="img/p22-5-after.png 2x" width="314" height="83" alt="After: a notebook with three tabs" loading="lazy"></figure></div></li><li><p class="cap">Dark scheme: Tk follows the dark mode of the desktop. Before, there was no dark scheme.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p22-6-before.png" srcset="img/p22-6-before.png 2x" width="319" height="299" alt="Before: the whole panel with the dark scheme on" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p22-6-after.png" srcset="img/p22-6-after.png 2x" width="319" height="299" alt="After: the whole panel with the dark scheme on" loading="lazy"></figure></div></li><li><p class="cap">High contrast: strong edges, and states that show without color. Before, there was no high contrast set.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p22-7-before.png" srcset="img/p22-7-before.png 2x" width="337" height="314" alt="Before: the whole panel with high contrast on" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p22-7-after.png" srcset="img/p22-7-after.png 2x" width="337" height="314" alt="After: the whole panel with high contrast on" loading="lazy"></figure></div></li><li><p class="cap">Accent color: Tk uses the accent color of the desktop (here purple). Before, the accent was fixed.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p22-8-before.png" srcset="img/p22-8-before.png 2x" width="264" height="128" alt="Before: check buttons, radio buttons, a scale, and a progress bar with a purple system accent" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p22-8-after.png" srcset="img/p22-8-after.png 2x" width="264" height="128" alt="After: check buttons, radio buttons, a scale, and a progress bar with a purple system accent" loading="lazy"></figure></div></li></ol></section>
 <section class="dl" aria-label="Test build">
@@ -321,6 +623,7 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <p class="smeta"><span class="badge b-wait" title="It needs #22, and #22 waits for a TIP. So this PR waits too.">Waits for a TIP</span><a href="https://github.com/beetlebugorg/tk/pull/23/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/931b76877aaddd5646ece16d5e587726acf5ae91...faf7bc644dc0a660c446fefb31e292764985417f" title="Only the commits of #23, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a><a href="patches/line/16-pr23-wl-menu-look.patch" download>Patch <span class="sz">(20 KB)</span></a></p><p class="metawhy">It needs #22, and #22 waits for a TIP. So this PR waits too.</p>
 <p class="user">Menus are smaller, and a menu is as wide as its button.</p>
 <section class="scr" aria-labelledby="sc-23"><h3 id="sc-23">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="Kind"><span class="sk sk-new">New</span></td><td data-l="Command or option"><code>::tk::wayland::menuwidth</code></td><td data-l="What it does">An internal command of the menu scripts.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/faf7bc644dc0a660c446fefb31e292764985417f/wayland/tkWaylandMenu.c#L4758" title="wayland/tkWaylandMenu.c, line 4758, at the commit of this PR">tkWaylandMenu.c:4758</a><span class="wdir">wayland/</span></span></td></tr><tr><td data-l="Kind"><span class="sk sk-chg">Changed</span></td><td data-l="Command or option">menu of a menubutton</td><td data-l="What it does">On Wayland, with direction below or flush, the menu is as wide as the button.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/faf7bc644dc0a660c446fefb31e292764985417f/library/menu.tcl#L1487" title="library/menu.tcl, line 1487, at the commit of this PR">menu.tcl:1487</a><span class="wdir">library/</span></span><span class="wloc">Before: <a href="https://github.com/beetlebugorg/tk/blob/931b76877aaddd5646ece16d5e587726acf5ae91/library/menu.tcl#L287" title="library/menu.tcl, line 287, in the code before this PR">menu.tcl:287</a><span class="wdir">library/</span></span></td></tr></tbody></table></div><p class="skbadge">The rows “Changed”: <span class="badge b-wait">Waits for a TIP</span></p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+
 <p class="small">What to try: Widget demo, an option menu: the menu is as wide as its button.</p>
 <section class="pairs" aria-labelledby="pp23"><h3 id="pp23">Pictures: each change, before and after</h3><p class="small">Before: the test build of #22. After: the test build of #23. Tk on Wayland at scale 2, CPU device. Each pair shows the same widget.</p><p class="small oldafter">After: from the build before the review fixes.</p><ol class="cpairs"><li><p class="cap">Menus are smaller: less space in each row.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p23-1-before.png" srcset="img/p23-1-before.png 2x" width="231" height="308" alt="Before: a popup menu" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p23-1-after.png" srcset="img/p23-1-after.png 2x" width="231" height="308" alt="After: a popup menu" loading="lazy"></figure></div></li><li><p class="cap">A menu below a menu button is as wide as the button.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p23-2-before.png" srcset="img/p23-2-before.png 2x" width="232" height="167" alt="Before: a menu button with its menu open" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p23-2-after.png" srcset="img/p23-2-after.png 2x" width="232" height="167" alt="After: a menu button with its menu open" loading="lazy"></figure></div></li></ol></section>
 <section class="dl" aria-label="Test build">
@@ -339,6 +642,7 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <p class="user">At a scale such as 1.5, no small pieces of old text stay after a scroll.</p>
 <section class="scr" aria-labelledby="sc-24"><h3 id="sc-24">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>TK_WAYLAND_DEBUG_SCALE120</code></td><td data-l="What it does">A debug variable that sets a fixed scale.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/01f0b601e317a4af657c16491afe83f26f8b7577/wayland/tkWaylandSurface.c#L763" title="wayland/tkWaylandSurface.c, line 763, at the commit of this PR">tkWaylandSurface.c:763</a><span class="wdir">wayland/</span></span></td></tr><tr><td data-l="Kind"><span class="sk sk-upd">Updated</span></td><td data-l="Command or option">man page <code>colorscheme.n</code></td><td data-l="What it does">Describes this variable.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/01f0b601e317a4af657c16491afe83f26f8b7577/doc/colorscheme.n#L128" title="doc/colorscheme.n, line 128, at the commit of this PR">colorscheme.n:128</a><span class="wdir">doc/</span></span></td></tr></tbody></table></div><h4>Syntax</h4><h4>API: a test hook</h4><pre class="code"><code>TK_WAYLAND_DEBUG_SCALE120=180 wish app.tcl
 <span class="cm"># a fixed fractional scale (180/120 = 1.5) through a viewport</span></code></pre><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+
 <p class="small">What to try: Widget demo at scale 1.5: scroll the text; no pieces of underlines stay.</p>
 
 <section class="dl" aria-label="Test build">
@@ -358,6 +662,7 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <section class="scr" aria-labelledby="sc-25"><h3 id="sc-25">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="Kind"><span class="sk sk-new">New</span></td><td data-l="Command or option">option database names</td><td data-l="What it does"><code>modernLook</code>, <code>highContrast</code>, and the color names of the modern look.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/ca473da3685bc3a3244dbb946f6a20b855fdcd63/library/ttk/modernTheme.tcl#L717" title="library/ttk/modernTheme.tcl, line 717, at the commit of this PR">modernTheme.tcl:717</a><span class="wdir">library/ttk/</span></span></td></tr><tr><td data-l="Kind"><span class="sk sk-upd">Updated</span></td><td data-l="Command or option">man page <code>colorscheme.n</code></td><td data-l="What it does">A new section: classic widgets.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/ca473da3685bc3a3244dbb946f6a20b855fdcd63/doc/colorscheme.n#L76" title="doc/colorscheme.n, line 76, at the commit of this PR">colorscheme.n:76</a><span class="wdir">doc/</span></span></td></tr><tr><td data-l="Kind"><span class="sk sk-chg">Changed</span></td><td data-l="Command or option">classic widgets on Wayland</td><td data-l="What it does">With the theme <code>modern</code>, they get the modern look and new default colors.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/ca473da3685bc3a3244dbb946f6a20b855fdcd63/wayland/tkWaylandModern.c#L631" title="wayland/tkWaylandModern.c, line 631, at the commit of this PR">tkWaylandModern.c:631</a><span class="wdir">wayland/</span></span><span class="wloc">Before: <a href="https://github.com/beetlebugorg/tk/blob/01f0b601e317a4af657c16491afe83f26f8b7577/unix/tkUnixButton.c#L437" title="unix/tkUnixButton.c, line 437, in the code before this PR">tkUnixButton.c:437</a><span class="wdir">unix/</span></span></td></tr></tbody></table></div><p class="skbadge">The rows “Changed”: <span class="badge b-need">Needs a TIP</span></p><h4>Syntax</h4><h4>API: option database</h4><pre class="code"><code>option add *modernLook 0   <span class="cm">;# the classic look</span>
 <span class="cm"># tokens: surroundColor borderColor accentColor ringColor</span>
 <span class="cm">#   hoverColor fieldColor chevronColor thumbColor ...</span></code></pre><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr><tr><td data-l="What">Private header <code>generic/tkInt.h</code>: <code>TkpDrawWidgetBorder</code> and the kinds <code>TK_WIDGET_BORDER_*</code>. All <code>MODULE_SCOPE</code>: private, not in the stub table.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/ca473da3685bc3a3244dbb946f6a20b855fdcd63/generic/tkInt.h#L1296" title="generic/tkInt.h, line 1296, at the commit of this PR">tkInt.h:1296</a><span class="wdir">generic/</span></span></td></tr></tbody></table></div></section>
+
 <p class="small">What to try: Widget demo: buttons, entries, scales; compare with <span class="mono">option add *modernLook 0</span>.</p>
 <section class="pairs" aria-labelledby="pp25"><h3 id="pp25">Pictures: each change, before and after</h3><p class="small">Before: the test build of #24. After: the test build of #25. Tk on Wayland at scale 2, CPU device. Each pair shows the same widget.</p><p class="small oldafter">After: from the build before the review fixes.</p><ol class="cpairs"><li><p class="cap">Button: the modern look for the classic widget.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p25-1-before.png" srcset="img/p25-1-before.png 2x" width="74" height="45" alt="Before: a classic button" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p25-1-after.png" srcset="img/p25-1-after.png 2x" width="74" height="45" alt="After: a classic button" loading="lazy"></figure></div></li><li><p class="cap">Entry: the modern look for the classic widget.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p25-2-before.png" srcset="img/p25-2-before.png 2x" width="162" height="37" alt="Before: a classic entry" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p25-2-after.png" srcset="img/p25-2-after.png 2x" width="162" height="37" alt="After: a classic entry" loading="lazy"></figure></div></li><li><p class="cap">Spinbox: the modern look for the classic widget.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p25-3-before.png" srcset="img/p25-3-before.png 2x" width="75" height="37" alt="Before: a classic spinbox" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p25-3-after.png" srcset="img/p25-3-after.png 2x" width="75" height="37" alt="After: a classic spinbox" loading="lazy"></figure></div></li><li><p class="cap">Listbox: the modern look for the classic widget.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p25-4-before.png" srcset="img/p25-4-before.png 2x" width="118" height="84" alt="Before: a classic listbox" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p25-4-after.png" srcset="img/p25-4-after.png 2x" width="118" height="84" alt="After: a classic listbox" loading="lazy"></figure></div></li><li><p class="cap">Labelframe: the modern look for the classic widget.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p25-5-before.png" srcset="img/p25-5-before.png 2x" width="168" height="70" alt="Before: a classic labelframe" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p25-5-after.png" srcset="img/p25-5-after.png 2x" width="168" height="70" alt="After: a classic labelframe" loading="lazy"></figure></div></li><li><p class="cap">Scale: the modern look for the classic widget.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p25-6-before.png" srcset="img/p25-6-before.png 2x" width="220" height="56" alt="Before: a classic scale" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p25-6-after.png" srcset="img/p25-6-after.png 2x" width="220" height="56" alt="After: a classic scale" loading="lazy"></figure></div></li></ol></section>
 <section class="dl" aria-label="Test build">
@@ -376,6 +681,65 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <p class="user">Tk starts on a system that does not have the Speech Dispatcher library.</p>
 <section class="scr" aria-labelledby="sc-26"><h3 id="sc-26">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="Kind"><span class="sk sk-new">New</span></td><td data-l="Command or option"><code>TK_SPEECHD_LIBRARY</code></td><td data-l="What it does">An environment variable with the path of the speech library.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/bf3569890e48e92304ef2a279a640824b408a917/unix/tkUnixSpeechd.c#L50" title="unix/tkUnixSpeechd.c, line 50, at the commit of this PR">tkUnixSpeechd.c:50</a><span class="wdir">unix/</span></span></td></tr></tbody></table></div><h4>Syntax</h4><h4>API: an environment variable</h4><pre class="code"><code>TK_SPEECHD_LIBRARY=/path/to/libspeechd.so.2 wish app.tcl
 <span class="cm"># another file to load; the tests use it</span></code></pre><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+<section class="example" aria-label="Example of #26"><h3>Example</h3><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> the Tk library has no link to libspeechd, and wish starts and speaks with no error on a system that has no libspeechd.</p>
+<h4>Build</h4>
+<p>After: the archive of step 26 (<code>uber-step-pr26</code>). Before: no build. The release workflow needs this change, so each step archive has it, also the archives of the steps before 26. Before this PR, <code>configure</code> added <code>-lspeechd</code> (<code>SPEECHD_LIBS</code>), and wish stopped at start with "libspeechd.so.2: cannot open shared object file" on a system without it.</p>
+<h4>The link</h4>
+<p><code>link.txt</code>:</p>
+<pre class="code"><code>$ readelf -d tcltk/lib/libtcl9tk9.2.so | grep -c speechd
+0
+$ readelf -d tcltk/wayland/lib/libtcl9tk9.2.so | grep -c speechd
+0
+$ strings tcltk/wayland/lib/libtcl9tk9.2.so | grep -E &#x27;^(libspeechd|TK_SPEECHD|spd_)&#x27;
+libspeechd.so
+libspeechd.so.2
+spd_cancel_all
+spd_close
+spd_conn
+spd_open
+spd_say
+spd_stop_all
+TK_SPEECHD_LIBRARY</code></pre>
+<p>No <code>NEEDED</code> entry names libspeechd. The library has only the names that it gives to <code>Tcl_LoadFile</code> and <code>Tcl_FindSymbol</code>.</p>
+<h4>The script</h4>
+<p><code>speak.tcl</code>:</p>
+<pre class="code"><code>pack [button .b -text &quot;Say hello&quot;]
+update
+set r [catch {::tk::accessible::speak &quot;Hello&quot;} msg]
+proc loaded {pat} {
+    set f [open /proc/self/maps]; set m [read $f]; close $f
+    expr {[string match *$pat* $m] ? &quot;yes&quot; : &quot;no&quot;}
+}
+puts &quot;TK_SPEECHD_LIBRARY: ...&quot;
+puts &quot;speak returned: code $r, result \&quot;$msg\&quot;&quot;
+puts &quot;libspeechd in the process: [loaded libspeechd]&quot;
+puts &quot;Tk still runs: [winfo exists .b]&quot;
+exit</code></pre>
+<p><code>run.sh WISH</code> starts its own headless weston and a private D-Bus bus for the AT-SPI bridge (no service activation). Without a bus, Tk does not make <code>::tk::accessible::speak</code>. The script runs 3 times: with no <code>TK_SPEECHD_LIBRARY</code>, with a missing file, and with <code>libm.so.6</code>, which has no <code>spd_</code> functions. The last two are the cases of <code>tests/unixSpeechd.test</code>.</p>
+<h4>The output</h4>
+<p><code>output.txt</code>, with the warnings of the AT-SPI bridge removed:</p>
+<details class="long"><summary>Show all 21 lines</summary><pre class="code"><code>$ ls /usr/lib/libspeechd* /usr/lib/*/libspeechd*
+cannot access &#x27;/usr/lib/libspeechd*&#x27;: No such file or directory
+cannot access &#x27;/usr/lib/*/libspeechd*&#x27;: No such file or directory
+
+TK_SPEECHD_LIBRARY: (not set)
+speak returned: code 0, result &quot;&quot;
+libspeechd in the process: no
+Tk still runs: 1
+exit code of wish: 0
+
+TK_SPEECHD_LIBRARY: /nonexistent/libspeechd.so.2
+speak returned: code 0, result &quot;&quot;
+libspeechd in the process: no
+Tk still runs: 1
+exit code of wish: 0
+
+TK_SPEECHD_LIBRARY: libm.so.6
+speak returned: code 0, result &quot;&quot;
+libspeechd in the process: no
+Tk still runs: 1
+exit code of wish: 0</code></pre></details>
+<p>The voice itself is not tested: this system has no Speech Dispatcher.</p></details></section>
 <p class="small">What to try: <span class="mono">wayland/bin/wish</span> starts on a system with no Speech Dispatcher.</p>
 
 <section class="dl" aria-label="Test build">
@@ -393,6 +757,7 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <p class="smeta"><span class="badge b-need" title="It changes the default look of some buttons and of canvas text. The Tk team decides this with a TIP.">Needs a TIP</span><a href="https://github.com/beetlebugorg/tk/pull/27/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/bf3569890e48e92304ef2a279a640824b408a917...26fba15b1d824c392ed4d47bf4a99cdaaf772821" title="Only the commits of #27, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a><a href="patches/line/20-pr27-wl-classic-gaps.patch" download>Patch <span class="sz">(31 KB)</span></a></p><p class="metawhy">It changes the default look of some buttons and of canvas text. The Tk team decides this with a TIP.</p>
 <p class="user">A row of radio buttons looks like one segmented control, and canvas text is readable in dark mode.</p>
 <section class="scr" aria-labelledby="sc-27"><h3 id="sc-27">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="Kind"><span class="sk sk-upd">Updated</span></td><td data-l="Command or option">man pages <code>canvas.n</code>, <code>checkbutton.n</code>, <code>radiobutton.n</code></td><td data-l="What it does">A new section: platform notes.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/26fba15b1d824c392ed4d47bf4a99cdaaf772821/doc/canvas.n#L2121" title="doc/canvas.n, line 2121, at the commit of this PR">canvas.n:2121</a><span class="wdir">doc/</span></span></td></tr><tr><td data-l="Kind"><span class="sk sk-chg">Changed</span></td><td data-l="Command or option"><code>checkbutton</code>, <code>radiobutton</code> <code>-indicatoron 0</code></td><td data-l="What it does">On Wayland, it draws as a segment of a segmented control.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/26fba15b1d824c392ed4d47bf4a99cdaaf772821/wayland/tkWaylandButton.c#L338" title="wayland/tkWaylandButton.c, line 338, at the commit of this PR">tkWaylandButton.c:338</a><span class="wdir">wayland/</span></span><span class="wloc">Before: <a href="https://github.com/beetlebugorg/tk/blob/bf3569890e48e92304ef2a279a640824b408a917/unix/tkUnixButton.c#L437" title="unix/tkUnixButton.c, line 437, in the code before this PR">tkUnixButton.c:437</a><span class="wdir">unix/</span></span></td></tr><tr><td data-l="Kind"><span class="sk sk-chg">Changed</span></td><td data-l="Command or option"><code>canvas</code> text and line items</td><td data-l="What it does">In the dark scheme, the default <code>-fill</code> draws in the text color. The value of <code>-fill</code> stays the same.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/26fba15b1d824c392ed4d47bf4a99cdaaf772821/generic/tkCanvUtil.c#L2004" title="generic/tkCanvUtil.c, line 2004, at the commit of this PR">tkCanvUtil.c:2004</a><span class="wdir">generic/</span></span><span class="wloc">Before: <a href="https://github.com/beetlebugorg/tk/blob/bf3569890e48e92304ef2a279a640824b408a917/generic/tkCanvText.c#L190" title="generic/tkCanvText.c, line 190, in the code before this PR">tkCanvText.c:190</a><span class="wdir">generic/</span></span></td></tr></tbody></table></div><p class="skbadge">The rows “Changed”: <span class="badge b-need">Needs a TIP</span></p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr><tr><td data-l="What">Private header <code>generic/tkCanvas.h</code>: <code>TkpCanvasDefaultFill</code> and the flag <code>TK_ITEM_DEFAULT_FILL</code> (16). The flags in use are 1 and 2 in <code>tk.h</code> and 8 in <code>tkCanvas.h</code>, so the value 16 is free. All <code>MODULE_SCOPE</code>: private, not in the stub table.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/26fba15b1d824c392ed4d47bf4a99cdaaf772821/generic/tkCanvas.h#L307" title="generic/tkCanvas.h, line 307, at the commit of this PR">tkCanvas.h:307</a><span class="wdir">generic/</span></span></td></tr></tbody></table></div></section>
+
 <p class="small">What to try: A row of radio buttons with <span class="mono">-indicatoron 0</span>: one segmented control.</p>
 <section class="pairs" aria-labelledby="pp27"><h3 id="pp27">Pictures: each change, before and after</h3><p class="small">Before: the test build of #26. After: the test build of #27. Tk on Wayland at scale 2, CPU device. Each pair shows the same widget.</p><p class="small oldafter">After: from the build before the review fixes.</p><ol class="cpairs"><li><p class="cap">A row of radio buttons with -indicatoron 0 is one segmented control.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p27-1-before.png" srcset="img/p27-1-before.png 2x" width="190" height="43" alt="Before: three radio buttons List, Grid, and Columns" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p27-1-after.png" srcset="img/p27-1-after.png 2x" width="190" height="43" alt="After: three radio buttons List, Grid, and Columns" loading="lazy"></figure></div></li><li><p class="cap">Dark scheme: canvas text with the default fill is readable.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p27-2-before.png" srcset="img/p27-2-before.png 2x" width="278" height="98" alt="Before: a canvas with a shape, an arrow, and the text “Drag a shape”" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p27-2-after.png" srcset="img/p27-2-after.png 2x" width="278" height="98" alt="After: a canvas with a shape, an arrow, and the text “Drag a shape”" loading="lazy"></figure></div></li></ol></section>
 <section class="dl" aria-label="Test build">
@@ -410,6 +775,7 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <p class="smeta"><span class="badge b-wait" title="It needs #22, and #22 waits for a TIP. So this PR waits too.">Waits for a TIP</span><a href="https://github.com/beetlebugorg/tk/pull/28/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/26fba15b1d824c392ed4d47bf4a99cdaaf772821...9ad56d40814d4bec1b9f89cd2404ad6731ce3e5c" title="Only the commits of #28, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a><a href="patches/line/21-pr28-wl-menu-keys.patch" download>Patch <span class="sz">(29 KB)</span></a></p><p class="metawhy">It needs #22, and #22 waits for a TIP. So this PR waits too.</p>
 <p class="user">Alt and a letter open a menu, F10 goes to the menu bar, and Escape closes one level.</p>
 <section class="scr" aria-labelledby="sc-28"><h3 id="sc-28">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="Kind"><span class="sk sk-new">New</span></td><td data-l="Command or option"><code>::tk::wayland::menubarkey</code></td><td data-l="What it does">An internal command of the menu scripts.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/9ad56d40814d4bec1b9f89cd2404ad6731ce3e5c/wayland/tkWaylandMenu.c#L4856" title="wayland/tkWaylandMenu.c, line 4856, at the commit of this PR">tkWaylandMenu.c:4856</a><span class="wdir">wayland/</span></span></td></tr><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>testwaylandkey</code></td><td data-l="What it does">A test command that sends a key.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/9ad56d40814d4bec1b9f89cd2404ad6731ce3e5c/generic/tkTest.c#L293" title="generic/tkTest.c, line 293, at the commit of this PR">tkTest.c:293</a><span class="wdir">generic/</span></span></td></tr><tr><td data-l="Kind"><span class="sk sk-upd">Updated</span></td><td data-l="Command or option">menu bindings</td><td data-l="What it does">Alt and a letter, F10, and Escape now also work on the Wayland menu bar.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/9ad56d40814d4bec1b9f89cd2404ad6731ce3e5c/library/menu.tcl#L1200" title="library/menu.tcl, line 1200, at the commit of this PR">menu.tcl:1200</a><span class="wdir">library/</span></span></td></tr></tbody></table></div><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+
 <p class="small">What to try: Menu demo: Alt and a letter post a menu; Escape closes one level.</p>
 <section class="pairs" aria-labelledby="pp28"><h3 id="pp28">Pictures: each change, before and after</h3><p class="small">Before: the test build of #27. After: the test build of #28. Tk on Wayland at scale 2, CPU device. Each pair shows the same widget.</p><p class="small oldafter">After: from the build before the review fixes.</p><ol class="cpairs"><li><p class="cap">Alt+I opens the Icons menu of the menu bar. Before, nothing opened.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p28-1-before.png" srcset="img/p28-1-before.png 2x" width="360" height="109" alt="Before: a menu bar after Alt+I" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p28-1-after.png" srcset="img/p28-1-after.png 2x" width="360" height="109" alt="After: a menu bar after Alt+I" loading="lazy"></figure></div></li></ol></section>
 <section class="dl" aria-label="Test build">
@@ -427,6 +793,7 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <p class="smeta"><span class="badge b-wait" title="It needs #22, and #22 waits for a TIP. So this PR waits too.">Waits for a TIP</span><a href="https://github.com/beetlebugorg/tk/pull/29/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/9ad56d40814d4bec1b9f89cd2404ad6731ce3e5c...c584a9590148046e92a2c5aae38bf95f39e2aeb6" title="Only the commits of #29, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a><a href="patches/line/22-pr29-wl-menubar-look.patch" download>Patch <span class="sz">(6 KB)</span></a></p><p class="metawhy">It needs #22, and #22 waits for a TIP. So this PR waits too.</p>
 <p class="user">The menu bar looks like the menus, with a round highlight.</p>
 <section class="scr" aria-labelledby="sc-29"><h3 id="sc-29">For scripts</h3><p>No change for scripts.</p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+
 <p class="small">What to try: Menu demo: F10 shows the underlines and a round accent fill.</p>
 <section class="pairs" aria-labelledby="pp29"><h3 id="pp29">Pictures: each change, before and after</h3><p class="small">Before: the test build of #28. After: the test build of #29. Tk on Wayland at scale 2, CPU device. Each pair shows the same widget.</p><p class="small oldafter">After: from the build before the review fixes.</p><ol class="cpairs"><li><p class="cap">The menu bar has more space, and the underlines show only when you use the keyboard.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p29-1-before.png" srcset="img/p29-1-before.png 2x" width="360" height="38" alt="Before: a closed menu bar" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p29-1-after.png" srcset="img/p29-1-after.png 2x" width="360" height="38" alt="After: a closed menu bar" loading="lazy"></figure></div></li></ol></section>
 <section class="dl" aria-label="Test build">
@@ -446,6 +813,7 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <section class="scr" aria-labelledby="sc-30"><h3 id="sc-30">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>testwaylandscale</code></td><td data-l="What it does">A test command for the scale of a window.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/3724d9fe0c8997bbd0618e873b6b85272438881a/generic/tkTest.c#L296" title="generic/tkTest.c, line 296, at the commit of this PR">tkTest.c:296</a><span class="wdir">generic/</span></span></td></tr></tbody></table></div><h4>Syntax</h4><h4>API: a test command</h4><pre class="code"><code>testwaylandscale WINDOW SCALE120
 <span class="cm"># as if the compositor sent a new fractional scale;</span>
 <span class="cm"># a test command of tktest, 120 to 480</span></code></pre><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+
 <p class="small">What to try: At scale 1.5, labels and check buttons hold their whole text.</p>
 <figure class="ba">
 <figcaption><span class="say">Look at the right end of the labels. Before: “Some of the folders” and “Airplane mode” are cut off at the right. After: the whole words show.</span> <span class="muted">The gallery at scale 1.5. Light scheme, CPU device.</span></figcaption>
@@ -469,6 +837,7 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <p class="smeta"><span class="badge b-wait" title="It needs #22, and #22 waits for a TIP. So this PR waits too.">Waits for a TIP</span><a href="https://github.com/beetlebugorg/tk/pull/31/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/3724d9fe0c8997bbd0618e873b6b85272438881a...3e246fe3188f6e46e13d3749a77a4307bba3e4c6" title="Only the commits of #31, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a><a href="patches/line/24-pr31-wl-menu-entry-colors.patch" download>Patch <span class="sz">(4 KB)</span></a></p><p class="metawhy">It needs #22, and #22 waits for a TIP. So this PR waits too.</p>
 <p class="user">In dark mode, a menu entry with its own background stays readable.</p>
 <section class="scr" aria-labelledby="sc-31"><h3 id="sc-31">For scripts</h3><p>No change for scripts.</p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+
 <p class="small">What to try: Dark scheme, menu demo, Colors menu: each entry is readable.</p>
 <section class="pairs" aria-labelledby="pp31"><h3 id="pp31">Pictures: each change, before and after</h3><p class="small">Before: the test build of #30. After: the test build of #31. Tk on Wayland at scale 2, CPU device. Each pair shows the same widget.</p><p class="small oldafter">After: from the build before the review fixes.</p><ol class="cpairs"><li><p class="cap">Dark scheme: a menu entry with its own light background keeps readable text.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p31-1-before.png" srcset="img/p31-1-before.png 2x" width="230" height="307" alt="Before: a dark popup menu; the entry “Open...” has a light yellow background" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p31-1-after.png" srcset="img/p31-1-after.png 2x" width="230" height="307" alt="After: a dark popup menu; the entry “Open...” has a light yellow background" loading="lazy"></figure></div></li></ol></section>
 <section class="dl" aria-label="Test build">
@@ -486,6 +855,7 @@ TK_REDUCED_MOTION=1</code></pre><h5>Rule</h5><p>A switch restyles the ttk widget
 <p class="smeta"><span class="badge b-wait" title="It needs #22, and #22 waits for a TIP. So this PR waits too.">Waits for a TIP</span><a href="https://github.com/beetlebugorg/tk/pull/32/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/3e246fe3188f6e46e13d3749a77a4307bba3e4c6...1ced7b1ce0964eed7dcf437d15b62ecbc3366db4" title="Only the commits of #32, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a><a href="patches/line/25-pr32-wl-base-fixes.patch" download>Patch <span class="sz">(25 KB)</span></a></p><p class="metawhy">It needs #22, and #22 waits for a TIP. So this PR waits too.</p>
 <p class="user">Fonts have their normal size on a screen that reports no real size, and all built-in cursors work.</p>
 <section class="scr" aria-labelledby="sc-32"><h3 id="sc-32">For scripts</h3><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>testwaylandcursors</code></td><td data-l="What it does">A test command that lists the cursors.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/1ced7b1ce0964eed7dcf437d15b62ecbc3366db4/generic/tkTest.c#L293" title="generic/tkTest.c, line 293, at the commit of this PR">tkTest.c:293</a><span class="wdir">generic/</span></span></td></tr><tr><td data-l="Kind"><span class="sk sk-chg">Changed</span></td><td data-l="Command or option"><code>tk scaling</code></td><td data-l="What it does">On a screen that reports no real size, it has the normal value (96 DPI). Before, it was a wrong value.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/1ced7b1ce0964eed7dcf437d15b62ecbc3366db4/wayland/tkWaylandGC.c#L459" title="wayland/tkWaylandGC.c, line 459, at the commit of this PR">tkWaylandGC.c:459</a><span class="wdir">wayland/</span></span></td></tr></tbody></table></div><p class="skbadge">The rows “Changed”: <span class="badge b-wait">Waits for a TIP</span></p><h3>For C code</h3><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div></section>
+
 <p class="small">What to try: In <span class="mono">wayland/bin/wish</span>: <span class="mono">tk scaling</span> is near 1.33 on any output; <span class="mono">. configure -cursor circle</span> sets a cursor.</p>
 <section class="pairs" aria-labelledby="pp32"><h3 id="pp32">Pictures: each change, before and after</h3><p class="small">Before: the test build of #31. After: the test build of #32. Tk on Wayland at scale 2, CPU device. Each pair shows the same widget.</p><p class="small oldafter">After: from the build before the review fixes.</p><ol class="cpairs"><li><p class="cap">On a screen that reports no real size, fonts have their normal size. Before, the text was very small.</p><div class="cpair"><figure><figcaption>Before</figcaption><img src="img/p32-1-before.png" srcset="img/p32-1-before.png 2x" width="189" height="129" alt="Before: a label, a button, and an entry" loading="lazy"></figure><figure><figcaption>After</figcaption><img src="img/p32-1-after.png" srcset="img/p32-1-after.png 2x" width="189" height="129" alt="After: a label, a button, and an entry" loading="lazy"></figure></div></li></ol></section>
 <section class="dl" aria-label="Test build">

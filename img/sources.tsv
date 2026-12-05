@@ -9,6 +9,12 @@ img/after-light.png	palette/shots/light.html	0,0,600,640 at device scale 2	chrom
 img/after-dark.png	palette/shots/dark.html	0,0,600,640 at device scale 2	chromium screenshot	yes: rendered at 2x
 img/after-hc-light.png	palette/shots/hc-light.html	0,0,600,640 at device scale 2	chromium screenshot	yes: rendered at 2x
 img/after-hc-dark.png	palette/shots/hc-dark.html	0,0,600,640 at device scale 2	chromium screenshot	yes: rendered at 2x
+img/ex/s11-damage.svg	examples/step11/damage.svg	whole file	copy	yes: vector
+img/ex/s14-commits.svg	examples/step14/commits.svg	whole file	copy	yes: vector
+img/ex/s19-start.svg	examples/step19/start.svg	whole file	copy	yes: vector
+img/ex/s4-gamma-pr12.png	examples/step4/gamma-pr12.png (capture at scale 1)	0,0,410,140	nearest x2	yes: capture at scale 1, shown 1:1 in CSS pixels
+img/ex/s15-widgets-crop.png	examples/step15/widgets-crop.png (capture at scale 1)	0,0,360,300	nearest x2	yes: capture at scale 1, shown 1:1 in CSS pixels
+img/ex/s16-widgets-crop.png	examples/step16/widgets-crop.png (capture at scale 1)	0,0,360,300	nearest x2	yes: capture at scale 1, shown 1:1 in CSS pixels
 img/p21-1-before.png	uber-step-pr20 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/menu	46,48,508,664	crop	yes: own capture at scale 2
 img/p21-1-after.png	uber-step-pr21 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/menu	12,22,474,638	crop	yes: own capture at scale 2
 img/p22-1-before.png	uber-step-pr21 linux-x86_64, wayland wish, weston headless scale 2, scene shots2/light	16,28,678,142	crop	yes: own capture at scale 2
