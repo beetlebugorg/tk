@@ -67,7 +67,7 @@ code, .mono { font-family: var(--mono); font-size: .92em; overflow-wrap: anywher
 .pill.done { background: var(--bg2); color: var(--mu); }
 .pill.now { background: var(--acc); border-color: var(--acc); color: #1B2129; }
 .pill.todo { background: transparent; }
-.meta { color: var(--mu); margin: 0 0 .5rem; }
+.smeta { color: var(--mu); margin: 0 0 .5rem; }
 .tag { display: inline-block; margin: .25rem 0; font-weight: 700; color: var(--tag-stack); border: 2px solid currentColor; border-radius: 99px; padding: .1rem .7rem; font-size: .9rem; }
 .try { border: 2px solid var(--acc); border-radius: 10px; padding: .25rem 1.1rem .5rem; margin: 1rem 0; background: var(--card); }
 .try h2 { margin: .5rem 0 .25rem; font-size: 1.15rem; }
@@ -328,6 +328,20 @@ figure.one img { width: auto; }
 .cpair figcaption { font-size: .85rem; font-weight: 600; color: var(--mut, inherit); margin-bottom: .2rem; }
 .cpair img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); }
 .oldafter { font-style: italic; }
+
+/* step header: title, one quiet meta row, air before the sentence and the tables */
+.smeta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 6px; margin: 14px 0; font-size: 15px; line-height: 1.4; }
+.smeta .badge { font-size: 14px; }
+.smeta a { white-space: nowrap; }
+.smeta .ext { margin-left: 3px; vertical-align: -1px; }
+.smeta .sz { color: var(--mu); }
+.metawhy { margin: -6px 0 0; font-size: 14px; color: var(--mu); max-width: 65ch; }
+.wstep h2[id^="h-"], .stephead h1 { margin-bottom: 0; }
+.wstep .user, main > .user { margin: 22px 0 0; }
+.wstep .scr > h3:first-child, .scr > h3[id^="sc-"] { margin-top: 30px; }
+.sktab thead th { padding-top: 14px; padding-bottom: 12px; }
+.sktab tr.trow td { color: var(--mu); }
+.sktab tr.trow .sk { background: none; border: 1px solid var(--line); color: var(--mu); font-weight: 400; }
 
 /* Diagrams: the shared rules of the slides, scoped */
 .deck {
