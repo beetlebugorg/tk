@@ -54,15 +54,16 @@
 <p class="tag">Accessibility: Input methods</p>
 <h2>What changes for a user</h2>
 <p class="user">Typing with an input method, for example for Chinese or Japanese, uses the input method of the desktop.</p>
-<h2>For scripts</h2><p>No change for scripts.</p><details><summary>The commands in detail</summary><h3>Protocol and events</h3><pre class="code"><code><span class="cm"># protocol: zwp_text_input_v3, version 1</span>
+<h2>For scripts</h2><p>No change for scripts.</p><h2>For C code</h2><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div><h3>Internal C functions</h3><h4>Protocol and events</h4><pre class="code"><code><span class="cm"># protocol: zwp_text_input_v3, version 1</span>
 enable · set_cursor_rectangle · commit
 &lt;&lt;TkStartIMEMarkedText&gt;&gt; &lt;&lt;TkEndIMEMarkedText&gt;&gt;
-&lt;&lt;TkClearIMEMarkedText&gt;&gt;</code></pre></details>
+&lt;&lt;TkClearIMEMarkedText&gt;&gt;</code></pre>
 <section class="try" aria-labelledby="try5"><h2 id="try5">Test build</h2>
 <p>This step has no test build of its own. The test build of #12 has this change too: <a href="pr12.html#try12">the test build of #12</a>.</p>
 <p>What to try: Type in an entry of <span class="mono">wayland/bin/wish</span> with fcitx5 or ibus: the preedit shows at the cursor.</p>
 <p><a class="dlb pt" href="../patches/line/03-pr5-wl-text-input.patch" download>Download the patch of #5 <span class="sz">(66 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/5">the conversation of #5</a>.</p></section>
+<section class="files"><h2>Files</h2><div class="fgrid"><div class="fgroup"><p class="fga">unix and Wayland</p><ul><li><a href="https://github.com/beetlebugorg/tk/blob/b39223a4267fdfa65169f7351c569df20e6190a3/unix/Makefile.in" title="unix/Makefile.in">Makefile.in</a> <span class="ad">+7</span> <span class="dl2">−2</span></li><li><a href="https://github.com/beetlebugorg/tk/blob/b39223a4267fdfa65169f7351c569df20e6190a3/wayland/README" title="wayland/README">README</a> <span class="ad">+9</span> <span class="dl2">−6</span></li><li><a href="https://github.com/beetlebugorg/tk/blob/b39223a4267fdfa65169f7351c569df20e6190a3/wayland/text-input-unstable-v3-client-protocol.h" title="wayland/text-input-unstable-v3-client-protocol.h">text-input-unstable-v3-client-protocol.h</a> <span class="ad">+1103</span> <span class="dl2">−0</span></li><li><a href="https://github.com/beetlebugorg/tk/blob/b39223a4267fdfa65169f7351c569df20e6190a3/wayland/text-input-unstable-v3-protocol.c" title="wayland/text-input-unstable-v3-protocol.c">text-input-unstable-v3-protocol.c</a> <span class="ad">+103</span> <span class="dl2">−0</span></li><li><a href="https://github.com/beetlebugorg/tk/blob/b39223a4267fdfa65169f7351c569df20e6190a3/wayland/tkWaylandInt.h" title="wayland/tkWaylandInt.h">tkWaylandInt.h</a> <span class="ad">+1</span> <span class="dl2">−0</span></li><li><a href="https://github.com/beetlebugorg/tk/blob/b39223a4267fdfa65169f7351c569df20e6190a3/wayland/tkWaylandKey.c" title="wayland/tkWaylandKey.c">tkWaylandKey.c</a> <span class="ad">+534</span> <span class="dl2">−11</span></li><li><a href="https://github.com/beetlebugorg/tk/blob/b39223a4267fdfa65169f7351c569df20e6190a3/wayland/tkWaylandNotify.c" title="wayland/tkWaylandNotify.c">tkWaylandNotify.c</a> <span class="ad">+1</span> <span class="dl2">−0</span></li></ul></div></div></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
 <h3>Why</h3>

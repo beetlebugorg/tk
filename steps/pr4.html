@@ -54,12 +54,13 @@
 
 <h2>What changes for a user</h2>
 <p class="user">Widgets that draw off screen first, such as a photo with a gamma, now show their pixels on Wayland.</p>
-<h2>For scripts</h2><p>No change for scripts.</p>
+<h2>For scripts</h2><p>No change for scripts.</p><h2>For C code</h2><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div>
 <section class="try" aria-labelledby="try4"><h2 id="try4">Test build</h2>
 <p>This step has no test build of its own. The test build of #12 has this change too: <a href="pr12.html#try12">the test build of #12</a>.</p>
 <p>What to try: In <span class="mono">wayland/bin/wish</span>: a photo with <span class="mono">-gamma 2</span> in a label shows its pixels.</p>
 <p><a class="dlb pt" href="../patches/line/02-pr4-wl-copyarea.patch" download>Download the patch of #4 <span class="sz">(12 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/4">the conversation of #4</a>.</p></section>
+<section class="files"><h2>Files</h2><div class="fgrid"><div class="fgroup"><p class="fga">unix and Wayland</p><ul><li><a href="https://github.com/beetlebugorg/tk/blob/2df67734a7b1cc7f8b28def11db243733564d89e/wayland/tkWaylandImage.c" title="wayland/tkWaylandImage.c">tkWaylandImage.c</a> <span class="ad">+230</span> <span class="dl2">−46</span></li></ul></div><div class="fgroup"><p class="fga">tests</p><ul><li><a href="https://github.com/beetlebugorg/tk/blob/2df67734a7b1cc7f8b28def11db243733564d89e/tests/snapshot.test" title="tests/snapshot.test">snapshot.test</a> <span class="ad">+36</span> <span class="dl2">−0</span></li></ul></div></div></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
 <h3>Why</h3>
