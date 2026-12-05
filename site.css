@@ -409,6 +409,11 @@ main:has(> .tl) { max-width: 100em; }
 
 .dlbs { flex-wrap: wrap; gap: .4rem; }
 .dlbs .dlb { padding: .25em .6em; white-space: nowrap; }
+.dlbs { gap: .3rem; }
+.dlbs .dlb { padding: .2em .5em; }
+.dlbs .dli { margin-right: .25em; }
+.dlbs .dlp { margin-left: .2rem; }
+.tlki { white-space: nowrap; }
 
 /* Diagrams: the shared rules of the slides, scoped */
 .deck {
