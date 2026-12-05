@@ -14,14 +14,16 @@ source [file join [tcltest::configure -testdir] main.tcl]
 testConstraint weston [expr {[testConstraint wayland]
 	&& [auto_execok weston] ne ""}]
 
-# The child draws a red square from 40 to 80 and a label of black text on
-# white.  It prints the color at the center of the square and next to it,
-# and the number of black pixels in the label.
+# The child draws a red square from 40 to 80, a blue line of width 3 at
+# y = 100, and a label of black text on white.  It prints the color at the
+# center of the square, next to it, and on the line, and whether the label
+# has dark pixels.
 set scaleScript {
     wm geometry . 300x200
     canvas .c -width 120 -height 120 -background white \
 	    -highlightthickness 0
     .c create rectangle 40 40 80 80 -fill red -outline red
+    .c create line 10 100 110 100 -width 3 -fill blue
     label .l -text "Hello world" -foreground black -background white
     pack .c .l -side left -anchor nw
     update
@@ -36,7 +38,7 @@ set scaleScript {
 	    }
 	}
     }
-    puts "RESULT [testpixel .c 60 60] [testpixel .c 30 30] [expr {$dark > 10}]"
+    puts "RESULT [testpixel .c 60 60] [testpixel .c 30 30] [testpixel .c 60 100] [expr {$dark > 10}]"
     exit
 }
 
@@ -86,13 +88,13 @@ test waylandScale-1.1 {a draw covers the same logical pixels at scale 2 (CPU)} -
     weston
 } -body {
     scaleResult cpu
-} -result {#ff0000 #ffffff 1}
+} -result {#ff0000 #ffffff #0000ff 1}
 
 test waylandScale-1.2 {a draw covers the same logical pixels at scale 2 (GL)} -constraints {
     weston
 } -body {
     scaleResult gl
-} -result {#ff0000 #ffffff 1}
+} -result {#ff0000 #ffffff #0000ff 1}
 
 cleanupTests
 return

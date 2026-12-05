@@ -233,7 +233,8 @@ typedef struct TkWlRendererProcs {
 struct TkWlDevice {
     const char *name;
 
-    /* The connection. */
+    /* The connection.  prepare may be NULL. */
+    void (*prepare)(void);
     int (*init)(void);
     void (*terminate)(void);
 
@@ -284,6 +285,7 @@ struct TkWlRenderer {
 MODULE_SCOPE const TkWlDevice *tkWlDevice;
 MODULE_SCOPE const TkWlDevice tkWlGLDevice;
 MODULE_SCOPE const TkWlDevice tkWlCPUDevice;
+MODULE_SCOPE void	TkWlDevicePrepare(void);
 MODULE_SCOPE int	TkWlDeviceInit(void);
 MODULE_SCOPE void	TkWlDeviceTerminate(void);
 MODULE_SCOPE TkWlRenderer *TkWlCreateRenderer(TkWlWindow *owner, int flags);

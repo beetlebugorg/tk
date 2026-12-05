@@ -561,10 +561,12 @@ TkWlInit(void)
 	return 1;
     }
     clock_gettime(CLOCK_MONOTONIC, &startTime);
+    TkWlTimeMark("connect");
     tkWl.display = wl_display_connect(NULL);
     if (tkWl.display == NULL) {
 	return 0;
     }
+    TkWlTimeMark("connected");
     tkWl.registry = wl_display_get_registry(tkWl.display);
     wl_registry_add_listener(tkWl.registry, &registryListener, NULL);
 
@@ -574,13 +576,17 @@ TkWlInit(void)
      */
 
     wl_display_roundtrip(tkWl.display);
+    TkWlTimeMark("roundtrip: globals");
     wl_display_roundtrip(tkWl.display);
+    TkWlTimeMark("roundtrip: first events");
+    TkWlDevicePrepare();
     if (tkWl.compositor == NULL || tkWl.wmBase == NULL) {
 	TkWlTerminate();
 	return 0;
     }
     tkWl.popupQueue = wl_display_create_queue(tkWl.display);
     TkWlDecorationsInit();
+    TkWlTimeMark("libdecor");
     return 1;
 }
 
@@ -689,6 +695,131 @@ struct wl_display *
 TkWlGetDisplay(void)
 {
     return tkWl.display;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlTimeMark --
+ *
+ *	With TK_WAYLAND_DEBUG_TIME in the environment, prints one line
+ *	"tkWaylandTime: T ms WHAT" to stderr.  T is the time from the
+ *	start of the process.  The start comes from /proc/self/stat, so it
+ *	is exact only to one clock tick (10 ms on most systems).  The
+ *	steps between two lines are exact.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWlTimeMark(
+    const char *what)
+{
+    static int on = -1;
+    static double start;
+    struct timespec now;
+    double t;
+
+    if (on < 0) {
+	FILE *f;
+
+	on = getenv("TK_WAYLAND_DEBUG_TIME") != NULL;
+	start = 0.0;
+	f = on ? fopen("/proc/self/stat", "r") : NULL;
+	if (f) {
+	    char buf[1024];
+	    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+	    char *p;
+	    unsigned long long ticks;
+	    int field;
+
+	    buf[n] = '\0';
+	    p = strrchr(buf, ')');
+
+	    /* Field 22 is the start time; field 3 follows the ')'. */
+	    for (field = 2; p && field < 22; field++) {
+		p = strchr(p + 1, ' ');
+	    }
+	    if (p && sscanf(p + 1, "%llu", &ticks) == 1
+		    && sysconf(_SC_CLK_TCK) > 0) {
+		start = (double) ticks / sysconf(_SC_CLK_TCK);
+	    }
+	    fclose(f);
+	}
+    }
+    if (!on) {
+	return;
+    }
+    clock_gettime(CLOCK_BOOTTIME, &now);
+    t = now.tv_sec + now.tv_nsec / 1e9 - start;
+    fprintf(stderr, "tkWaylandTime: %8.1f ms %s\n", t * 1000.0, what);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlNoteInput, TkWlNoteInputCommit --
+ *
+ *	With TK_WAYLAND_DEBUG_LATENCY in the environment, the first commit
+ *	of a window after a key press or a button press prints one line:
+ *	the time from the event (the time of the compositor, in ms of
+ *	CLOCK_MONOTONIC) to its receipt and to the commit.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int latencyDebug = -1;
+static int latencyPending = 0;
+static uint32_t latencyTime;
+static double latencyReceived;
+static const char *latencyWhat;
+
+static double
+MonotonicMs(void)
+{
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return now.tv_sec * 1000.0 + now.tv_nsec / 1e6;
+}
+
+void
+TkWlNoteInput(
+    uint32_t time,
+    const char *what)
+{
+    if (latencyDebug < 0) {
+	latencyDebug = getenv("TK_WAYLAND_DEBUG_LATENCY") != NULL;
+    }
+    if (!latencyDebug) {
+	return;
+    }
+    latencyPending = 1;
+    latencyTime = time;
+    latencyWhat = what;
+    latencyReceived = MonotonicMs();
+}
+
+void
+TkWlNoteInputCommit(void)
+{
+    double now;
+
+    if (!latencyPending) {
+	return;
+    }
+    latencyPending = 0;
+    now = MonotonicMs();
+    if (latencyTime == 0) {
+	/* No time in the event (a virtual keyboard). */
+	fprintf(stderr, "tkWaylandLatency: %s: commit %.1f ms after receipt\n",
+		latencyWhat, now - latencyReceived);
+    } else {
+	fprintf(stderr, "tkWaylandLatency: %s: receipt %.1f ms after the "
+		"event, commit %.1f ms after receipt\n", latencyWhat,
+		(double) (uint32_t) ((uint32_t) latencyReceived - latencyTime),
+		now - latencyReceived);
+    }
 }
 
 double
@@ -1125,13 +1256,17 @@ KeyboardKey(
     TCL_UNUSED(void *),
     TCL_UNUSED(struct wl_keyboard *),
     uint32_t serial,
-    TCL_UNUSED(uint32_t),	/* time */
+    uint32_t time,
     uint32_t key,
     uint32_t state)
 {
     struct xkb_state *xkbState = TkWaylandKeyGetState();
     int action = (state == WL_KEYBOARD_KEY_STATE_PRESSED)
 	    ? TKWL_PRESS : TKWL_RELEASE;
+
+    if (action == TKWL_PRESS) {
+	TkWlNoteInput(time, "key");
+    }
 
     seat.lastSerial = serial;
     if (action == TKWL_PRESS) {
@@ -1314,11 +1449,15 @@ PointerButton(
     TCL_UNUSED(void *),
     TCL_UNUSED(struct wl_pointer *),
     uint32_t serial,
-    TCL_UNUSED(uint32_t),	/* time */
+    uint32_t time,
     uint32_t button,
     uint32_t state)
 {
     TkWlWindow *win = seat.pointerWin;
+
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+	TkWlNoteInput(time, "button");
+    }
 
     seat.lastSerial = serial;
     if (button >= TKWL_BTN_LEFT && button < TKWL_BTN_LEFT + 32) {

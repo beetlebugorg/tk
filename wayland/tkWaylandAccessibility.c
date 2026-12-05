@@ -16,6 +16,7 @@
 
 
 #include <stdlib.h>
+#include <systemd/sd-bus.h>
 #include "tkInt.h"
 #include "tkWaylandInt.h"
 
@@ -2067,16 +2068,52 @@ static int IsScreenReaderRunning(
  * Helper function to determine if screen reader is running. Separate function
  * because it can be called internally as well as a Tcl command.
  */
+/*
+ *----------------------------------------------------------------------
+ *
+ * IsScreenReaderActive --
+ *
+ *	Tells if a screen reader runs: the property ScreenReaderEnabled of
+ *	org.a11y.Status on the object /org/a11y/bus of the service
+ *	org.a11y.Bus, on the session bus.  An older AT-SPI has only the
+ *	property IsEnabled, which tells that the accessibility of the desktop
+ *	is on.  Orca and the settings of the desktop set these properties.
+ *	Each call waits at most 1 second.
+ *
+ * Results:
+ *	true if the property is true, else false.  false when there is no
+ *	session bus or no AT-SPI bus.
+ *
+ * Side effects:
+ *	Opens a connection to the session bus and closes it.  D-Bus can start
+ *	the launcher of the AT-SPI bus.
+ *
+ *----------------------------------------------------------------------
+ */
+
 static bool IsScreenReaderActive(void)
 {
-    FILE *fp = popen("pgrep -x orca", "r");
-    if (!fp) return 0;
+    sd_bus *bus = NULL;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    int enabled = 0;
 
-    char buffer[16];
-    bool running = (fgets(buffer, sizeof(buffer), fp) != NULL);
-    pclose(fp);
-
-    return running;
+    if (sd_bus_open_user(&bus) < 0) {
+	return false;
+    }
+    sd_bus_set_method_call_timeout(bus, 1000000);
+    if (sd_bus_get_property_trivial(bus, "org.a11y.Bus", "/org/a11y/bus",
+	    "org.a11y.Status", "ScreenReaderEnabled", &error, 'b',
+	    &enabled) < 0) {
+	sd_bus_error_free(&error);
+	if (sd_bus_get_property_trivial(bus, "org.a11y.Bus",
+		"/org/a11y/bus", "org.a11y.Status", "IsEnabled", &error, 'b',
+		&enabled) < 0) {
+	    enabled = 0;
+	}
+    }
+    sd_bus_error_free(&error);
+    sd_bus_flush_close_unref(bus);
+    return enabled != 0;
 }
 
 /*

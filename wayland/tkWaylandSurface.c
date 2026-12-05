@@ -477,6 +477,9 @@ XdgSurfaceConfigure(
 {
     TkWlWindow *win = (TkWlWindow *) data;
 
+    if (!win->presented) {
+	TkWlTimeMark("configure");
+    }
     xdg_surface_ack_configure(xdgSurface, serial);
     ApplyConfigure(win, win->pendingWidth, win->pendingHeight,
 	    win->pendingMaximized, win->pendingFullscreen);
@@ -864,6 +867,7 @@ TkWlShowWindow(
 	wl_callback_destroy(win->frameCallback);
 	win->frameCallback = NULL;
     }
+    TkWlTimeMark("map");
     CreateShellObjects(win);
     if (!win->frame) {
 	wl_surface_commit(win->surface);
@@ -1568,6 +1572,15 @@ TkWlNoteCommit(
     if (!HasRole(win)) {
 	win->hasBuffer = 1;
     } else {
+	static int frames = 0;
+
+	if (!win->presented) {
+	    TkWlTimeMark("first frame");
+	} else if (frames < 30) {
+	    TkWlTimeMark("frame");
+	}
+	frames++;
+	TkWlNoteInputCommit();
 	win->presented = 1;
     }
 }
