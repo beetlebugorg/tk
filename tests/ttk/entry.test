@@ -470,6 +470,32 @@ test entry-13.1 {selected text of an unfocused entry uses the -foreground state 
     ttk::style theme use $theme
 } -result 1
 
+test entry-14.1 {the text is measured again after a change of its named font} -setup {
+    font create EntryTestFont -family Helvetica -size 8
+    toplevel .t
+    ttk::entry .t.e -font EntryTestFont -width 40
+    pack .t.e
+    .t.e insert end "Sample text"
+    update
+} -body {
+    font configure EntryTestFont -size 20
+    # An entry made after the change measures with the new size.
+    ttk::entry .t.f -font EntryTestFont -width 40
+    pack .t.f
+    .t.f insert end "Sample text"
+    update
+    set out {}
+    foreach w {.t.e .t.f} {
+	lassign [$w bbox 0] x0
+	lassign [$w bbox 10] x width
+	lappend out [expr {$x - $x0}] $width
+    }
+    expr {[lrange $out 0 1] eq [lrange $out 2 3]}
+} -cleanup {
+    destroy .t
+    font delete EntryTestFont
+} -result 1
+
 #
 # TESTFILE CLEANUP
 #
