@@ -15,11 +15,11 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr29.html">← Previous: #29 Menu bar look</a><a rel="next" href="pr31.html">Next: #31 Readable menu entries →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
 <nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
 <li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
 <li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
@@ -54,22 +54,23 @@
 <p class="tag">Accessibility: Text at scale</p>
 <h2>What changes for a user</h2>
 <p class="user">At a scale such as 1.5, labels show their whole text.</p>
-<h2>What changes for a script</h2><h3>API: a test command</h3><pre class="code"><code>testwaylandscale WINDOW SCALE120
+<h2>For scripts</h2><ul class="sklist" aria-label="New"><li><span class="sk sk-new">New (tests only)</span> <code>testwaylandscale</code>: a test command for the scale of a window.</li></ul><details><summary>The commands in detail</summary><h3>API: a test command</h3><pre class="code"><code>testwaylandscale WINDOW SCALE120
 <span class="cm"># as if the compositor sent a new fractional scale;</span>
-<span class="cm"># a test command of tktest, 120 to 480</span></code></pre>
+<span class="cm"># a test command of tktest, 120 to 480</span></code></pre></details>
 <h2>Pictures: text that fits its widget</h2>
 <figure class="ba">
 <figcaption>The gallery at scale 1.5. Light scheme, CPU device.</figcaption>
 <div class="bacol"><p class="balbl">Before</p>
-<img src="../img/pr30b-before.png" width="1080" height="760" alt="Before: The gallery at scale 1.5 on CPU, before and after: text no longer cut at the right" loading="lazy"></div>
+<a class="zl" href="../img/pr30b-before.png"><img src="../img/pr30b-before.png" width="1080" height="760" alt="Before: The gallery at scale 1.5 on CPU, before and after: text no longer cut at the right" loading="lazy"></a></div>
 <div class="bacol"><p class="balbl">After <span class="muted">· marked: Whole text</span></p>
-<div class="hlwrap"><img src="../img/pr30b-after.png" width="1080" height="760" alt="After: The gallery at scale 1.5 on CPU, before and after: text no longer cut at the right. Marked: Whole text." loading="lazy"><span class="hl" style="--d:0;left:7.41%;top:77.11%;width:45.37%;height:10.00%"><span class="hlt">Whole text</span></span></div></div>
+<div class="hlwrap"><a class="zl" href="../img/pr30b-after.png"><img src="../img/pr30b-after.png" width="1080" height="760" alt="After: The gallery at scale 1.5 on CPU, before and after: text no longer cut at the right. Marked: Whole text." loading="lazy"></a><span class="hl" style="--d:0;left:7.41%;top:77.11%;width:45.37%;height:10.00%"><span class="hlt">Whole text</span></span></div></div>
 <div class="zoom"><p class="balbl">Zoom ×3: Whole text</p>
-<img src="../img/pr30b-zoom.png" width="735" height="114" alt="After, 3 times larger: Whole text" loading="lazy"></div>
+<a class="zl" href="../img/pr30b-zoom.png"><img src="../img/pr30b-zoom.png" width="735" height="114" alt="After, 3 times larger: Whole text" loading="lazy"></a></div>
 </figure>
 <section class="try" aria-labelledby="try30"><h2 id="try30">Test build</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr30">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr30/tcltk-uber-step-pr30-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr30/tcltk-uber-step-pr30-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr30/tcltk-uber-step-pr30-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr30/tcltk-uber-step-pr30-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr30/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: At scale 1.5, labels and check buttons hold their whole text.</p>
+<p><a class="dlb pt" href="../patches/line/23-pr30-wl-text-measure.patch" download>Download the patch of #30 <span class="sz">(11 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/30">the conversation of #30</a>.</p></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
@@ -112,7 +113,7 @@
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr29.html">← Previous: #29 Menu bar look</a><a rel="next" href="pr31.html">Next: #31 Readable menu entries →</a></nav>
 </main>
 <footer class="foot">
-<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
 </body>
 </html>

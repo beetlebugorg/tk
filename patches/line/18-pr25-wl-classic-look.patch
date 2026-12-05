@@ -1,0 +1,1751 @@
+diff --git a/doc/colorscheme.n b/doc/colorscheme.n
+index e3fb9d5ae..a808c264e 100644
+--- a/doc/colorscheme.n
++++ b/doc/colorscheme.n
+@@ -73,6 +73,30 @@ dictionary above. An empty \fIcommand\fR stops the calls. With no
+ \fIcommand\fR, returns the command in use. The modern theme sets the
+ command \fBttk::theme::modern::SettingChanged\fR. A safe interpreter
+ gets no calls.
++.SH "CLASSIC WIDGETS"
++.PP
++While \fBmodern\fR is the ttk theme in use, the classic buttons, check
++buttons, radio buttons, menu buttons, entries, spin boxes, list boxes, text
++widgets, label frames, scales, and scroll bars also get the modern look:
++round edges, a focus ring, and the accent color. The theme sets these
++names in the option database, at the priority \fBwidgetDefault\fR:
++.TP
++\fBmodernLook\fR
++.
++\fB1\fR turns the modern look on. Another ttk theme sets it to \fB0\fR,
++and gives the color options of the classic widgets their defaults again.
++.TP
++\fBhighContrast\fR
++.
++\fB1\fR in the high contrast sets.
++.TP
++\fBsurroundColor\fR, \fBborderColor\fR, \fBcontrolBorderColor\fR, \fBaccentColor\fR, \fBaccentForeground\fR, \fBringColor\fR, \fBhoverColor\fR, \fBfieldColor\fR, \fBchevronColor\fR, \fBthumbColor\fR, \fBthumbHoverColor\fR, \fBtrackColor\fR, \fBknobColor\fR
++.
++The colors of the parts of the modern look.
++.PP
++A widget draws the classic way when its \fB\-relief\fR,
++\fB\-borderwidth\fR, or \fB\-background\fR has a value other than the
++default.
+ .SH ENVIRONMENT
+ .PP
+ These variables have an effect only on Wayland.
+diff --git a/generic/tkEntry.c b/generic/tkEntry.c
+index 70fe02e79..e94eeb047 100644
+--- a/generic/tkEntry.c
++++ b/generic/tkEntry.c
+@@ -1553,7 +1553,7 @@ EntryWorldChanged(
+     EventuallyRedraw(entryPtr);
+ }
+ 
+-#ifndef MAC_OSX_TK
++#if !defined(MAC_OSX_TK) && !defined(TK_USE_WAYLAND)
+ /*
+  *--------------------------------------------------------------
+  *
+@@ -1606,7 +1606,7 @@ TkpDrawSpinboxButtons(
+ {
+     return 0;
+ }
+-#endif /* Not MAC_OSX_TK */
++#endif /* Not MAC_OSX_TK, not TK_USE_WAYLAND */
+ 
+ /*
+  *--------------------------------------------------------------
+diff --git a/generic/tkFrame.c b/generic/tkFrame.c
+index bdda86494..6ef69fc9c 100644
+--- a/generic/tkFrame.c
++++ b/generic/tkFrame.c
+@@ -1565,9 +1565,13 @@ DisplayFrame(
+ 	 * Draw border
+ 	 */
+ 
+-	Tk_Draw3DRectangle(tkwin, pixmap, framePtr->border, bdX1, bdY1,
+-		bdX2 - bdX1, bdY2 - bdY1, borderWidth,
+-		framePtr->relief);
++	if (!TkpDrawWidgetBorder(tkwin, pixmap, TK_WIDGET_BORDER_LABELFRAME,
++		framePtr->border, framePtr->relief, framePtr->borderWidthObj,
++		bdX1, bdY1, bdX2 - bdX1, bdY2 - bdY1, 0)) {
++	    Tk_Draw3DRectangle(tkwin, pixmap, framePtr->border, bdX1, bdY1,
++		    bdX2 - bdX1, bdY2 - bdY1, borderWidth,
++		    framePtr->relief);
++	}
+ 
+ 	if (labelframePtr->labelWin == NULL) {
+ 	    /*
+@@ -1649,6 +1653,43 @@ DisplayFrame(
+ #endif /* TK_NO_DOUBLE_BUFFERING */
+ }
+ 
++#ifndef TK_USE_WAYLAND
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkpDrawWidgetBorder --
++ *
++ *	Draws the border of a listbox, a text, or a labelframe (KIND) in the
++ *	look of the platform, in place of a 3D border and a focus highlight.
++ *	This default draws nothing: the widget draws its classic border.
++ *
++ * Results:
++ *	1 when the platform drew the border, else 0.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkpDrawWidgetBorder(
++    TCL_UNUSED(Tk_Window),
++    TCL_UNUSED(Drawable),
++    TCL_UNUSED(int),		/* kind */
++    TCL_UNUSED(Tk_3DBorder),
++    TCL_UNUSED(int),		/* relief */
++    TCL_UNUSED(Tcl_Obj *),	/* borderWidthObj */
++    TCL_UNUSED(int),		/* x */
++    TCL_UNUSED(int),		/* y */
++    TCL_UNUSED(int),		/* width */
++    TCL_UNUSED(int),		/* height */
++    TCL_UNUSED(int))		/* focus */
++{
++    return 0;
++}
++#endif /* not TK_USE_WAYLAND */
++
+ /*
+  *----------------------------------------------------------------------
+  *
+diff --git a/generic/tkInt.h b/generic/tkInt.h
+index db49af66b..34acf4f62 100644
+--- a/generic/tkInt.h
++++ b/generic/tkInt.h
+@@ -1284,6 +1284,20 @@ MODULE_SCOPE Status TkParseColor (Display * display,
+ #   define TkUnionRectWithRegion XUnionRectWithRegion
+ #endif
+ 
++/*
++ * The kinds of border that TkpDrawWidgetBorder draws.  A platform can draw
++ * the border of these widgets in its own look.
++ */
++
++#define TK_WIDGET_BORDER_LISTBOX	0
++#define TK_WIDGET_BORDER_TEXT		1
++#define TK_WIDGET_BORDER_LABELFRAME	2
++
++MODULE_SCOPE int	TkpDrawWidgetBorder(Tk_Window tkwin, Drawable d,
++			    int kind, Tk_3DBorder border, int relief,
++			    Tcl_Obj *borderWidthObj, int x, int y,
++			    int width, int height, int focus);
++
+ #if defined(HAVE_XFT) || defined(HAVE_BIDI) || defined(TK_USE_WAYLAND)
+ MODULE_SCOPE void	TkUnixSetXftClipRegion(Region clipRegion);
+ #endif
+diff --git a/generic/tkListbox.c b/generic/tkListbox.c
+index 215d0bf83..effcfc8bf 100644
+--- a/generic/tkListbox.c
++++ b/generic/tkListbox.c
+@@ -2160,22 +2160,27 @@ DisplayListbox(
+ 
+     Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->borderWidthObj, &borderWidth);
+     Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->highlightWidthObj, &highlightWidth);
+-    Tk_Draw3DRectangle(tkwin, pixmap, listPtr->normalBorder,
+-	    highlightWidth, highlightWidth,
+-	    Tk_Width(tkwin) - 2 * highlightWidth,
+-	    Tk_Height(tkwin) - 2 * highlightWidth,
+-	    borderWidth, listPtr->relief);
+-    if (highlightWidth > 0) {
+-	GC fgGC, bgGC;
++    if (!TkpDrawWidgetBorder(tkwin, pixmap, TK_WIDGET_BORDER_LISTBOX,
++	    listPtr->normalBorder, listPtr->relief, listPtr->borderWidthObj,
++	    0, 0, Tk_Width(tkwin), Tk_Height(tkwin),
++	    (listPtr->flags & GOT_FOCUS) != 0)) {
++	Tk_Draw3DRectangle(tkwin, pixmap, listPtr->normalBorder,
++		highlightWidth, highlightWidth,
++		Tk_Width(tkwin) - 2 * highlightWidth,
++		Tk_Height(tkwin) - 2 * highlightWidth,
++		borderWidth, listPtr->relief);
++	if (highlightWidth > 0) {
++	    GC fgGC, bgGC;
+ 
+-	bgGC = Tk_GCForColor(listPtr->highlightBgColorPtr, pixmap);
+-	if (listPtr->flags & GOT_FOCUS) {
+-	    fgGC = Tk_GCForColor(listPtr->highlightColorPtr, pixmap);
+-	    Tk_DrawHighlightBorder(tkwin, fgGC, bgGC,
+-		    highlightWidth, pixmap);
+-	} else {
+-	    Tk_DrawHighlightBorder(tkwin, bgGC, bgGC,
+-		    highlightWidth, pixmap);
++	    bgGC = Tk_GCForColor(listPtr->highlightBgColorPtr, pixmap);
++	    if (listPtr->flags & GOT_FOCUS) {
++		fgGC = Tk_GCForColor(listPtr->highlightColorPtr, pixmap);
++		Tk_DrawHighlightBorder(tkwin, fgGC, bgGC,
++			highlightWidth, pixmap);
++	    } else {
++		Tk_DrawHighlightBorder(tkwin, bgGC, bgGC,
++			highlightWidth, pixmap);
++	    }
+ 	}
+     }
+ #ifndef TK_NO_DOUBLE_BUFFERING
+diff --git a/generic/tkTextDisp.c b/generic/tkTextDisp.c
+index eaca7727c..f45388a55 100644
+--- a/generic/tkTextDisp.c
++++ b/generic/tkTextDisp.c
+@@ -5728,6 +5728,7 @@ DisplayText(
+     Tcl_Interp *interp;
+     int padX, padY;
+     int borderWidth, highlightWidth;
++    int modernBorder;		/* The modern look drew the border. */
+ 
+ 
+     if ((textPtr->tkwin == NULL) || (textPtr->flags & DESTROYED)) {
+@@ -5956,13 +5957,20 @@ DisplayText(
+ 
+ 	Tk_GetPixelsFromObj(NULL, textPtr->tkwin, textPtr->borderWidthObj, &borderWidth);
+ 	Tk_GetPixelsFromObj(NULL, textPtr->tkwin, textPtr->highlightWidthObj, &highlightWidth);
+-	Tk_Draw3DRectangle(textPtr->tkwin, Tk_WindowId(textPtr->tkwin),
+-		textPtr->border, highlightWidth,
+-		highlightWidth,
+-		Tk_Width(textPtr->tkwin) - 2 * highlightWidth,
+-		Tk_Height(textPtr->tkwin) - 2 * highlightWidth,
+-		borderWidth, textPtr->relief);
+-	if (highlightWidth > 0) {
++	modernBorder = TkpDrawWidgetBorder(textPtr->tkwin,
++		Tk_WindowId(textPtr->tkwin), TK_WIDGET_BORDER_TEXT,
++		textPtr->border, textPtr->relief, textPtr->borderWidthObj,
++		0, 0, Tk_Width(textPtr->tkwin), Tk_Height(textPtr->tkwin),
++		(textPtr->flags & GOT_FOCUS) != 0);
++	if (!modernBorder) {
++	    Tk_Draw3DRectangle(textPtr->tkwin, Tk_WindowId(textPtr->tkwin),
++		    textPtr->border, highlightWidth,
++		    highlightWidth,
++		    Tk_Width(textPtr->tkwin) - 2 * highlightWidth,
++		    Tk_Height(textPtr->tkwin) - 2 * highlightWidth,
++		    borderWidth, textPtr->relief);
++	}
++	if (highlightWidth > 0 && !modernBorder) {
+ 	    GC fgGC, bgGC;
+ 
+ 	    bgGC = Tk_GCForColor(textPtr->highlightBgColorPtr,
+diff --git a/library/ttk/modernTheme.tcl b/library/ttk/modernTheme.tcl
+index 3b44d9b00..692c3ef6c 100644
+--- a/library/ttk/modernTheme.tcl
++++ b/library/ttk/modernTheme.tcl
+@@ -714,10 +714,21 @@ proc ttk::theme::modern::Classic {} {
+ 	    *Menu.background $c(field) \
+ 	    *Menu.activeBackground $c(accent) \
+ 	    *Menu.activeForeground $c(accentfg) \
+-	    *Menubutton.modernLook 1 \
+-	    *Menubutton.surroundColor $c(bg) \
+-	    *Menubutton.borderColor $c(border) \
+-	    *Menubutton.chevronColor $c(muted) \
++	    *modernLook 1 \
++	    *surroundColor $c(bg) \
++	    *borderColor $c(border) \
++	    *controlBorderColor $c(borderstrong) \
++	    *highContrast $contrast \
++	    *accentColor $c(accent) \
++	    *accentForeground $c(accentfg) \
++	    *ringColor $c(ring) \
++	    *hoverColor $c(hover) \
++	    *fieldColor $c(field) \
++	    *chevronColor $c(muted) \
++	    *thumbColor $c(thumb) \
++	    *thumbHoverColor $c(thumbhover) \
++	    *trackColor $c(track) \
++	    *knobColor $c(knob) \
+ 	    *Menu.selectColor $c(fg) \
+ 	    *Scrollbar.background $c(thumb) \
+ 	    *Scrollbar.activeBackground $c(thumbhover) \
+@@ -804,7 +815,8 @@ proc ttk::theme::modern::KeepValues {} {
+ 
+ # ttk::theme::modern::RemoveOptions --
+ #	Give the keys that Classic added their defaults again: the default
+-#	of the class for an option of a widget.
++#	of the class for an option of a widget, and 0 for modernLook and
++#	highContrast, which turn the drawing of the modern look off.
+ 
+ proc ttk::theme::modern::RemoveOptions {} {
+     variable added
+@@ -816,6 +828,9 @@ proc ttk::theme::modern::RemoveOptions {} {
+ 		&& [dict exists $classOptions $class $name]} {
+ 	    set current($key) [dict get $classOptions $class $name]
+ 	    option add $key $current($key) widgetDefault
++	} elseif {[string match *modernLook $key]
++		|| [string match *highContrast $key]} {
++	    option add $key 0 widgetDefault
+ 	}
+     }
+ }
+diff --git a/tests/waylandTheme.test b/tests/waylandTheme.test
+index f1401d2fe..d09150828 100644
+--- a/tests/waylandTheme.test
++++ b/tests/waylandTheme.test
+@@ -449,21 +449,23 @@ test waylandTheme-9.2 {another theme gives the classic widgets their defaults ag
+     tk::colorscheme light
+     button .b
+ } -body {
+-    set out [list [.b cget -background]]
++    set out [list [.b cget -background] [option get .b modernLook ModernLook]]
+     ttk::style theme use clam
+     update idletasks
+     button .c
+-    lappend out [.b cget -background] [.c cget -background]
++    lappend out [.b cget -background] [.c cget -background] \
++	    [option get .b modernLook ModernLook]
+     ttk::style theme use modern
+     update idletasks
+-    join [lappend out [.b cget -background]]
++    join [lappend out [.b cget -background] \
++	    [option get .b modernLook ModernLook]]
+ } -cleanup {
+     destroy .b .c
+     ttk::style theme use modern
+     update idletasks
+     tk::colorscheme $saved
+     unset saved out
+-} -result {#fdfcf8 #d9d9d9 #d9d9d9 #fdfcf8}
++} -result {#fdfcf8 1 #d9d9d9 #d9d9d9 0 #fdfcf8 1}
+ 
+ rename childResult {}
+ cleanupTests
+diff --git a/unix/Makefile.in b/unix/Makefile.in
+index b84ee491c..f52eb71c9 100644
+--- a/unix/Makefile.in
++++ b/unix/Makefile.in
+@@ -523,7 +523,7 @@ WAYLAND_OBJS            = \
+     tkWayland3D.o tkWaylandAccessibility.o tkWaylandButton.o tkWaylandColor.o \
+     tkWaylandConfig.o tkWaylandClipboard.o tkWaylandCursor.o tkWaylandDraw.o \
+     tkWaylandEmbed.o tkWaylandFocus.o tkWaylandFont.o tkWaylandGC.o \
+-    tkWaylandImage.o tkWaylandKey.o tkWaylandMenu.o tkWaylandMenubu.o \
++    tkWaylandImage.o tkWaylandKey.o tkWaylandMenu.o tkWaylandMenubu.o tkWaylandModern.o \
+     tkWaylandMouseEvent.o tkWaylandNotify.o tkWaylandPopup.o tkWaylandRenderCPU.o tkWaylandRenderGL.o tkWaylandRenderNVG.o tkWaylandScale.o \
+     tkWaylandScrlbr.o tkWaylandSend.o tkWaylandSubwindows.o \
+     tkWaylandSysTray.o tkWaylandXId.o tkWaylandXlib.o tkWaylandWm.o \
+@@ -704,7 +704,9 @@ WAYLAND_SRCS = \
+     $(WAYLAND_DIR)/tkWaylandCursor.c $(WAYLAND_DIR)/tkWaylandDraw.c \
+     $(WAYLAND_DIR)/tkWaylandFocus.c $(WAYLAND_DIR)/tkWaylandFont.c \
+     $(WAYLAND_DIR)/tkWaylandGC.c $(WAYLAND_DIR)/tkWaylandImage.c \
+-    $(WAYLAND_DIR)/tkWaylandKey.c $(WAYLAND_DIR)/tkWaylandMenu.c $(WAYLAND_DIR)/tkWaylandMenubu.c \
++    $(WAYLAND_DIR)/tkWaylandKey.c $(WAYLAND_DIR)/tkWaylandMenu.c \
++	$(WAYLAND_DIR)/tkWaylandMenubu.c \
++    $(WAYLAND_DIR)/tkWaylandModern.c \
+     $(WAYLAND_DIR)/ttkWaylandTheme.c \
+     $(WAYLAND_DIR)/tkWaylandMouseEvent.c $(WAYLAND_DIR)/tkWaylandNotify.c $(WAYLAND_DIR)/tkWaylandPopup.c $(WAYLAND_DIR)/tkWaylandRenderCPU.c $(WAYLAND_DIR)/tkWaylandRenderGL.c $(WAYLAND_DIR)/tkWaylandRenderNVG.c \
+     $(WAYLAND_DIR)/tkWaylandScale.c  $(WAYLAND_DIR)/tkWaylandScrlbr.c $(WAYLAND_DIR)/tkWaylandSend.c $(WAYLAND_DIR)/tkWaylandSubwindows.c \
+@@ -1783,6 +1785,9 @@ ttkWaylandTheme.o: $(WAYLAND_DIR)/ttkWaylandTheme.c
+ tkWaylandMenubu.o: $(WAYLAND_DIR)/tkWaylandMenubu.c
+ 	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandMenubu.c
+ 
++tkWaylandModern.o: $(WAYLAND_DIR)/tkWaylandModern.c
++	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandModern.c
++
+ tkWaylandMouseEvent.o: $(WAYLAND_DIR)/tkWaylandMouseEvent.c
+ 	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandMouseEvent.c
+ 
+diff --git a/wayland/tkWaylandButton.c b/wayland/tkWaylandButton.c
+index 4dceb1e77..f5dcb809b 100644
+--- a/wayland/tkWaylandButton.c
++++ b/wayland/tkWaylandButton.c
+@@ -17,6 +17,7 @@
+ 
+ #include "tkInt.h"
+ #include "tkButton.h"
++#include "default.h"
+ #include "tk3d.h"
+ #include "tkWaylandInt.h"
+ #include <X11/Xlib.h>
+@@ -302,6 +303,135 @@ DrawButtonText(
+ 			   butPtr->textLayout, x, y, butPtr->underline);
+ }
+ 
++/*
++ * -------------------------------------------------------------------------
++ * ButtonModern --
++ *
++ *      Tells if a button, a check button, or a radio button draws the
++ *      modern look: the option database asks for it, and the script did
++ *      not set -relief, -borderwidth, or -background.  A push button is
++ *      sunken while the pointer presses it: that is the pressed look, and
++ *      *pressedPtr is set.  A label, and a check or radio button with no
++ *      indicator, draw the classic way.
++ *
++ * -------------------------------------------------------------------------
++ */
++
++static int
++ButtonModern(
++    TkButton *butPtr,
++    int *pressedPtr)
++{
++    Tk_Window tkwin = butPtr->tkwin;
++    const char *relief = Tk_NameOfRelief(butPtr->relief);
++    const char *dRelief = (butPtr->type == TYPE_BUTTON)
++	    ? DEF_BUTTON_RELIEF : DEF_LABCHKRAD_RELIEF;
++
++    *pressedPtr = 0;
++    if (butPtr->type == TYPE_LABEL || !TkWlModernLook(tkwin)
++	    || (butPtr->type != TYPE_BUTTON && !butPtr->indicatorOn)) {
++	return 0;
++    }
++    if (butPtr->type == TYPE_BUTTON && butPtr->relief == TK_RELIEF_SUNKEN) {
++	const char *w = Tcl_GetVar2(butPtr->interp, "::tk::Priv",
++		"buttonWindow", TCL_GLOBAL_ONLY);
++	const char *was = Tcl_GetVar2(butPtr->interp, "::tk::Priv",
++		"relief", TCL_GLOBAL_ONLY);
++
++	if (w == NULL || strcmp(w, Tk_PathName(tkwin)) != 0
++		|| was == NULL) {
++	    return 0;
++	}
++	relief = was;
++	*pressedPtr = 1;
++    }
++    return TkWlModernIsDefault(tkwin, relief, "relief", "Relief", dRelief)
++	    && TkWlModernIsDefault(tkwin,
++		    Tcl_GetString(butPtr->borderWidthObj), "borderWidth",
++		    "BorderWidth", DEF_BUTTON_BORDER_WIDTH)
++	    && TkWlModernIsDefault(tkwin,
++		    Tk_NameOf3DBorder(butPtr->normalBorder), "background",
++		    "Background", NULL);
++}
++
++/*
++ * -------------------------------------------------------------------------
++ * DrawModernIndicator --
++ *
++ *      Draws the indicator of a check or radio button with the modern
++ *      look: a round box or a circle in the field color with an edge, in
++ *      the accent color with a white mark when selected, and a focus ring
++ *      when the button has the focus.
++ *
++ * -------------------------------------------------------------------------
++ */
++
++static void
++DrawModernIndicator(
++    TkButton *butPtr,
++    Drawable d,
++    int x, int y, int size)
++{
++    Tk_Window tkwin = butPtr->tkwin;
++    int radio = (butPtr->type == TYPE_RADIO_BUTTON);
++    int on = (butPtr->flags & SELECTED) != 0;
++    int tri = (butPtr->flags & TRISTATED) != 0;
++    float r = radio ? -1.0f : 4.0f;
++    TkWlColor fill, edge, mark, ring;
++    int hasFill, hasEdge;
++
++    if (on || tri) {
++	hasFill = TkWlModernColor(tkwin, "accentColor", "AccentColor", &fill);
++	edge = fill;
++	hasEdge = hasFill;
++    } else {
++	hasFill = TkWlModernColor(tkwin, "fieldColor", "FieldColor", &fill);
++	hasEdge = TkWlModernColor(tkwin,
++		butPtr->state == STATE_ACTIVE
++			? "accentColor" : "controlBorderColor",
++		butPtr->state == STATE_ACTIVE
++			? "AccentColor" : "ControlBorderColor",
++		&edge);
++    }
++    if (butPtr->state == STATE_DISABLED) {
++	fill.a *= 0.5f;
++	edge.a *= 0.5f;
++    }
++    TkWlModernFill(d, (float) x, (float) y, (float) size, (float) size, r,
++	    hasFill ? &fill : NULL, hasEdge ? &edge : NULL);
++    if ((on || tri) && TkWlModernColor(tkwin, "accentForeground",
++	    "AccentForeground", &mark)) {
++	if (radio && on) {
++	    float dot = size * 0.4f;
++
++	    TkWlModernFill(d, x + (size - dot) / 2, y + (size - dot) / 2,
++		    dot, dot, -1.0f, &mark, NULL);
++	} else {
++	    TkWlModernMark(d, (float) x, (float) y, (float) size,
++		    tri ? 1 : 0, mark);
++	}
++    }
++    if ((butPtr->flags & GOT_FOCUS)
++	    && TkWlModernColor(tkwin, "ringColor", "RingColor", &ring)) {
++	TkWaylandDrawingContext dc;
++
++	if (TkWaylandBeginDraw(d, NULL, &dc) == TCL_OK) {
++	    TkWlRBeginPath(dc.r);
++	    if (radio) {
++		TkWlRCircle(dc.r, x + size / 2.0f, y + size / 2.0f,
++			size / 2.0f + 2.0f);
++	    } else {
++		TkWlRRoundedRect(dc.r, x - 2.0f, y - 2.0f, size + 4.0f,
++			size + 4.0f, 6.0f);
++	    }
++	    TkWlRStrokeWidth(dc.r, 2.0f);
++	    TkWlRStrokeColor(dc.r, ring);
++	    TkWlRStroke(dc.r);
++	    TkWaylandEndDraw(&dc);
++	}
++    }
++}
++
+ /*
+  * -------------------------------------------------------------------------
+  * TkpDisplayButton --
+@@ -335,6 +465,7 @@ TkpDisplayButton(void *clientData)
+     int imageXOffset = 0, imageYOffset = 0;
+     int padX, padY, bd, hl;
+     int winWidth, winHeight;
++    int modern, pressed;
+     Drawable drawable = TkWaylandDrawableForTkWindow((TkWindow *)tkwin);
+     winWidth = Tk_Width(tkwin);
+     winHeight = Tk_Height(tkwin);
+@@ -357,6 +488,30 @@ TkpDisplayButton(void *clientData)
+     /* Background fill - using 3D border drawing. */
+     Tk_Fill3DRectangle(tkwin, drawable, butPtr->normalBorder, 0, 0,
+ 		       winWidth, winHeight, 0, TK_RELIEF_FLAT);
++    modern = ButtonModern(butPtr, &pressed);
++    if (modern && butPtr->type == TYPE_BUTTON) {
++	/*
++	 * The modern push button: a round fill with an edge.  The edge is in
++	 * the accent color under the pointer and while pressed, and the fill
++	 * is the hover color while pressed.
++	 */
++	TkWlColor fill, edge, ring;
++	int hasEdge, hasRing = 0, hot;
++
++	hot = pressed || butPtr->state == STATE_ACTIVE;
++	fill = TkWaylandXColorToColor(Tk_3DBorderColor(butPtr->normalBorder));
++	if (pressed) {
++	    TkWlModernColor(tkwin, "hoverColor", "HoverColor", &fill);
++	}
++	hasEdge = TkWlModernColor(tkwin,
++		hot ? "accentColor" : "controlBorderColor",
++		hot ? "AccentColor" : "ControlBorderColor", &edge);
++	if (butPtr->flags & GOT_FOCUS) {
++	    hasRing = TkWlModernColor(tkwin, "ringColor", "RingColor", &ring);
++	}
++	TkWlModernBox(tkwin, drawable, 0, 0, winWidth, winHeight, 2, 6.0f, 1,
++		&fill, hasEdge ? &edge : NULL, hasRing ? &ring : NULL);
++    }
+     /* Determine image/bitmap size. */
+     if (butPtr->image) {
+         Tk_SizeOfImage(butPtr->image, &width, &height);
+@@ -470,6 +625,11 @@ TkpDisplayButton(void *clientData)
+ 		  height, fullHeight, winHeight, butPtr->indicatorDiameter,
+ 		  padY, ind_y);
+ 
++	if (modern) {
++	    DrawModernIndicator(butPtr, drawable, ind_x, ind_y,
++		    butPtr->indicatorDiameter);
++	    goto indicatorDone;
++	}
+ 	XColor checkBG, checkFG, checkDisBG;
+ 	TkParseColor(Tk_Display(butPtr->tkwin), None, "white", &checkBG);
+ 	TkParseColor(Tk_Display(butPtr->tkwin), None, "black", &checkFG);
+@@ -487,6 +647,12 @@ TkpDisplayButton(void *clientData)
+ 	    indType);
+     }
+ 
++  indicatorDone:
++    if (modern) {
++	/* The modern look drew the border and the focus. */
++	return;
++    }
++
+     /* Draw border with 3D effects. */
+     if (relief != TK_RELIEF_FLAT) {
+         int inset = hl;
+diff --git a/wayland/tkWaylandInt.h b/wayland/tkWaylandInt.h
+index 5c39f69d8..c12924027 100644
+--- a/wayland/tkWaylandInt.h
++++ b/wayland/tkWaylandInt.h
+@@ -708,6 +708,32 @@ MODULE_SCOPE TkWlColor TkWaylandPixelToColor(unsigned long pixel);
+ MODULE_SCOPE TkWlColor TkWaylandXColorToColor(XColor *xcolor);
+ MODULE_SCOPE void	TkWaylandSnapRect(TkWaylandDrawingContext *dcPtr,
+ 			    float *x, float *y, float *w, float *h);
++
++/* tkWaylandModern.c: the modern look of the classic widgets. */
++MODULE_SCOPE int	TkWlModernLook(Tk_Window tkwin);
++MODULE_SCOPE int	TkWlModernHighContrast(Tk_Window tkwin);
++MODULE_SCOPE int	TkWlModernColor(Tk_Window tkwin, const char *name,
++			    const char *className, TkWlColor *colorPtr);
++MODULE_SCOPE int	TkWlModernIsDefault(Tk_Window tkwin, const char *value,
++			    const char *name, const char *className,
++			    const char *dflt);
++MODULE_SCOPE void	TkWlModernBox(Tk_Window tkwin, Drawable d, int x, int y,
++			    int w, int h, int inset, float radius, int surround,
++			    const TkWlColor *fill, const TkWlColor *edge,
++			    const TkWlColor *ring);
++MODULE_SCOPE void	TkWlModernFill(Drawable d, float x, float y, float w,
++			    float h, float radius, const TkWlColor *fill,
++			    const TkWlColor *edge);
++MODULE_SCOPE int	TkWaylandDrawModernField(Tk_Window tkwin, Drawable d,
++			    const char *relief, const char *dRelief,
++			    const char *bd, const char *dBd, const char *bg,
++			    int focus);
++MODULE_SCOPE int	TkWaylandDrawModernFrame(Tk_Window tkwin, Drawable d,
++			    const char *relief, const char *dRelief,
++			    const char *bd, const char *dBd,
++			    int x, int y, int w, int h);
++MODULE_SCOPE void	TkWlModernMark(Drawable d, float x, float y, float s,
++			    int kind, TkWlColor color);
+ MODULE_SCOPE void TkWaylandRApplyGC(TkWlRenderer *r, GC gc);
+ 
+ /*
+diff --git a/wayland/tkWaylandMenubu.c b/wayland/tkWaylandMenubu.c
+index 9823feb0d..f89ba5b64 100644
+--- a/wayland/tkWaylandMenubu.c
++++ b/wayland/tkWaylandMenubu.c
+@@ -16,6 +16,7 @@
+ 
+ #include "tkInt.h"
+ #include "tkMenubutton.h"
++#include "default.h"
+ #include "tkWaylandInt.h"
+ 
+ MODULE_SCOPE int TkWaylandPopupBeginDraw(TkWaylandPopup *popup);
+@@ -187,50 +188,15 @@ TkpComputeMenuButtonGeometry(
+     Tk_SetInternalBorder(mbPtr->tkwin, mbPtr->inset);
+ }
+ 
+-/*
+- *----------------------------------------------------------------------
+- *
+- * ModernColor --
+- *
+- *	Reads a color of the modern look from the option database of the
+- *	menubutton: NAME and CLASS.  The theme script sets them.
+- *
+- * Results:
+- *	1 and the color in *colorPtr, or 0 when the option has no value.
+- *
+- *----------------------------------------------------------------------
+- */
+-
+-static int
+-ModernColor(
+-    Tk_Window tkwin,
+-    const char *name,
+-    const char *className,
+-    TkWlColor *colorPtr)
+-{
+-    Tk_Uid value = Tk_GetOption(tkwin, name, className);
+-    XColor *xc;
+-
+-    if (value == NULL || *value == '\0') {
+-	return 0;
+-    }
+-    xc = Tk_GetColor(NULL, tkwin, value);
+-    if (xc == NULL) {
+-	return 0;
+-    }
+-    *colorPtr = TkWaylandXColorToColor(xc);
+-    Tk_FreeColor(xc);
+-    return 1;
+-}
+-
+ /*
+  *----------------------------------------------------------------------
+  *
+  * ModernLook --
+  *
+  *	Tells if a menubutton with an indicator has the modern look: the
+- *	option modernLook of the option database is 1.  The modern theme
+- *	sets it, and the theme classic does not.
++ *	option modernLook of the option database is 1, and the script did
++ *	not set -borderwidth or -background.  The relief is not checked:
++ *	tk_optionMenu sets -relief raised.
+  *
+  *----------------------------------------------------------------------
+  */
+@@ -239,13 +205,15 @@ static int
+ ModernLook(
+     TkMenuButton *mbPtr)
+ {
+-    Tk_Uid value;
++    Tk_Window tkwin = mbPtr->tkwin;
+ 
+-    if (!mbPtr->indicatorOn) {
+-	return 0;
+-    }
+-    value = Tk_GetOption(mbPtr->tkwin, "modernLook", "ModernLook");
+-    return value != NULL && strcmp(value, "1") == 0;
++    return mbPtr->indicatorOn && TkWlModernLook(tkwin)
++	    && TkWlModernIsDefault(tkwin,
++		    Tcl_GetString(mbPtr->borderWidthObj), "borderWidth",
++		    "BorderWidth", DEF_MENUBUTTON_BORDER_WIDTH)
++	    && TkWlModernIsDefault(tkwin,
++		    Tk_NameOf3DBorder(mbPtr->normalBorder), "background",
++		    "Background", NULL);
+ }
+ 
+ /*
+@@ -269,45 +237,19 @@ DrawModernFrame(
+     Tk_3DBorder border)
+ {
+     Tk_Window tkwin = mbPtr->tkwin;
+-    TkWaylandDrawingContext dc;
+-    TkWlColor c;
+-    float w = (float) Tk_Width(tkwin), h = (float) Tk_Height(tkwin);
+-    float in = 2.0f;
++    TkWlColor fill, edge, ring;
++    int hasEdge, hasRing = 0;
+ 
+-    if (TkWaylandBeginDraw(Tk_WindowId(tkwin), NULL, &dc) != TCL_OK) {
+-	return;
++    fill = TkWaylandXColorToColor(Tk_3DBorderColor(border));
++    hasEdge = TkWlModernColor(tkwin, "controlBorderColor",
++	    "ControlBorderColor", &edge);
++    if ((mbPtr->flags & GOT_FOCUS) && mbPtr->highlightColorPtr) {
++	ring = TkWaylandXColorToColor(mbPtr->highlightColorPtr);
++	hasRing = 1;
+     }
+-    if (ModernColor(tkwin, "surroundColor", "SurroundColor", &c)) {
+-	TkWlRBeginPath(dc.r);
+-	TkWlRRect(dc.r, 0, 0, w, h);
+-	TkWlRFillColor(dc.r, c);
+-	TkWlRFill(dc.r);
+-    }
+-    if (w > 2 * in && h > 2 * in) {
+-	c = TkWaylandXColorToColor(Tk_3DBorderColor(border));
+-	TkWlRBeginPath(dc.r);
+-	TkWlRRoundedRect(dc.r, in, in, w - 2 * in, h - 2 * in, MODERN_RADIUS);
+-	TkWlRFillColor(dc.r, c);
+-	TkWlRFill(dc.r);
+-	if (ModernColor(tkwin, "borderColor", "BorderColor", &c)) {
+-	    TkWlRBeginPath(dc.r);
+-	    TkWlRRoundedRect(dc.r, in + 0.5f, in + 0.5f, w - 2 * in - 1,
+-		    h - 2 * in - 1, MODERN_RADIUS - 0.5f);
+-	    TkWlRStrokeWidth(dc.r, 1.0f);
+-	    TkWlRStrokeColor(dc.r, c);
+-	    TkWlRStroke(dc.r);
+-	}
+-	if ((mbPtr->flags & GOT_FOCUS) && mbPtr->highlightColorPtr) {
+-	    c = TkWaylandXColorToColor(mbPtr->highlightColorPtr);
+-	    TkWlRBeginPath(dc.r);
+-	    TkWlRRoundedRect(dc.r, 1.0f, 1.0f, w - 2, h - 2,
+-		    MODERN_RADIUS + 1.0f);
+-	    TkWlRStrokeWidth(dc.r, 2.0f);
+-	    TkWlRStrokeColor(dc.r, c);
+-	    TkWlRStroke(dc.r);
+-	}
+-    }
+-    TkWaylandEndDraw(&dc);
++    TkWlModernBox(tkwin, Tk_WindowId(tkwin), 0, 0, Tk_Width(tkwin),
++	    Tk_Height(tkwin), 2, MODERN_RADIUS, 1, &fill,
++	    hasEdge ? &edge : NULL, hasRing ? &ring : NULL);
+ }
+ 
+ /*
+@@ -331,7 +273,7 @@ DrawModernChevron(
+     float cx = Tk_Width(tkwin) - mbPtr->inset - mbPtr->indicatorWidth / 2.0f;
+     float cy = Tk_Height(tkwin) / 2.0f;
+ 
+-    if (!ModernColor(tkwin, "chevronColor", "ChevronColor", &c)
++    if (!TkWlModernColor(tkwin, "chevronColor", "ChevronColor", &c)
+ 	    || TkWaylandBeginDraw(Tk_WindowId(tkwin), NULL, &dc) != TCL_OK) {
+ 	return;
+     }
+diff --git a/wayland/tkWaylandModern.c b/wayland/tkWaylandModern.c
+new file mode 100644
+index 000000000..61d14ed9b
+--- /dev/null
++++ b/wayland/tkWaylandModern.c
+@@ -0,0 +1,660 @@
++/*
++ * tkWaylandModern.c --
++ *
++ *	The modern look of the classic widgets on Wayland.  The theme script
++ *	(library/ttk/modernTheme.tcl) puts the colors of the scheme in the
++ *	option database, at priority widgetDefault:
++ *
++ *	modernLook	 1: the classic widgets draw the modern look.
++ *	surroundColor	 The color around a round shape: the background.
++ *	borderColor	 The edge of a field or a button.
++ *	accentColor	 The edge of a hovered or focused field, and the fill of
++ *			 a selected indicator.
++ *	accentForeground The mark on a selected indicator.
++ *	ringColor	 The focus ring.
++ *	hoverColor	 The fill of a hovered or pressed flat shape.
++ *	chevronColor	 Chevrons and arrows.
++ *	thumbColor, thumbHoverColor, trackColor, knobColor
++ *			 The parts of scroll bars and scales.
++ *
++ *	The draw procedures of the widgets call these helpers.  A widget
++ *	draws the modern look only when the option modernLook is 1 and the
++ *	script did not set an option of the old look (-relief, -borderwidth,
++ *	-background): TkWlModernIsDefault tells that.  Else the widget draws
++ *	the classic way.  The options and the geometry do not change.
++ *
++ * Copyright © 2026 Jeremy Collins
++ *
++ * See the file "license.terms" for information on usage and redistribution
++ * of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++ */
++
++#include "tkInt.h"
++#include "tkEntry.h"
++#include "default.h"
++#include "tkWaylandInt.h"
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlModernLook --
++ *
++ *	Tells if the option database asks for the modern look for a widget.
++ *
++ * Results:
++ *	1 when the option modernLook of the widget is "1", else 0.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkWlModernLook(
++    Tk_Window tkwin)
++{
++    Tk_Uid value;
++
++    if (tkwin == NULL) {
++	return 0;
++    }
++    value = Tk_GetOption(tkwin, "modernLook", "ModernLook");
++    return value != NULL && strcmp(value, "1") == 0;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlModernHighContrast --
++ *
++ *	Tells if the option database asks for the cues of the high contrast
++ *	set (option highContrast 1).
++ *
++ * Results:
++ *	1 or 0.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkWlModernHighContrast(
++    Tk_Window tkwin)
++{
++    Tk_Uid value;
++
++    if (tkwin == NULL) {
++	return 0;
++    }
++    value = Tk_GetOption(tkwin, "highContrast", "HighContrast");
++    return value != NULL && strcmp(value, "1") == 0;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlModernColor --
++ *
++ *	Reads a color of the modern look from the option database.
++ *
++ * Results:
++ *	1 and the color in *colorPtr, or 0 when the option has no value.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkWlModernColor(
++    Tk_Window tkwin,
++    const char *name,
++    const char *className,
++    TkWlColor *colorPtr)
++{
++    Tk_Uid value = Tk_GetOption(tkwin, name, className);
++    XColor *xc;
++
++    if (value == NULL || *value == '\0') {
++	return 0;
++    }
++    xc = Tk_GetColor(NULL, tkwin, value);
++    if (xc == NULL) {
++	return 0;
++    }
++    *colorPtr = TkWaylandXColorToColor(xc);
++    Tk_FreeColor(xc);
++    return 1;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlModernIsDefault --
++ *
++ *	Tells if an option has the value that the option database gives, or
++ *	the default DFLT when the database has none.  A value that a script
++ *	set differs, unless the script set the same value.
++ *
++ * Results:
++ *	1 when the value is the default, else 0.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkWlModernIsDefault(
++    Tk_Window tkwin,
++    const char *value,
++    const char *name,
++    const char *className,
++    const char *dflt)
++{
++    Tk_Uid db;
++
++    if (value == NULL) {
++	return 1;
++    }
++    db = Tk_GetOption(tkwin, name, className);
++    if (db != NULL && *db != '\0') {
++	return strcmp(value, db) == 0;
++    }
++    return dflt != NULL && strcmp(value, dflt) == 0;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlModernBox --
++ *
++ *	Draws a round box in the parcel X, Y, W, H of a drawable:
++ *
++ *	- the color around the box (surroundColor), when SURROUND is set;
++ *	- the fill FILL, when it is not NULL;
++ *	- an edge of one pixel in EDGE, when it is not NULL;
++ *	- a focus ring of 2 pixels in RING on the outside of the parcel,
++ *	  when RING is not NULL.
++ *
++ *	The box is INSET pixels inside the parcel, so that the ring has room:
++ *	the ring is INSET pixels wide, at most 2.
++ *	The color around the box is a fill with the box as a hole, so that it
++ *	does not cover what is in the box.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	Draws into D.
++ *
++ *----------------------------------------------------------------------
++ */
++
++void
++TkWlModernBox(
++    Tk_Window tkwin,
++    Drawable d,
++    int x, int y, int w, int h,
++    int inset,
++    float radius,
++    int surround,
++    const TkWlColor *fill,
++    const TkWlColor *edge,
++    const TkWlColor *ring)
++{
++    TkWaylandDrawingContext dc;
++    TkWlColor c;
++    float in = (float) inset;
++    float bx = x + in, by = y + in, bw = w - 2 * in, bh = h - 2 * in;
++    float r = radius;
++
++    if (bw <= 0 || bh <= 0
++	    || TkWaylandBeginDraw(d, NULL, &dc) != TCL_OK) {
++	return;
++    }
++    if (r > bw / 2) r = bw / 2;
++    if (r > bh / 2) r = bh / 2;
++    if (surround && TkWlModernColor(tkwin, "surroundColor", "SurroundColor",
++	    &c)) {
++	TkWlRBeginPath(dc.r);
++	TkWlRRect(dc.r, (float) x, (float) y, (float) w, (float) h);
++	TkWlRRoundedRect(dc.r, bx, by, bw, bh, r);
++	TkWlRPathWinding(dc.r, TKWL_CW);
++	TkWlRFillColor(dc.r, c);
++	TkWlRFill(dc.r);
++    }
++    if (fill) {
++	TkWlRBeginPath(dc.r);
++	TkWlRRoundedRect(dc.r, bx, by, bw, bh, r);
++	TkWlRFillColor(dc.r, *fill);
++	TkWlRFill(dc.r);
++    }
++    if (edge) {
++	TkWlRBeginPath(dc.r);
++	TkWlRRoundedRect(dc.r, bx + 0.5f, by + 0.5f, bw - 1, bh - 1,
++		r > 0.5f ? r - 0.5f : 0);
++	TkWlRStrokeWidth(dc.r, 1.0f);
++	TkWlRStrokeColor(dc.r, *edge);
++	TkWlRStroke(dc.r);
++    }
++    if (ring && in > 0) {
++	float rw = in > 2.0f ? 2.0f : in;
++
++	TkWlRBeginPath(dc.r);
++	TkWlRRoundedRect(dc.r, x + rw / 2, y + rw / 2, w - rw, h - rw,
++		r + in - rw / 2);
++	TkWlRStrokeWidth(dc.r, rw);
++	TkWlRStrokeColor(dc.r, *ring);
++	TkWlRStroke(dc.r);
++    }
++    TkWaylandEndDraw(&dc);
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlModernFill --
++ *
++ *	Fills a rectangle, a round rectangle, or a circle (RADIUS < 0 gives
++ *	a circle in the parcel), with an edge of one pixel when EDGE is not
++ *	NULL.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	Draws into D.
++ *
++ *----------------------------------------------------------------------
++ */
++
++void
++TkWlModernFill(
++    Drawable d,
++    float x, float y, float w, float h,
++    float radius,
++    const TkWlColor *fill,
++    const TkWlColor *edge)
++{
++    TkWaylandDrawingContext dc;
++
++    if (w <= 0 || h <= 0 || TkWaylandBeginDraw(d, NULL, &dc) != TCL_OK) {
++	return;
++    }
++    if (radius > w / 2) radius = w / 2;
++    if (radius > h / 2) radius = h / 2;
++    if (fill) {
++	TkWlRBeginPath(dc.r);
++	if (radius < 0) {
++	    TkWlRCircle(dc.r, x + w / 2, y + h / 2, (w < h ? w : h) / 2);
++	} else {
++	    TkWlRRoundedRect(dc.r, x, y, w, h, radius);
++	}
++	TkWlRFillColor(dc.r, *fill);
++	TkWlRFill(dc.r);
++    }
++    if (edge) {
++	TkWlRBeginPath(dc.r);
++	if (radius < 0) {
++	    TkWlRCircle(dc.r, x + w / 2, y + h / 2,
++		    (w < h ? w : h) / 2 - 0.5f);
++	} else {
++	    TkWlRRoundedRect(dc.r, x + 0.5f, y + 0.5f, w - 1, h - 1,
++		    radius > 0.5f ? radius - 0.5f : 0);
++	}
++	TkWlRStrokeWidth(dc.r, 1.0f);
++	TkWlRStrokeColor(dc.r, *edge);
++	TkWlRStroke(dc.r);
++    }
++    TkWaylandEndDraw(&dc);
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlModernMark --
++ *
++ *	Draws a mark in the parcel of an indicator: KIND 0 is a check mark,
++ *	1 a dash, 2 a chevron that points down, 3 a chevron that points up,
++ *	4 left, 5 right.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	Draws into D.
++ *
++ *----------------------------------------------------------------------
++ */
++
++void
++TkWlModernMark(
++    Drawable d,
++    float x, float y, float s,
++    int kind,
++    TkWlColor color)
++{
++    TkWaylandDrawingContext dc;
++    float cx = x + s / 2, cy = y + s / 2, a = s * 0.22f;
++
++    if (TkWaylandBeginDraw(d, NULL, &dc) != TCL_OK) {
++	return;
++    }
++    TkWlRBeginPath(dc.r);
++    switch (kind) {
++    case 0:
++	TkWlRMoveTo(dc.r, x + s * 0.27f, y + s * 0.52f);
++	TkWlRLineTo(dc.r, x + s * 0.44f, y + s * 0.69f);
++	TkWlRLineTo(dc.r, x + s * 0.74f, y + s * 0.33f);
++	break;
++    case 1:
++	TkWlRMoveTo(dc.r, x + s * 0.28f, cy);
++	TkWlRLineTo(dc.r, x + s * 0.72f, cy);
++	break;
++    case 2:
++	TkWlRMoveTo(dc.r, cx - a, cy - a / 2);
++	TkWlRLineTo(dc.r, cx, cy + a / 2);
++	TkWlRLineTo(dc.r, cx + a, cy - a / 2);
++	break;
++    case 3:
++	TkWlRMoveTo(dc.r, cx - a, cy + a / 2);
++	TkWlRLineTo(dc.r, cx, cy - a / 2);
++	TkWlRLineTo(dc.r, cx + a, cy + a / 2);
++	break;
++    case 4:
++	TkWlRMoveTo(dc.r, cx + a / 2, cy - a);
++	TkWlRLineTo(dc.r, cx - a / 2, cy);
++	TkWlRLineTo(dc.r, cx + a / 2, cy + a);
++	break;
++    default:
++	TkWlRMoveTo(dc.r, cx - a / 2, cy - a);
++	TkWlRLineTo(dc.r, cx + a / 2, cy);
++	TkWlRLineTo(dc.r, cx - a / 2, cy + a);
++	break;
++    }
++    TkWlRLineCap(dc.r, TKWL_ROUND);
++    TkWlRLineJoin(dc.r, TKWL_ROUND);
++    TkWlRStrokeWidth(dc.r, kind < 2 ? 2.0f : 1.5f);
++    TkWlRStrokeColor(dc.r, color);
++    TkWlRStroke(dc.r);
++    TkWlRLineCap(dc.r, TKWL_BUTT);
++    TkWlRLineJoin(dc.r, TKWL_MITER);
++    TkWaylandEndDraw(&dc);
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWaylandDrawModernField --
++ *
++ *	Draws the border and the focus of a field (a listbox, a text) with
++ *	the modern look, in place of a 3D border and a highlight.
++ *	TkpDrawWidgetBorder and the entry call it.  RELIEF, BD, and BG are the values of the
++ *	options of the widget, and DRELIEF and DBD their defaults.
++ *
++ * Results:
++ *	1 when it drew, 0 when the widget must draw the classic way.
++ *
++ * Side effects:
++ *	Draws into D.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkWaylandDrawModernField(
++    Tk_Window tkwin,
++    Drawable d,
++    const char *relief,
++    const char *dRelief,
++    const char *bd,
++    const char *dBd,
++    const char *bg,
++    int focus)
++{
++    TkWlColor edge, ring;
++    int hasEdge, hasRing = 0;
++
++    if (!TkWlModernLook(tkwin)
++	    || !TkWlModernIsDefault(tkwin, relief, "relief", "Relief",
++		    dRelief)
++	    || !TkWlModernIsDefault(tkwin, bd, "borderWidth",
++		    "BorderWidth", dBd)
++	    || !TkWlModernIsDefault(tkwin, bg, "background", "Background",
++		    NULL)) {
++	return 0;
++    }
++    if (focus) {
++	hasEdge = TkWlModernColor(tkwin, "accentColor", "AccentColor", &edge);
++	hasRing = TkWlModernColor(tkwin, "ringColor", "RingColor", &ring);
++    } else {
++	hasEdge = TkWlModernColor(tkwin, "controlBorderColor",
++		"ControlBorderColor", &edge);
++    }
++    TkWlModernBox(tkwin, d, 0, 0, Tk_Width(tkwin), Tk_Height(tkwin), 1,
++	    6.0f, 1, NULL, hasEdge ? &edge : NULL, hasRing ? &ring : NULL);
++    return 1;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * EntryModern --
++ *
++ *	Tells if an entry or a spinbox has the modern look: the option
++ *	database asks for it, and the script did not set -relief,
++ *	-borderwidth, or -background.
++ *
++ * Results:
++ *	1 when the widget has the modern look, else 0.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++EntryModern(
++    Entry *entryPtr)
++{
++    Tk_Window tkwin = entryPtr->tkwin;
++
++    return TkWlModernLook(tkwin)
++	    && TkWlModernIsDefault(tkwin, Tk_NameOfRelief(entryPtr->relief),
++		    "relief", "Relief", DEF_ENTRY_RELIEF)
++	    && TkWlModernIsDefault(tkwin,
++		    Tcl_GetString(entryPtr->borderWidthObj), "borderWidth",
++		    "BorderWidth", DEF_ENTRY_BORDER_WIDTH)
++	    && TkWlModernIsDefault(tkwin,
++		    Tk_NameOf3DBorder(entryPtr->normalBorder), "background",
++		    "Background", NULL);
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkpDrawEntryBorderAndFocus --
++ *
++ *	Draws the border and the focus of an entry or a spinbox with the
++ *	modern look: a round edge, in the accent color with a focus ring
++ *	when the widget has the focus.
++ *
++ * Results:
++ *	True when it drew, false when the entry draws the classic way.
++ *
++ * Side effects:
++ *	Draws into D.
++ *
++ *----------------------------------------------------------------------
++ */
++
++bool
++TkpDrawEntryBorderAndFocus(
++    Entry *entryPtr,
++    Drawable d,
++    TCL_UNUSED(bool))
++{
++    if (!EntryModern(entryPtr)) {
++	return false;
++    }
++    return TkWaylandDrawModernField(entryPtr->tkwin, d, NULL, NULL, NULL,
++	    NULL, NULL, (entryPtr->flags & GOT_FOCUS) != 0) != 0;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkpDrawSpinboxButtons --
++ *
++ *	Draws the buttons of a spinbox with the modern look: a chevron up
++ *	and a chevron down, with a round fill under the pointer.
++ *
++ * Results:
++ *	1 when it drew, 0 when the spinbox draws the classic way.
++ *
++ * Side effects:
++ *	Draws into D.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkpDrawSpinboxButtons(
++    Spinbox *sbPtr,
++    Pixmap d)
++{
++    Entry *entryPtr = (Entry *) sbPtr;
++    Tk_Window tkwin = entryPtr->tkwin;
++    int inset, startx, height, i;
++    TkWlColor chevron, hover;
++    int hasHover;
++
++    if (!EntryModern(entryPtr)
++	    || !TkWlModernColor(tkwin, "chevronColor", "ChevronColor",
++		    &chevron)) {
++	return 0;
++    }
++    hasHover = TkWlModernColor(tkwin, "hoverColor", "HoverColor", &hover);
++    inset = entryPtr->inset - 1;
++    startx = Tk_Width(tkwin) - (entryPtr->xWidth + inset);
++    height = (Tk_Height(tkwin) - 2 * inset) / 2;
++    if (entryPtr->state == STATE_DISABLED) {
++	chevron.a *= 0.5f;
++    }
++    for (i = 0; i < 2; i++) {
++	int element = i ? SEL_BUTTONDOWN : SEL_BUTTONUP;
++	float y = (float) (inset + i * height);
++	float s = (float) (entryPtr->xWidth < height
++		? entryPtr->xWidth : height);
++
++	if (hasHover && (sbPtr->selElement == element
++		|| sbPtr->curElement == element)) {
++	    TkWlModernFill(d, (float) startx + 1, y + 1,
++		    (float) entryPtr->xWidth - 2, (float) height - 2, 4.0f,
++		    &hover, NULL);
++	}
++	TkWlModernMark(d, startx + (entryPtr->xWidth - s) / 2.0f,
++		y + (height - s) / 2.0f, s, i ? 2 : 3, chevron);
++    }
++    return 1;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWaylandDrawModernFrame --
++ *
++ *	Draws the border of a labelframe with the modern look: a round edge
++ *	of one pixel, radius 10, in the parcel X, Y, W, H.
++ *	TkpDrawWidgetBorder calls it.
++ *
++ * Results:
++ *	1 when it drew, 0 when the frame must draw the classic way.
++ *
++ * Side effects:
++ *	Draws into D.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkWaylandDrawModernFrame(
++    Tk_Window tkwin,
++    Drawable d,
++    const char *relief,
++    const char *dRelief,
++    const char *bd,
++    const char *dBd,
++    int x, int y, int w, int h)
++{
++    TkWlColor edge;
++
++    if (!TkWlModernLook(tkwin)
++	    || !TkWlModernIsDefault(tkwin, relief, "relief", "Relief",
++		    dRelief)
++	    || !TkWlModernIsDefault(tkwin, bd, "borderWidth", "BorderWidth",
++		    dBd)
++	    || !TkWlModernColor(tkwin, "borderColor", "BorderColor", &edge)) {
++	return 0;
++    }
++    TkWlModernFill(d, (float) x, (float) y, (float) w, (float) h, 10.0f,
++	    NULL, &edge);
++    return 1;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkpDrawWidgetBorder --
++ *
++ *	The Wayland body of the hook of the generic code: draws the border
++ *	of a listbox, a text, or a labelframe (KIND) with the modern look,
++ *	when the widget has the default relief and border width.
++ *
++ * Results:
++ *	1 when it drew, 0 when the widget must draw the classic way.
++ *
++ * Side effects:
++ *	Draws into D.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkpDrawWidgetBorder(
++    Tk_Window tkwin,
++    Drawable d,
++    int kind,
++    Tk_3DBorder border,
++    int relief,
++    Tcl_Obj *borderWidthObj,
++    int x, int y,
++    int width, int height,
++    int focus)
++{
++    const char *reliefName = Tk_NameOfRelief(relief);
++    const char *bd = Tcl_GetString(borderWidthObj);
++
++    switch (kind) {
++    case TK_WIDGET_BORDER_LISTBOX:
++	return TkWaylandDrawModernField(tkwin, d, reliefName,
++		DEF_LISTBOX_RELIEF, bd, DEF_LISTBOX_BORDER_WIDTH,
++		Tk_NameOf3DBorder(border), focus);
++    case TK_WIDGET_BORDER_TEXT:
++	return TkWaylandDrawModernField(tkwin, d, reliefName,
++		DEF_TEXT_RELIEF, bd, DEF_TEXT_BORDER_WIDTH,
++		Tk_NameOf3DBorder(border), focus);
++    case TK_WIDGET_BORDER_LABELFRAME:
++	return TkWaylandDrawModernFrame(tkwin, d, reliefName,
++		DEF_LABELFRAME_RELIEF, bd, DEF_LABELFRAME_BORDER_WIDTH,
++		x, y, width, height);
++    }
++    return 0;
++}
+diff --git a/wayland/tkWaylandScale.c b/wayland/tkWaylandScale.c
+index 197f0fcfb..d7478be8c 100644
+--- a/wayland/tkWaylandScale.c
++++ b/wayland/tkWaylandScale.c
+@@ -16,6 +16,8 @@
+ 
+ #include "tkInt.h"
+ #include "tkScale.h"
++#include "default.h"
++#include "tkWaylandInt.h"
+ 
+ /*
+  * Forward declarations for functions defined later in this file:
+@@ -80,6 +82,120 @@ TkpDestroyScale(
+     Tcl_EventuallyFree(scalePtr, TCL_DYNAMIC);
+ }
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * ScaleModern --
++ *
++ *	Tells if a scale draws the modern look: the option database asks for
++ *	it, and the script did not set -relief, -borderwidth, -background,
++ *	-sliderrelief, or -troughcolor.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++ScaleModern(
++    TkScale *scalePtr)
++{
++    Tk_Window tkwin = scalePtr->tkwin;
++
++    return TkWlModernLook(tkwin)
++	    && TkWlModernIsDefault(tkwin, Tk_NameOfRelief(scalePtr->relief),
++		    "relief", "Relief", DEF_SCALE_RELIEF)
++	    && TkWlModernIsDefault(tkwin,
++		    Tk_NameOfRelief(scalePtr->sliderRelief), "sliderRelief",
++		    "SliderRelief", DEF_SCALE_SLIDER_RELIEF)
++	    && TkWlModernIsDefault(tkwin,
++		    Tcl_GetString(scalePtr->borderWidthObj), "borderWidth",
++		    "BorderWidth", DEF_SCALE_BORDER_WIDTH)
++	    && TkWlModernIsDefault(tkwin,
++		    Tk_NameOf3DBorder(scalePtr->bgBorder), "background",
++		    "Background", NULL)
++	    && TkWlModernIsDefault(tkwin,
++		    Tk_NameOfColor(scalePtr->troughColorPtr), "troughColor",
++		    "Background", NULL);
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * DrawModernScale --
++ *
++ *	Draws the trough and the slider of a scale with the modern look: a
++ *	thin trough with round ends, in the accent color from the start to
++ *	the value, and a round knob at the value.  BAND is the parcel of the
++ *	classic trough: its start and length along the scale, and its start
++ *	and thickness across.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static void
++DrawModernScale(
++    TkScale *scalePtr,
++    Drawable d,
++    int start, int length,
++    int across, int thickness)
++{
++    Tk_Window tkwin = scalePtr->tkwin;
++    int vertical = (scalePtr->orient == ORIENT_VERTICAL);
++    float t = 4.0f, knob = (float) thickness;
++    float mid = across + thickness / 2.0f;
++    float from = (float) TkScaleValueToPixel(scalePtr, scalePtr->fromValue);
++    float at = (float) TkScaleValueToPixel(scalePtr, scalePtr->value);
++    float lo = from < at ? from : at, hi = from < at ? at : from;
++    TkWlColor trough, accent, fill, edge, ring;
++    int hasTrough, hasAccent, hasFill, hasEdge, active;
++
++    if (knob > 18.0f) {
++	knob = 18.0f;
++    }
++    active = (scalePtr->state == STATE_ACTIVE);
++    hasTrough = TkWlModernColor(tkwin, "controlBorderColor",
++	    "ControlBorderColor", &trough);
++    hasAccent = TkWlModernColor(tkwin, "accentColor", "AccentColor",
++	    &accent);
++    hasFill = TkWlModernColor(tkwin, "knobColor", "KnobColor", &fill);
++    hasEdge = TkWlModernColor(tkwin,
++	    active ? "accentColor" : "controlBorderColor",
++	    active ? "AccentColor" : "ControlBorderColor", &edge);
++    if (scalePtr->state == STATE_DISABLED) {
++	trough.a *= 0.5f;
++	accent.a *= 0.5f;
++    }
++    if (vertical) {
++	TkWlModernFill(d, mid - t / 2, (float) start, t, (float) length,
++		t / 2, hasTrough ? &trough : NULL, NULL);
++	TkWlModernFill(d, mid - t / 2, lo, t, hi - lo, t / 2,
++		hasAccent ? &accent : NULL, NULL);
++	TkWlModernFill(d, mid - knob / 2, at - knob / 2, knob, knob, -1.0f,
++		hasFill ? &fill : NULL, hasEdge ? &edge : NULL);
++    } else {
++	TkWlModernFill(d, (float) start, mid - t / 2, (float) length, t,
++		t / 2, hasTrough ? &trough : NULL, NULL);
++	TkWlModernFill(d, lo, mid - t / 2, hi - lo, t, t / 2,
++		hasAccent ? &accent : NULL, NULL);
++	TkWlModernFill(d, at - knob / 2, mid - knob / 2, knob, knob, -1.0f,
++		hasFill ? &fill : NULL, hasEdge ? &edge : NULL);
++    }
++    if ((scalePtr->flags & GOT_FOCUS)
++	    && TkWlModernColor(tkwin, "ringColor", "RingColor", &ring)) {
++	float cx = vertical ? mid : at, cy = vertical ? at : mid;
++	float rr = knob + 4.0f;
++	TkWaylandDrawingContext dc;
++
++	if (TkWaylandBeginDraw(d, NULL, &dc) == TCL_OK) {
++	    TkWlRBeginPath(dc.r);
++	    TkWlRCircle(dc.r, cx, cy, rr / 2 - 1.0f);
++	    TkWlRStrokeWidth(dc.r, 2.0f);
++	    TkWlRStrokeColor(dc.r, ring);
++	    TkWlRStroke(dc.r);
++	    TkWaylandEndDraw(&dc);
++	}
++    }
++}
++
+ /*
+  *--------------------------------------------------------------
+  *
+@@ -189,6 +305,12 @@ DisplayVerticalScale(
+      * Display the trough and the slider.
+      */
+ 
++    if (ScaleModern(scalePtr)) {
++	DrawModernScale(scalePtr, drawable, scalePtr->inset,
++		Tk_Height(tkwin) - 2 * scalePtr->inset, scalePtr->vertTroughX,
++		scaleWidth + 2 * borderWidth);
++	goto label;
++    }
+     Tk_Draw3DRectangle(tkwin, drawable,
+ 	    scalePtr->bgBorder, scalePtr->vertTroughX, scalePtr->inset,
+ 	    scaleWidth + 2 * borderWidth,
+@@ -224,6 +346,8 @@ DisplayVerticalScale(
+     Tk_Fill3DRectangle(tkwin, drawable, sliderBorder, x, y+height,
+ 	    width, height, shadowWidth, scalePtr->sliderRelief);
+ 
++  label:
++
+     /*
+      * Draw the label to the right of the scale.
+      */
+@@ -417,6 +541,12 @@ DisplayHorizontalScale(
+      */
+ 
+     y = scalePtr->horizTroughY;
++    if (ScaleModern(scalePtr)) {
++	DrawModernScale(scalePtr, drawable, scalePtr->inset,
++		Tk_Width(tkwin) - 2 * scalePtr->inset, y,
++		scaleWidth + 2 * borderWidth);
++	goto label;
++    }
+     Tk_Draw3DRectangle(tkwin, drawable,
+ 	    scalePtr->bgBorder, scalePtr->inset, y,
+ 	    Tk_Width(tkwin) - 2 * scalePtr->inset,
+@@ -452,6 +582,8 @@ DisplayHorizontalScale(
+     Tk_Fill3DRectangle(tkwin, drawable, sliderBorder, x+width, y,
+ 	    width, height, shadowWidth, scalePtr->sliderRelief);
+ 
++  label:
++
+     /*
+      * Draw the label at the top of the scale.
+      */
+@@ -643,7 +775,18 @@ TkpDisplayScale(
+ 
+     Tk_GetPixelsFromObj(NULL, tkwin, scalePtr->highlightWidthObj, &highlightWidth);
+     Tk_GetPixelsFromObj(NULL, tkwin, scalePtr->borderWidthObj, &borderWidth);
+-    if (scalePtr->flags & REDRAW_OTHER) {
++    if ((scalePtr->flags & REDRAW_OTHER) && ScaleModern(scalePtr)) {
++	/*
++	 * The modern look: the focus shows as a ring around the knob.  Clear
++	 * the room of the classic highlight.
++	 */
++	if (highlightWidth > 0) {
++	    GC gc = Tk_GCForColor(Tk_3DBorderColor(scalePtr->bgBorder),
++		    pixmap);
++
++	    Tk_DrawFocusHighlight(tkwin, gc, highlightWidth, pixmap);
++	}
++    } else if (scalePtr->flags & REDRAW_OTHER) {
+ 	if (scalePtr->relief != TK_RELIEF_FLAT) {
+ 	    Tk_Draw3DRectangle(tkwin, pixmap, scalePtr->bgBorder,
+ 		    highlightWidth, highlightWidth,
+diff --git a/wayland/tkWaylandScrlbr.c b/wayland/tkWaylandScrlbr.c
+index 5a73030ad..c6cb6e9d4 100644
+--- a/wayland/tkWaylandScrlbr.c
++++ b/wayland/tkWaylandScrlbr.c
+@@ -16,6 +16,7 @@
+ 
+ #include "tkInt.h"
+ #include "tkScrollbar.h"
++#include "default.h"
+ #include "tkWaylandInt.h"
+ 
+ /*
+@@ -255,6 +256,110 @@ ScrollbarEventProc(
+     }
+ }
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * ScrollbarModern --
++ *
++ *	Tells if a scroll bar draws the modern look: the option database
++ *	asks for it, and the script did not set -relief, -borderwidth,
++ *	-background, or -troughcolor.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++ScrollbarModern(
++    TkScrollbar *scrollPtr)
++{
++    Tk_Window tkwin = scrollPtr->tkwin;
++
++    return TkWlModernLook(tkwin)
++	    && TkWlModernIsDefault(tkwin, Tk_NameOfRelief(scrollPtr->relief),
++		    "relief", "Relief", DEF_SCROLLBAR_RELIEF)
++	    && TkWlModernIsDefault(tkwin,
++		    Tcl_GetString(scrollPtr->borderWidthObj), "borderWidth",
++		    "BorderWidth", DEF_SCROLLBAR_BORDER_WIDTH)
++	    && TkWlModernIsDefault(tkwin,
++		    Tk_NameOf3DBorder(scrollPtr->bgBorder), "background",
++		    "Background", NULL)
++	    && TkWlModernIsDefault(tkwin,
++		    Tk_NameOfColor(scrollPtr->troughColorPtr), "troughColor",
++		    "Background", NULL);
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * DrawModernScrollbar --
++ *
++ *	Draws a scroll bar with the modern look: the background, or the
++ *	track color while the pointer is over the bar; a thin thumb with
++ *	round ends, wider and darker under the pointer; and a small chevron
++ *	in the room of each arrow.  WIDTH is the width of the bar inside its
++ *	inset.  The geometry is that of the classic scroll bar.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static void
++DrawModernScrollbar(
++    TkScrollbar *scrollPtr,
++    Drawable d,
++    int width)
++{
++    Tk_Window tkwin = scrollPtr->tkwin;
++    int hot = (scrollPtr->activeField != 0);
++    int v = scrollPtr->vertical;
++    float in = (float) scrollPtr->inset, w = (float) width;
++    float len = (float) (v ? Tk_Height(tkwin) : Tk_Width(tkwin));
++    float a = (float) scrollPtr->arrowLength;
++    float t = (scrollPtr->activeField == SLIDER || hot) ? w * 0.6f : w * 0.45f;
++    float first = (float) scrollPtr->sliderFirst;
++    float last = (float) scrollPtr->sliderLast;
++    TkWlColor bg, thumb, chevron;
++
++    if (!TkWlModernColor(tkwin, hot ? "trackColor" : "surroundColor",
++	    hot ? "TrackColor" : "SurroundColor", &bg)) {
++	bg = TkWaylandXColorToColor(Tk_3DBorderColor(scrollPtr->bgBorder));
++    }
++    TkWlModernFill(d, 0, 0, (float) Tk_Width(tkwin), (float) Tk_Height(tkwin),
++	    0, &bg, NULL);
++    if (t < 4.0f) {
++	t = 4.0f;
++    }
++    if (TkWlModernColor(tkwin, "chevronColor", "ChevronColor", &chevron)) {
++	float s = (a < w ? a : w);
++
++	if (!hot) {
++	    chevron.a *= 0.6f;
++	}
++	if (v) {
++	    TkWlModernMark(d, in + (w - s) / 2, in + (a - s) / 2, s, 3,
++		    chevron);
++	    TkWlModernMark(d, in + (w - s) / 2, len - in - a + (a - s) / 2,
++		    s, 2, chevron);
++	} else {
++	    TkWlModernMark(d, in + (a - s) / 2, in + (w - s) / 2, s, 4,
++		    chevron);
++	    TkWlModernMark(d, len - in - a + (a - s) / 2, in + (w - s) / 2,
++		    s, 5, chevron);
++	}
++    }
++    if (TkWlModernColor(tkwin,
++	    scrollPtr->activeField == SLIDER ? "thumbHoverColor" : "thumbColor",
++	    scrollPtr->activeField == SLIDER ? "ThumbHoverColor" : "ThumbColor",
++	    &thumb) && last > first) {
++	if (v) {
++	    TkWlModernFill(d, in + (w - t) / 2, first + 1, t,
++		    last - first - 2, t / 2, &thumb, NULL);
++	} else {
++	    TkWlModernFill(d, first + 1, in + (w - t) / 2,
++		    last - first - 2, t, t / 2, &thumb, NULL);
++	}
++    }
++}
++
+ /*
+  *--------------------------------------------------------------
+  *
+@@ -301,6 +406,10 @@ TkpDisplayScrollbar(
+     }
+ 
+     Drawable drawable = TkWaylandDrawableForTkWindow(winPtr);
++    if (ScrollbarModern(scrollPtr)) {
++	DrawModernScrollbar(scrollPtr, drawable, width);
++	goto done;
++    }
+     Tk_GetPixelsFromObj(NULL, scrollPtr->tkwin, scrollPtr->highlightWidthObj,
+ 			&highlightWidth);
+     if (highlightWidth > 0) {

@@ -1,0 +1,859 @@
+diff --git a/tests/unixSpeechd.test b/tests/unixSpeechd.test
+new file mode 100644
+index 000000000..f2b048e82
+--- /dev/null
++++ b/tests/unixSpeechd.test
+@@ -0,0 +1,57 @@
++# This file is a Tcl script to test the run time loading of libspeechd
++# (unix/tkUnixSpeechd.c).  Tk must start and must not speak when the
++# library is missing, or when the file has no functions of libspeechd.
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2; # needed in mode -singleproc 0
++source [file join [tcltest::configure -testdir] main.tcl]
++
++testConstraint speechd [expr {[tk windowingsystem] in {x11 wayland}
++	&& [llength [info commands ::tk::accessible::speak]]}]
++
++# The child speaks a message, lets the timer of the speech run, and
++# prints ok.
++set speakScript {
++    ::tk::accessible::speak "A message"
++    after 200 {set done 1}
++    vwait done
++    puts ok
++    exit
++}
++
++# Runs the child with TK_SPEECHD_LIBRARY set to lib and returns its
++# output.  Messages of other libraries on stderr do not count.
++proc speakResult {lib} {
++    set script [makeFile $::speakScript speak.tcl]
++    set ::env(TK_SPEECHD_LIBRARY) $lib
++    try {
++	set out [exec -ignorestderr [interpreter] $script 2>@stderr]
++    } on error msg {
++	set out $msg
++    } finally {
++	unset ::env(TK_SPEECHD_LIBRARY)
++	removeFile speak.tcl
++    }
++    return $out
++}
++
++test unixSpeechd-1.1 {Tk starts and does not speak with no libspeechd} -constraints {
++    speechd
++} -body {
++    speakResult /nonexistent/libspeechd.so.2
++} -result ok
++
++test unixSpeechd-1.2 {Tk does not speak when the library has no spd_ functions} -constraints {
++    speechd
++} -body {
++    speakResult libm.so.6
++} -result ok
++
++cleanupTests
++return
++
++# Local Variables:
++# mode: tcl
++# End:
+diff --git a/unix/Makefile.in b/unix/Makefile.in
+index f52eb71c9..ea1511f55 100644
+--- a/unix/Makefile.in
++++ b/unix/Makefile.in
+@@ -335,8 +335,6 @@ ATK_CFLAGS		= @ATK_CFLAGS@
+ ATK_LIBS		= @ATK_LIBS@
+ 
+ # support for libspeechd (Speech Dispatcher)
+-SPEECHD_CFLAGS		= @SPEECHD_CFLAGS@
+-SPEECHD_LIBS		= @SPEECHD_LIBS@
+ 
+ # Accessibility support (ATK + Atk-bridge AND libspeechd).
+ # Controlled by configure --enable-accessibility / --disable-accessibility.
+@@ -378,9 +376,7 @@ WAYLAND_CFLAGS		= $(WAYLAND_CLIENT_CFLAGS) $(WAYLAND_EGL_CFLAGS) $(XKBCOMMON_CFL
+ WAYLAND_LIBS		= $(WAYLAND_CLIENT_LIBS) $(WAYLAND_EGL_LIBS) $(XKBCOMMON_LIBS) $(EGL_LIBS) \
+ 			  $(GLES_LIBS) $(LIBDECOR_LIBS) $(SDBUSD_LIBS) \
+ 			  $(FONTCONFIG_LIBS) $(HB_LIBS)
+-# NOTE: libspeechd is NOT listed here. It is added by configure to LIBS
+-# (below, via @LIBS@) only when accessibility is enabled, so it never
+-# leaks into Aqua/macOS or --disable-accessibility builds.
++# libspeechd is not linked: tkUnixSpeechd.c loads it at run time.
+ 
+ # Font system token (core | xft | wayland) — set by configure
+ FONTSYSTEM		= @FONTSYSTEM@
+@@ -433,7 +429,7 @@ CC_SWITCHES_NO_STUBS = -I${UNIX_DIR} -I${GENERIC_DIR} -I${BMAP_DIR} \
+ 	${WAYLAND_CLIENT_CFLAGS} ${WAYLAND_EGL_CFLAGS} ${XKBCOMMON_CFLAGS} ${EGL_CFLAGS} ${GLES_CFLAGS} \
+ 	${LIBDECOR_CFLAGS} ${SDBUSD_CFLAGS} ${FONTCONFIG_CFLAGS} \
+ 	@EXTRA_CC_SWITCHES@ $(XRENDER_CFLAGS) $(BIDI_CFLAGS) \
+-	$(SPEECHD_CFLAGS) $(HB_CFLAGS)
++	$(HB_CFLAGS)
+ CC_SWITCHES = $(CC_SWITCHES_NO_STUBS) @TCL_STUB_FLAGS@
+ 
+ APP_CC_SWITCHES = $(CC_SWITCHES_NO_STUBS) @EXTRA_APP_CC_SWITCHES@
+@@ -444,7 +440,7 @@ DEPEND_SWITCHES = -I${UNIX_DIR} -I${GENERIC_DIR} -I${BMAP_DIR} \
+ 	${WAYLAND_CLIENT_CFLAGS} ${WAYLAND_EGL_CFLAGS} ${XKBCOMMON_CFLAGS} ${EGL_CFLAGS} ${GLES_CFLAGS} \
+ 	${LIBDECOR_CFLAGS} ${SDBUSD_CFLAGS} ${FONTCONFIG_CFLAGS} \
+ 	@EXTRA_CC_SWITCHES@ $(XRENDER_CFLAGS) $(BIDI_CFLAGS) \
+-	$(SPEECHD_CFLAGS) $(HB_CFLAGS)
++	$(HB_CFLAGS)
+ 
+ WISH_OBJS = tkAppInit.o
+ 
+@@ -499,8 +495,8 @@ X11_OBJS = tkUnix.o tkUnixAccessibility.o tkUnix3d.o tkUnixButton.o\
+ 	tkUnixCursor.o tkUnixDraw.o tkUnixEmbed.o tkUnixEvent.o \
+ 	tkUnixFocus.o  $(FONT_OBJS) tkUnixInit.o tkUnixKey.o tkUnixMenu.o \
+ 	tkUnixMenubu.o tkUnixScale.o tkUnixScrlbr.o tkUnixSelect.o \
+-	tkUnixSend.o tkUnixSysNotify.o tkUnixSysTray.o tkUnixWm.o tkUnixXId.o \
+-	tkUnixPrint.o
++	tkUnixSend.o tkUnixSpeechd.o tkUnixSysNotify.o tkUnixSysTray.o tkUnixWm.o \
++	tkUnixXId.o tkUnixPrint.o
+ 
+ AQUA_OBJS = tkMacOSXAccessibility.o tkMacOSXBitmap.o tkMacOSXButton.o tkMacOSXClipboard.o \
+ 	tkMacOSXColor.o tkMacOSXConfig.o tkMacOSXCursor.o tkMacOSXDebug.o \
+@@ -553,7 +549,7 @@ WAYLAND_PROTOCOL_OBJS = xdg-shell-protocol.o \
+ 	tablet-unstable-v2-protocol.o
+ 
+ WAYLAND_UNIX_OBJS       = \
+-    tkUnixPrint.o  tkUnixSysNotify.o
++    tkUnixPrint.o  tkUnixSpeechd.o  tkUnixSysNotify.o
+ 
+ OBJS =  $(GENERIC_OBJS) $(WIDG_OBJS) $(CANV_OBJS) $(IMAGE_OBJS) $(TEXT_OBJS) \
+ 	$(STUB_OBJS) $(TTK_OBJS) \
+@@ -662,6 +658,7 @@ X11_SRCS = \
+ 	$(UNIX_DIR)/tkUnixMenu.c $(UNIX_DIR)/tkUnixMenubu.c \
+ 	$(UNIX_DIR)/tkUnixScale.c $(UNIX_DIR)/tkUnixScrlbr.c \
+ 	$(UNIX_DIR)/tkUnixSelect.c $(UNIX_DIR)/tkUnixSend.c \
++	$(UNIX_DIR)/tkUnixSpeechd.c \
+ 	$(UNIX_DIR)/tkUnixSysNotify.c $(UNIX_DIR)/tkUnixSysTray.c \
+ 	$(UNIX_DIR)/tkUnixWm.c $(UNIX_DIR)/tkUnixXId.c \
+ 	$(UNIX_DIR)/tkUnixPrint.c \
+@@ -723,7 +720,8 @@ WAYLAND_PRIVATE_HDRS = \
+     $(WAYLAND_DIR)/$(TEXT_INPUT_CLIENT_HEADER)
+ 
+ WAYLAND_UNIX_SRCS = \
+-    $(UNIX_DIR)/tkUnixPrint.c   $(UNIX_DIR)/tkUnixSysNotify.c
++    $(UNIX_DIR)/tkUnixPrint.c   $(UNIX_DIR)/tkUnixSpeechd.c \
++    $(UNIX_DIR)/tkUnixSysNotify.c
+ 
+ SRCS = $(GENERIC_SRCS) $(@TK_WINDOWINGSYSTEM@_SRCS) @PLAT_SRCS@
+ 
+@@ -1554,7 +1552,7 @@ tkUnix3d.o: $(UNIX_DIR)/tkUnix3d.c
+ 	$(CC) -c $(CC_SWITCHES) $(UNIX_DIR)/tkUnix3d.c
+ 
+ tkUnixAccessibility.o: $(UNIX_DIR)/tkUnixAccessibility.c
+-	$(CC) -c $(CC_SWITCHES) $(ATK_CFLAGS) $(SPEECHD_CFLAGS) $(UNIX_DIR)/tkUnixAccessibility.c
++	$(CC) -c $(CC_SWITCHES) $(ATK_CFLAGS) $(UNIX_DIR)/tkUnixAccessibility.c
+ 
+ tkUnixButton.o: $(UNIX_DIR)/tkUnixButton.c
+ 	$(CC) -c $(CC_SWITCHES) $(UNIX_DIR)/tkUnixButton.c
+@@ -1619,6 +1617,9 @@ tkUnixSelect.o: $(UNIX_DIR)/tkUnixSelect.c
+ tkUnixSend.o: $(UNIX_DIR)/tkUnixSend.c
+ 	$(CC) -c $(CC_SWITCHES) $(UNIX_DIR)/tkUnixSend.c
+ 
++tkUnixSpeechd.o: $(UNIX_DIR)/tkUnixSpeechd.c
++	$(CC) -c $(CC_SWITCHES) $(UNIX_DIR)/tkUnixSpeechd.c
++
+ tkUnixSysNotify.o: $(UNIX_DIR)/tkUnixSysNotify.c
+ 	$(CC) -c $(CC_SWITCHES) $(UNIX_DIR)/tkUnixSysNotify.c
+ 
+diff --git a/unix/configure b/unix/configure
+index 5e825c7cf..e18c20101 100755
+--- a/unix/configure
++++ b/unix/configure
+@@ -680,8 +680,6 @@ MACHER_PROG
+ EXEEXT_FOR_BUILD
+ CC_FOR_BUILD
+ enable_accessibility
+-SPEECHD_LIBS
+-SPEECHD_CFLAGS
+ CUPS_LIBS
+ CUPS_CFLAGS
+ XRENDER_LIBS
+@@ -865,9 +863,7 @@ XFT_LIBS
+ XRENDER_CFLAGS
+ XRENDER_LIBS
+ ATK_CFLAGS
+-ATK_LIBS
+-SPEECHD_CFLAGS
+-SPEECHD_LIBS'
++ATK_LIBS'
+ 
+ 
+ # Initialize some variables set by options.
+@@ -1519,7 +1515,7 @@ Optional Features:
+                           (default: yes)
+   --enable-libcups        use libcups (default: on)
+   --enable-accessibility  enable accessibility support using ATK/Atk-bridge
+-                          and libspeechd (default: yes)
++                          (default: yes)
+   --enable-xss            use XScreenSaver for activity timer (default: on)
+   --enable-xrandr         use XRandR to track screen size changes (default:
+                           on)
+@@ -1560,10 +1556,6 @@ Some influential environment variables:
+               linker flags for XRENDER, overriding pkg-config
+   ATK_CFLAGS  C compiler flags for ATK, overriding pkg-config
+   ATK_LIBS    linker flags for ATK, overriding pkg-config
+-  SPEECHD_CFLAGS
+-              C compiler flags for SPEECHD, overriding pkg-config
+-  SPEECHD_LIBS
+-              linker flags for SPEECHD, overriding pkg-config
+ 
+ Use these variables to override the choices made by 'configure' or to help
+ it to find libraries and programs with nonstandard names/locations.
+@@ -4455,7 +4447,7 @@ esac
+ 
+ 
+ #------------------------------------------------------------------------
+-# pkg-config is used to find HarfBuzz, Xft, Xrender, ATK and libspeechd.
++# pkg-config is used to find HarfBuzz, Xft, Xrender, and ATK.
+ # When cross-compiling, PKG_PROG_PKG_CONFIG looks for the pkg-config of the
+ # host first (e.g. aarch64-linux-gnu-pkg-config). The macros come from
+ # pkg.m4, included by aclocal.m4.
+@@ -8773,8 +8765,7 @@ printf '%s\n' "$as_me: NanoVG will be built from bundled sources in wayland/nano
+ 
+             WAYLAND_CFLAGS="$WAYLAND_CLIENT_CFLAGS $WAYLAND_EGL_CFLAGS $XKBCOMMON_CFLAGS $EGL_CFLAGS $LIBDECOR_CFLAGS $GLES_CFLAGS $FONTCONFIG_CFLAGS $SDBUSD_CFLAGS $HB_CFLAGS $ATK_CFLAGS"
+             WAYLAND_LIBS="$WAYLAND_CLIENT_LIBS $WAYLAND_EGL_LIBS $EGL_LIBS $LIBDECOR_LIBS $HB_LIBS $ATK_LIBS"
+-            # NOTE: libspeechd is NOT added here.  It is added to LIBS
+-            # after the accessibility check below, only if enabled.
++            # Tk loads libspeechd at run time (tkUnixSpeechd.c).
+ 
+ printf '%s\n' "#define TK_USE_WAYLAND 1" >>confdefs.h
+ 
+@@ -10515,11 +10506,12 @@ fi
+ fi
+ 
+ #--------------------------------------------------------------------
+-#	Check for accessibility support (ATK + Atk-bridge AND libspeechd)
++#	Check for accessibility support (ATK + Atk-bridge)
+ #
+ #	On X11, accessibility support is enabled by default.  When enabled,
+-#	BOTH ATK/Atk-bridge AND libspeechd are required.  If either of
+-#	them is missing, configure emits a warning, sets
++#	ATK/Atk-bridge is required.  Tk loads libspeechd at run time and
++#	needs nothing of it at build time.  If ATK is missing, configure
++#	emits a warning, sets
+ #	enable_accessibility=no (equivalent to --disable-accessibility),
+ #	and the build continues without accessibility support.
+ #
+@@ -10528,8 +10520,6 @@ fi
+ 
+ ATK_CFLAGS=""
+ ATK_LIBS=""
+-SPEECHD_CFLAGS=""
+-SPEECHD_LIBS=""
+ 
+ if test "$tk_aqua" = no
+ then :
+@@ -10664,127 +10654,7 @@ fi
+ 
+ fi
+ 
+-  #------------------------------------------------------------------
+-  # libspeechd (Speech Dispatcher) — required for accessibility
+-  #------------------------------------------------------------------
+-  if test "$enable_accessibility" = "yes"
+-then :
+-
+-
+-pkg_failed=no
+-{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for speech-dispatcher" >&5
+-printf %s "checking for speech-dispatcher... " >&6; }
+-
+-if test -n "$SPEECHD_CFLAGS"; then
+-    pkg_cv_SPEECHD_CFLAGS="$SPEECHD_CFLAGS"
+- elif test -n "$PKG_CONFIG"; then
+-    if test -n "$PKG_CONFIG" && \
+-    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"speech-dispatcher\""; } >&5
+-  ($PKG_CONFIG --exists --print-errors "speech-dispatcher") 2>&5
+-  ac_status=$?
+-  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
+-  test $ac_status = 0; }; then
+-  pkg_cv_SPEECHD_CFLAGS=`$PKG_CONFIG --cflags "speech-dispatcher" 2>/dev/null`
+-		      test "x$?" != "x0" && pkg_failed=yes
+-else
+-  pkg_failed=yes
+-fi
+- else
+-    pkg_failed=untried
+-fi
+-if test -n "$SPEECHD_LIBS"; then
+-    pkg_cv_SPEECHD_LIBS="$SPEECHD_LIBS"
+- elif test -n "$PKG_CONFIG"; then
+-    if test -n "$PKG_CONFIG" && \
+-    { { printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$PKG_CONFIG --exists --print-errors \"speech-dispatcher\""; } >&5
+-  ($PKG_CONFIG --exists --print-errors "speech-dispatcher") 2>&5
+-  ac_status=$?
+-  printf '%s\n' "$as_me:${as_lineno-$LINENO}: \$? = $ac_status" >&5
+-  test $ac_status = 0; }; then
+-  pkg_cv_SPEECHD_LIBS=`$PKG_CONFIG --libs "speech-dispatcher" 2>/dev/null`
+-		      test "x$?" != "x0" && pkg_failed=yes
+-else
+-  pkg_failed=yes
+-fi
+- else
+-    pkg_failed=untried
+-fi
+-
+-
+-
+-if test $pkg_failed = yes; then
+-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+-printf '%s\n' "no" >&6; }
+-
+-if $PKG_CONFIG --atleast-pkgconfig-version 0.20; then
+-        _pkg_short_errors_supported=yes
+-else
+-        _pkg_short_errors_supported=no
+-fi
+-        if test $_pkg_short_errors_supported = yes; then
+-                SPEECHD_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "speech-dispatcher" 2>&1`
+-        else
+-                SPEECHD_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "speech-dispatcher" 2>&1`
+-        fi
+-        # Put the nasty error message in config.log where it belongs
+-        echo "$SPEECHD_PKG_ERRORS" >&5
+-
+-
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: libspeechd (Speech Dispatcher) was not found." >&5
+-printf '%s\n' "$as_me: WARNING: libspeechd (Speech Dispatcher) was not found." >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: Disabling accessibility support (--disable-accessibility)." >&5
+-printf '%s\n' "$as_me: WARNING: Disabling accessibility support (--disable-accessibility)." >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&5
+-printf '%s\n' "$as_me: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&5
+-printf '%s\n' "$as_me: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&5
+-printf '%s\n' "$as_me: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&5
+-printf '%s\n' "$as_me: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&5
+-printf '%s\n' "$as_me: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&2;}
+-      enable_accessibility=no
+-      ATK_CFLAGS=""
+-      ATK_LIBS=""
+-      SPEECHD_CFLAGS=""
+-      SPEECHD_LIBS=""
+-
+-elif test $pkg_failed = untried; then
+-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
+-printf '%s\n' "no" >&6; }
+-
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: libspeechd (Speech Dispatcher) was not found." >&5
+-printf '%s\n' "$as_me: WARNING: libspeechd (Speech Dispatcher) was not found." >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: Disabling accessibility support (--disable-accessibility)." >&5
+-printf '%s\n' "$as_me: WARNING: Disabling accessibility support (--disable-accessibility)." >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&5
+-printf '%s\n' "$as_me: WARNING: To enable accessibility, install the Speech Dispatcher development package:" >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&5
+-printf '%s\n' "$as_me: WARNING:   - Debian/Ubuntu:    sudo apt install libspeechd-dev" >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&5
+-printf '%s\n' "$as_me: WARNING:   - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel" >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&5
+-printf '%s\n' "$as_me: WARNING:   - Arch:             sudo pacman -S speech-dispatcher" >&2;}
+-      { printf '%s\n' "$as_me:${as_lineno-$LINENO}: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&5
+-printf '%s\n' "$as_me: WARNING:   - macOS (Homebrew): brew install speech-dispatcher" >&2;}
+-      enable_accessibility=no
+-      ATK_CFLAGS=""
+-      ATK_LIBS=""
+-      SPEECHD_CFLAGS=""
+-      SPEECHD_LIBS=""
+-
+-else
+-        SPEECHD_CFLAGS=$pkg_cv_SPEECHD_CFLAGS
+-        SPEECHD_LIBS=$pkg_cv_SPEECHD_LIBS
+-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+-printf '%s\n' "yes" >&6; }
+-
+-fi
+-
+-fi
+-
+-  # Now that both checks have passed (or not), define the feature macros.
++  # Now that the check has passed (or not), define the feature macro.
+   if test "$enable_accessibility" = "yes"
+ then :
+ 
+@@ -10792,9 +10662,6 @@ then :
+ printf '%s\n' "#define HAVE_ATK 1" >>confdefs.h
+ 
+ 
+-printf '%s\n' "#define HAVE_SPEECHD 1" >>confdefs.h
+-
+-
+ fi
+ 
+ else case e in #(
+@@ -10808,24 +10675,9 @@ fi
+ 
+ 
+ 
+-
+-
+-# Add libspeechd to the link line for X11 and Wayland builds, but only
+-# when accessibility is enabled (SPEECHD_LIBS is empty otherwise, and
+-# this block is skipped entirely for Aqua, where enable_accessibility=no).
+-# LIBS is used by both backends via @LIBS@ in Makefile.in, so a single
+-# append here covers X11 and Wayland with no hard-coded "-lspeechd".
+-if test "$enable_accessibility" = "yes"
+-then :
+-
+-  if test "$TK_WINDOWINGSYSTEM" = "X11" -o "$TK_WINDOWINGSYSTEM" = "WAYLAND"
+-then :
+-
+-    LIBS="$LIBS $SPEECHD_LIBS"
+-
+-fi
+-
+-fi
++# Tk neither needs the header of libspeechd nor links it.
++# tkUnixSpeechd.c loads it at run time, so Tk builds and starts on a
++# system with no Speech Dispatcher.
+ 
+ #--------------------------------------------------------------------
+ # XXX Do this last.
+@@ -11633,8 +11485,6 @@ TK_SHARED_BUILD=${SHARED_BUILD}
+ 
+ 
+ 
+-
+-
+ 
+ 
+ 
+diff --git a/unix/configure.ac b/unix/configure.ac
+index d5239e068..ae0538616 100644
+--- a/unix/configure.ac
++++ b/unix/configure.ac
+@@ -92,7 +92,7 @@ AC_PROG_CPP
+ AC_C_INLINE
+ 
+ #------------------------------------------------------------------------
+-# pkg-config is used to find HarfBuzz, Xft, Xrender, ATK and libspeechd.
++# pkg-config is used to find HarfBuzz, Xft, Xrender, and ATK.
+ # When cross-compiling, PKG_PROG_PKG_CONFIG looks for the pkg-config of the
+ # host first (e.g. aarch64-linux-gnu-pkg-config). The macros come from
+ # pkg.m4, included by aclocal.m4.
+@@ -590,8 +590,7 @@ Please install the ATK and at-spi2-atk development packages:
+ 
+             WAYLAND_CFLAGS="$WAYLAND_CLIENT_CFLAGS $WAYLAND_EGL_CFLAGS $XKBCOMMON_CFLAGS $EGL_CFLAGS $LIBDECOR_CFLAGS $GLES_CFLAGS $FONTCONFIG_CFLAGS $SDBUSD_CFLAGS $HB_CFLAGS $ATK_CFLAGS"
+             WAYLAND_LIBS="$WAYLAND_CLIENT_LIBS $WAYLAND_EGL_LIBS $EGL_LIBS $LIBDECOR_LIBS $HB_LIBS $ATK_LIBS"
+-            # NOTE: libspeechd is NOT added here.  It is added to LIBS
+-            # after the accessibility check below, only if enabled.
++            # Tk loads libspeechd at run time (tkUnixSpeechd.c).
+             AC_DEFINE([TK_USE_WAYLAND], [1], [Define if building with Wayland backend])
+             TK_WINDOWINGSYSTEM=WAYLAND
+ 
+@@ -1186,11 +1185,12 @@ AS_IF([test $tk_aqua = no], [
+ ])
+ 
+ #--------------------------------------------------------------------
+-#	Check for accessibility support (ATK + Atk-bridge AND libspeechd)
++#	Check for accessibility support (ATK + Atk-bridge)
+ #
+ #	On X11, accessibility support is enabled by default.  When enabled,
+-#	BOTH ATK/Atk-bridge AND libspeechd are required.  If either of
+-#	them is missing, configure emits a warning, sets
++#	ATK/Atk-bridge is required.  Tk loads libspeechd at run time and
++#	needs nothing of it at build time.  If ATK is missing, configure
++#	emits a warning, sets
+ #	enable_accessibility=no (equivalent to --disable-accessibility),
+ #	and the build continues without accessibility support.
+ #
+@@ -1199,14 +1199,12 @@ AS_IF([test $tk_aqua = no], [
+ 
+ ATK_CFLAGS=""
+ ATK_LIBS=""
+-SPEECHD_CFLAGS=""
+-SPEECHD_LIBS=""
+ 
+ AS_IF([test "$tk_aqua" = no], [
+   AC_MSG_CHECKING([whether to enable accessibility support])
+   AC_ARG_ENABLE(accessibility,
+       AS_HELP_STRING([--enable-accessibility],
+-	  [enable accessibility support using ATK/Atk-bridge and libspeechd (default: yes)]),
++	  [enable accessibility support using ATK/Atk-bridge (default: yes)]),
+       [enable_accessibility=$enableval], [enable_accessibility="yes"])
+   AC_MSG_RESULT([$enable_accessibility])
+ 
+@@ -1228,30 +1226,9 @@ AS_IF([test "$tk_aqua" = no], [
+     ])
+   ])
+ 
+-  #------------------------------------------------------------------
+-  # libspeechd (Speech Dispatcher) — required for accessibility
+-  #------------------------------------------------------------------
+-  AS_IF([test "$enable_accessibility" = "yes"], [
+-    PKG_CHECK_MODULES([SPEECHD], [speech-dispatcher], [], [
+-      AC_MSG_WARN([libspeechd (Speech Dispatcher) was not found.])
+-      AC_MSG_WARN([Disabling accessibility support (--disable-accessibility).])
+-      AC_MSG_WARN([To enable accessibility, install the Speech Dispatcher development package:])
+-      AC_MSG_WARN([  - Debian/Ubuntu:    sudo apt install libspeechd-dev])
+-      AC_MSG_WARN([  - Fedora/RHEL:      sudo dnf install speech-dispatcher-devel])
+-      AC_MSG_WARN([  - Arch:             sudo pacman -S speech-dispatcher])
+-      AC_MSG_WARN([  - macOS (Homebrew): brew install speech-dispatcher])
+-      enable_accessibility=no
+-      ATK_CFLAGS=""
+-      ATK_LIBS=""
+-      SPEECHD_CFLAGS=""
+-      SPEECHD_LIBS=""
+-    ])
+-  ])
+-
+-  # Now that both checks have passed (or not), define the feature macros.
++  # Now that the check has passed (or not), define the feature macro.
+   AS_IF([test "$enable_accessibility" = "yes"], [
+     AC_DEFINE([HAVE_ATK], [1], [Define if ATK and Atk-bridge are available])
+-    AC_DEFINE([HAVE_SPEECHD], [1], [Define if libspeechd is available])
+   ])
+ ], [
+   enable_accessibility=no
+@@ -1260,19 +1237,10 @@ AS_IF([test "$tk_aqua" = no], [
+ AC_SUBST([enable_accessibility])
+ AC_SUBST([ATK_CFLAGS])
+ AC_SUBST([ATK_LIBS])
+-AC_SUBST([SPEECHD_CFLAGS])
+-AC_SUBST([SPEECHD_LIBS])
+ 
+-# Add libspeechd to the link line for X11 and Wayland builds, but only
+-# when accessibility is enabled (SPEECHD_LIBS is empty otherwise, and
+-# this block is skipped entirely for Aqua, where enable_accessibility=no).
+-# LIBS is used by both backends via @LIBS@ in Makefile.in, so a single
+-# append here covers X11 and Wayland with no hard-coded "-lspeechd".
+-AS_IF([test "$enable_accessibility" = "yes"], [
+-  AS_IF([test "$TK_WINDOWINGSYSTEM" = "X11" -o "$TK_WINDOWINGSYSTEM" = "WAYLAND"], [
+-    LIBS="$LIBS $SPEECHD_LIBS"
+-  ])
+-])
++# Tk neither needs the header of libspeechd nor links it.
++# tkUnixSpeechd.c loads it at run time, so Tk builds and starts on a
++# system with no Speech Dispatcher.
+ 
+ #--------------------------------------------------------------------
+ # XXX Do this last.
+@@ -1606,8 +1574,6 @@ AC_SUBST(FONTSYSTEM)
+ 
+ AC_SUBST(ATK_CFLAGS)
+ AC_SUBST(ATK_LIBS)
+-AC_SUBST(SPEECHD_CFLAGS)
+-AC_SUBST(SPEECHD_LIBS)
+ 
+ AC_CONFIG_FILES([
+     Makefile:../unix/Makefile.in
+diff --git a/unix/tkConfig.h.in b/unix/tkConfig.h.in
+index 751520b26..a8d8db187 100644
+--- a/unix/tkConfig.h.in
++++ b/unix/tkConfig.h.in
+@@ -74,9 +74,6 @@
+    */
+ #undef HAVE_SD_BUS
+ 
+-/* Define if libspeechd is available */
+-#undef HAVE_SPEECHD
+-
+ /* Define to 1 if you have the <stdint.h> header file. */
+ #undef HAVE_STDINT_H
+ 
+diff --git a/unix/tkSpeechd.h b/unix/tkSpeechd.h
+new file mode 100644
+index 000000000..f3125a3a2
+--- /dev/null
++++ b/unix/tkSpeechd.h
+@@ -0,0 +1,53 @@
++/*
++ * tkSpeechd.h --
++ *
++ *	Declarations of the part of libspeechd (Speech Dispatcher) that the
++ *	accessibility code of X11 and of Wayland uses.  Tk loads the library
++ *	at run time (tkUnixSpeechd.c), so neither the build nor the start of
++ *	Tk needs Speech Dispatcher.  The values are those of libspeechd.h
++ *	and speechd_types.h.
++ *
++ * See the file "license.terms" for information on usage and redistribution
++ * of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++ */
++
++#ifndef _TKSPEECHD
++#define _TKSPEECHD
++
++#include "tkInt.h"
++
++/*
++ * A connection of libspeechd.  Tk uses only pointers to it.
++ */
++
++typedef struct TkSpdConnection TkSpdConnection;
++
++#define TKSPD_MODE_THREADED	1	/* SPD_MODE_THREADED */
++#define TKSPD_IMPORTANT		1	/* SPD_IMPORTANT */
++
++typedef TkSpdConnection *(*fn_spd_open)(const char *clientName,
++			const char *connectionName, const char *userName,
++			int mode);
++typedef int	(*fn_spd_say)(TkSpdConnection *connection, int priority,
++			const char *text);
++typedef int	(*fn_spd_cancel_all)(TkSpdConnection *connection);
++typedef int	(*fn_spd_stop_all)(TkSpdConnection *connection);
++typedef void	(*fn_spd_close)(TkSpdConnection *connection);
++
++/*
++ * The functions of libspeechd.  TkSpeechdLoad fills them in.
++ */
++
++typedef struct {
++    Tcl_LoadHandle lib;		/* The library, or NULL. */
++    fn_spd_open open;
++    fn_spd_say say;
++    fn_spd_cancel_all cancelAll;
++    fn_spd_stop_all stopAll;
++    fn_spd_close close;
++} TkSpeechdFns;
++
++MODULE_SCOPE TkSpeechdFns tkSpdFns;
++MODULE_SCOPE int	TkSpeechdLoad(void);
++
++#endif /* _TKSPEECHD */
+diff --git a/unix/tkUnixAccessibility.c b/unix/tkUnixAccessibility.c
+index 4752f246d..979d52e0d 100644
+--- a/unix/tkUnixAccessibility.c
++++ b/unix/tkUnixAccessibility.c
+@@ -21,7 +21,7 @@
+ #ifdef HAVE_ATK
+ #include <atk/atk.h>
+ #include <atk-bridge.h>
+-#include <libspeechd.h>
++#include "tkSpeechd.h"
+ 
+ /* Structs for custom ATK objects bound to Tk. */
+ typedef struct _TkAtkAccessible {
+@@ -2056,7 +2056,7 @@ static bool IsScreenReaderActive(void)
+  * Speech-dispatcher connection used for script-level announcements
+  * (::tk::accessible::speak). File-scope so StopSpeech() can reach it.
+  */
+-static SPDConnection *spd_conn = NULL;
++static TkSpdConnection *spd_conn = NULL;
+ static char *pending_speech_msg = NULL;
+ static Tcl_TimerToken speech_timer = NULL;
+ 
+@@ -2092,8 +2092,8 @@ CancelCurrentSpeech(void)
+ 	speech_timer = NULL;
+     }
+     if (spd_conn) {
+-	spd_cancel_all(spd_conn);
+-	spd_stop_all(spd_conn);
++	tkSpdFns.cancelAll(spd_conn);
++	tkSpdFns.stopAll(spd_conn);
+     }
+ }
+ 
+@@ -2126,7 +2126,12 @@ DelayedSpeechProc(TCL_UNUSED(void *))
+     pending_speech_msg = NULL;
+ 
+     if (!spd_conn) {
+-	spd_conn = spd_open("tk", "announce", NULL, SPD_MODE_THREADED);
++	if (!TkSpeechdLoad()) {
++	    free(msg);
++	    return;
++	}
++	spd_conn = tkSpdFns.open("tk", "announce", NULL,
++		TKSPD_MODE_THREADED);
+ 	if (!spd_conn) {
+ 	    free(msg);
+ 	    return;
+@@ -2137,7 +2142,7 @@ DelayedSpeechProc(TCL_UNUSED(void *))
+      * Anything earlier was already cancelled by PostAccessibilityAnnouncement,
+      * so this is the only thing speaking.
+      */
+-    spd_say(spd_conn, SPD_IMPORTANT, msg);
++    tkSpdFns.say(spd_conn, TKSPD_IMPORTANT, msg);
+     free(msg);
+ }
+ 
+@@ -2195,7 +2200,7 @@ StopSpeech(void)
+ {
+     CancelCurrentSpeech();
+     if (!spd_conn) return;
+-    spd_close(spd_conn);
++    tkSpdFns.close(spd_conn);
+     spd_conn = NULL;
+ }
+ 
+diff --git a/unix/tkUnixSpeechd.c b/unix/tkUnixSpeechd.c
+new file mode 100644
+index 000000000..265d2f9ab
+--- /dev/null
++++ b/unix/tkUnixSpeechd.c
+@@ -0,0 +1,105 @@
++/*
++ * tkUnixSpeechd.c --
++ *
++ *	Loads libspeechd (Speech Dispatcher) at run time, so that Tk builds
++ *	and starts on a system with no Speech Dispatcher.  TkSpeechdLoad
++ *	opens the library on the first announcement and finds its five
++ *	functions.  When the library or one of the functions is missing,
++ *	TkSpeechdLoad returns 0 and Tk does not speak.  As with libnotify in
++ *	tkUnixSysNotify.c, the library stays loaded until the process ends.
++ *
++ *	The environment variable TK_SPEECHD_LIBRARY names another file to
++ *	load in place of libspeechd.  The tests use it to check the case of
++ *	a missing library.
++ *
++ * See the file "license.terms" for information on usage and redistribution
++ * of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++ */
++
++#include "tkSpeechd.h"
++
++TkSpeechdFns tkSpdFns = {NULL, NULL, NULL, NULL, NULL, NULL};
++
++static int spdState = 0;	/* 0: not tried, 1: loaded, -1: missing. */
++TCL_DECLARE_MUTEX(spdMutex)
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkSpeechdLoad --
++ *
++ *	Opens libspeechd and finds its functions, on the first call.
++ *
++ * Results:
++ *	1 if the functions are there, else 0.
++ *
++ * Side effects:
++ *	Fills in tkSpdFns.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkSpeechdLoad(void)
++{
++    static const char *const spdLibs[] = {
++	"libspeechd.so.2",
++	"libspeechd.so",
++	NULL
++    };
++    const char *override = getenv("TK_SPEECHD_LIBRARY");
++    const char *one[2];
++    const char *const *names = spdLibs;
++    int i, result;
++
++    Tcl_MutexLock(&spdMutex);
++    if (spdState == 0) {
++	spdState = -1;
++	if (override != NULL && override[0] != '\0') {
++	    one[0] = override;
++	    one[1] = NULL;
++	    names = one;
++	}
++	for (i = 0; names[i] != NULL; i++) {
++	    Tcl_Obj *nameObj = Tcl_NewStringObj(names[i], TCL_INDEX_NONE);
++
++	    Tcl_IncrRefCount(nameObj);
++	    if (Tcl_LoadFile(NULL, nameObj, NULL, 0, NULL, &tkSpdFns.lib)
++		    == TCL_OK) {
++		Tcl_DecrRefCount(nameObj);
++		break;
++	    }
++	    Tcl_DecrRefCount(nameObj);
++	}
++	if (tkSpdFns.lib != NULL) {
++	    tkSpdFns.open = (fn_spd_open)
++		    Tcl_FindSymbol(NULL, tkSpdFns.lib, "spd_open");
++	    tkSpdFns.say = (fn_spd_say)
++		    Tcl_FindSymbol(NULL, tkSpdFns.lib, "spd_say");
++	    tkSpdFns.cancelAll = (fn_spd_cancel_all)
++		    Tcl_FindSymbol(NULL, tkSpdFns.lib, "spd_cancel_all");
++	    tkSpdFns.stopAll = (fn_spd_stop_all)
++		    Tcl_FindSymbol(NULL, tkSpdFns.lib, "spd_stop_all");
++	    tkSpdFns.close = (fn_spd_close)
++		    Tcl_FindSymbol(NULL, tkSpdFns.lib, "spd_close");
++	    if (tkSpdFns.open && tkSpdFns.say && tkSpdFns.cancelAll
++		    && tkSpdFns.stopAll && tkSpdFns.close) {
++		spdState = 1;
++	    } else {
++		Tcl_FSUnloadFile(NULL, tkSpdFns.lib);
++		memset(&tkSpdFns, 0, sizeof(tkSpdFns));
++	    }
++	}
++    }
++    result = (spdState > 0);
++    Tcl_MutexUnlock(&spdMutex);
++    return result;
++}
++
++/*
++ * Local Variables:
++ * mode: c
++ * c-basic-offset: 4
++ * fill-column: 78
++ * End:
++ */
+diff --git a/wayland/tkWaylandAccessibility.c b/wayland/tkWaylandAccessibility.c
+index 319284cb7..2122c6f2a 100644
+--- a/wayland/tkWaylandAccessibility.c
++++ b/wayland/tkWaylandAccessibility.c
+@@ -23,7 +23,7 @@
+ #ifdef HAVE_ATK
+ #include <atk/atk.h>
+ #include <atk-bridge.h>
+-#include <libspeechd.h>
++#include "tkSpeechd.h"
+ 
+ /* Structs for custom ATK objects bound to Tk. */
+ typedef struct _TkAtkAccessible {
+@@ -2120,7 +2120,7 @@ static bool IsScreenReaderActive(void)
+  * Speech-dispatcher connection used for script-level announcements
+  * (::tk::accessible::speak). File-scope so StopSpeech() can reach it.
+  */
+-static SPDConnection *spd_conn = NULL;
++static TkSpdConnection *spd_conn = NULL;
+ static char *pending_speech_msg = NULL;
+ static Tcl_TimerToken speech_timer = NULL;
+ 
+@@ -2156,8 +2156,8 @@ CancelCurrentSpeech(void)
+ 	speech_timer = NULL;
+     }
+     if (spd_conn) {
+-	spd_cancel_all(spd_conn);
+-	spd_stop_all(spd_conn);
++	tkSpdFns.cancelAll(spd_conn);
++	tkSpdFns.stopAll(spd_conn);
+     }
+ }
+ 
+@@ -2190,7 +2190,12 @@ DelayedSpeechProc(TCL_UNUSED(void *))
+     pending_speech_msg = NULL;
+ 
+     if (!spd_conn) {
+-	spd_conn = spd_open("tk", "announce", NULL, SPD_MODE_THREADED);
++	if (!TkSpeechdLoad()) {
++	    free(msg);
++	    return;
++	}
++	spd_conn = tkSpdFns.open("tk", "announce", NULL,
++		TKSPD_MODE_THREADED);
+ 	if (!spd_conn) {
+ 	    free(msg);
+ 	    return;
+@@ -2201,7 +2206,7 @@ DelayedSpeechProc(TCL_UNUSED(void *))
+      * Anything earlier was already cancelled by PostAccessibilityAnnouncement,
+      * so this is the only thing speaking.
+      */
+-    spd_say(spd_conn, SPD_IMPORTANT, msg);
++    tkSpdFns.say(spd_conn, TKSPD_IMPORTANT, msg);
+     free(msg);
+ }
+ 
+@@ -2259,7 +2264,7 @@ StopSpeech(void)
+ {
+     CancelCurrentSpeech();
+     if (!spd_conn) return;
+-    spd_close(spd_conn);
++    tkSpdFns.close(spd_conn);
+     spd_conn = NULL;
+ }
+ 

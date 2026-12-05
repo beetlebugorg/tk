@@ -1,0 +1,563 @@
+diff --git a/doc/colorscheme.n b/doc/colorscheme.n
+index 59e79e60a..e3fb9d5ae 100644
+--- a/doc/colorscheme.n
++++ b/doc/colorscheme.n
+@@ -125,6 +125,12 @@ the window after it.
+ .
+ Writes the request and the place of each popup window.
+ .TP
++\fBTK_WAYLAND_DEBUG_SCALE120\fR
++.
++For the tests: a fixed fractional scale of each window, in 120ths (for
++example 180 for 1.5), from 120 to 480. Tk uses it only when the compositor
++has wp_viewporter.
++.TP
+ \fBTK_WAYLAND_DEBUG_SHADOW\fR
+ .
+ With the CPU device, compares each frame with a copy that has only the
+diff --git a/generic/tkTextDisp.c b/generic/tkTextDisp.c
+index cbd4a29cb..eaca7727c 100644
+--- a/generic/tkTextDisp.c
++++ b/generic/tkTextDisp.c
+@@ -5906,9 +5906,12 @@ DisplayText(
+ 	if (TkScrollWindow(textPtr->tkwin, dInfoPtr->scrollGC, dInfoPtr->x,
+ 		oldY, dInfoPtr->maxX-dInfoPtr->x, height, 0, y-oldY,
+ 		damageRgn)) {
+-#if !defined(MAC_OSX_TK) && !defined(TK_USE_WAYLAND)
+-	    /* No point in doing this on macOS or Wayland.
+-	     * The DLines get redrawn anyway. */
++#if !defined(MAC_OSX_TK)
++	    /*
++	     * No point in doing this on macOS: the DLines get redrawn anyway.
++	     * On Wayland the damage holds the lines that the copy could not
++	     * move by whole pixels, at a fractional scale.
++	     */
+ 	    TextInvalidateRegion(textPtr, damageRgn);
+ #endif
+ 	}
+diff --git a/tests/waylandScale.test b/tests/waylandScale.test
+index 34e0612b0..c461ed390 100644
+--- a/tests/waylandScale.test
++++ b/tests/waylandScale.test
+@@ -44,18 +44,22 @@ set scaleScript {
+ 
+ # Runs the child on the device in a headless weston with the scale 2, and
+ # returns the RESULT line of the child.
+-proc scaleResult {renderer {body {}} {debug 0}} {
++proc scaleResult {renderer {body {}} {debug 0} {scale120 0}} {
+     if {$body eq ""} {
+ 	set body $::scaleScript
+     }
+     set script [makeFile $body scale.tcl]
+     set sock tk-scale-test-[pid]
++    set wscale [expr {$scale120 ? 1 : 2}]
++    if {$scale120} {
++	set ::env(TK_WAYLAND_DEBUG_SCALE120) $scale120
++    }
+     # Weston gets a runtime folder of its own, so that its socket is not
+     # in the session of the desktop.  The child finds the socket by its
+     # full path.
+     set runtime [file tempdir]
+     set wpid [exec env XDG_RUNTIME_DIR=$runtime weston --backend=headless \
+-	    --renderer=pixman --scale=2 \
++	    --renderer=pixman --scale=$wscale \
+ 	    --width=640 --height=400 --socket=$sock --idle-time=0 \
+ 	    --shell=kiosk {*}[expr {$debug ? "--debug" : ""}] >& /dev/null &]
+     set path [file join $runtime $sock]
+@@ -81,6 +85,7 @@ proc scaleResult {renderer {body {}} {debug 0}} {
+ 	set ::env(WAYLAND_DISPLAY) $saved
+ 	unset ::env(TK_WAYLAND_RENDERER)
+ 	unset -nocomplain ::env(WAYLAND_DEBUG)
++	unset -nocomplain ::env(TK_WAYLAND_DEBUG_SCALE120)
+ 	exec kill $wpid
+ 	removeFile scale.tcl
+ 	file delete -force $runtime
+@@ -199,6 +204,102 @@ test waylandScale-2.2 {a menu draws at scale 2 with indicators that have a borde
+     menuResult gl
+ } -result {1 1 1 1 1 1}
+ 
++# The child fills a text with tags (fonts, spacing, colors, underlines, and
++# margins) and an embedded image, at the scale 1.5.  It scrolls the text by
++# lines and by pixels, and adds and removes the tag of a hovered link.
++# After each step it compares the pixels with a full redraw of the same
++# view: they must be the same.  At a fractional scale, an edge of a line
++# that falls in the middle of a pixel let one line draw into the pixels of
++# the next, and old pieces of underlines stayed on the screen.
++set scrollScript {
++    wm geometry . 360x260
++    text .t -width 40 -height 12 -font {Helvetica 11} -wrap word \
++    	-relief flat -highlightthickness 0 -padx 4 -pady 2 \
++    	-background #1e1e1e -foreground #f2f2f2
++    pack .t -fill both -expand 1
++    .t tag configure title -font {Helvetica 14 bold} -spacing1 4 -spacing3 6
++    .t tag configure link -foreground #4c8dff -underline 1 -lmargin1 30 \
++    	-lmargin2 30
++    .t tag configure hot -foreground #ffffff -background #2563eb
++    image create photo dot -width 12 -height 12
++    dot put #ff6060 -to 0 0 12 12
++    for {set s 0} {$s < 8} {incr s} {
++        .t insert end "Section $s\n" title
++        for {set i 1} {$i <= 5} {incr i} {
++    	.t insert end "$i. A link to demo $i of section $s" \
++    		[list link d$s.$i] "\n"
++        }
++        .t image create end -image dot
++        .t insert end " Text after an image, a longer line that wraps\
++    	    around the edge of the widget.\n\n"
++    }
++    update
++    after 300
++    update
++    image create photo snapA
++    image create photo snapB
++    proc Settle {} {
++        update
++        after 80
++        update
++    }
++    proc Diff {} {
++        testsnapshot .t snapA
++        # A full redraw of the same view, with no new layout.
++        event generate .t <Expose> -x 0 -y 0 -width [winfo width .t] \
++		-height [winfo height .t]
++        Settle
++        testsnapshot .t snapB
++        set w [image width snapA]
++        set h [image height snapA]
++        set n 0
++        for {set y 0} {$y < $h} {incr y} {
++    	for {set x 0} {$x < $w} {incr x} {
++    	    if {[snapA get $x $y] ne [snapB get $x $y]} {
++    		incr n
++    	    }
++    	}
++        }
++        return $n
++    }
++    set out {}
++    foreach step {
++        {.t yview scroll 1 units}
++        {.t yview scroll 3 units}
++        {.t yview scroll 10 units}
++        {.t yview scroll -7 units}
++        {.t yview scroll 17 pixels}
++        {.t yview scroll 5 pixels}
++        {.t yview scroll -11 pixels}
++        {.t tag add hot d3.2.first d3.2.last}
++        {.t tag remove hot 1.0 end}
++    } {
++        eval $step
++        Settle
++        lappend out [Diff]
++    }
++    puts "RESULT $out"
++    exit
++}
++
++test waylandScale-3.1 {a text draws the same after a scroll at scale 1.5 (CPU)} -constraints {
++    weston
++} -body {
++    scaleResult cpu $scrollScript 0 180
++} -result {0 0 0 0 0 0 0 0 0}
++
++test waylandScale-3.2 {a text draws the same after a scroll at scale 1.5 (GL)} -constraints {
++    weston
++} -body {
++    scaleResult gl $scrollScript 0 180
++} -result {0 0 0 0 0 0 0 0 0}
++
++test waylandScale-3.3 {a text draws the same after a scroll at scale 1.25 (CPU)} -constraints {
++    weston
++} -body {
++    scaleResult cpu $scrollScript 0 150
++} -result {0 0 0 0 0 0 0 0 0}
++
+ cleanupTests
+ return
+ 
+diff --git a/wayland/tkWayland3D.c b/wayland/tkWayland3D.c
+index eecbd0222..0795a4450 100644
+--- a/wayland/tkWayland3D.c
++++ b/wayland/tkWayland3D.c
+@@ -15,6 +15,22 @@
+ #include "tk3d.h"
+ #include "tkWaylandInt.h"
+ 
++/*
++ * SnapRect --
++ *
++ *	A rectangle of a bevel, with its edges on whole framebuffer pixels
++ *	(TkWaylandSnapRect).
++ */
++
++static void
++SnapRect(
++    TkWaylandDrawingContext *dcPtr,
++    float x, float y, float w, float h)
++{
++    TkWaylandSnapRect(dcPtr, &x, &y, &w, &h);
++    TkWlRRect(dcPtr->r, x, y, w, h);
++}
++
+ /*
+  * This structure is used to keep track of the extra colors used by Wayland 3D
+  * borders. Now includes color storage.
+@@ -142,7 +158,7 @@ Tk_3DVerticalBevel(
+     switch (relief) {
+     case TK_RELIEF_RAISED:
+         TkWlRBeginPath(dc.r);
+-        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
++        SnapRect(&dc, (float)x, (float)y, (float)width, (float)height);
+         TkWlRFillColor(dc.r, leftBevel ? waylandBorderPtr->lightColor :
+                      waylandBorderPtr->darkColor);
+         TkWlRFill(dc.r);
+@@ -150,7 +166,7 @@ Tk_3DVerticalBevel(
+ 
+     case TK_RELIEF_SUNKEN:
+         TkWlRBeginPath(dc.r);
+-        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
++        SnapRect(&dc, (float)x, (float)y, (float)width, (float)height);
+         TkWlRFillColor(dc.r, leftBevel ? waylandBorderPtr->darkColor :
+                      waylandBorderPtr->lightColor);
+         TkWlRFill(dc.r);
+@@ -170,12 +186,12 @@ Tk_3DVerticalBevel(
+                 half++;
+             }
+             TkWlRBeginPath(dc.r);
+-            TkWlRRect(dc.r, (float)x, (float)y, (float)half, (float)height);
++            SnapRect(&dc, (float)x, (float)y, (float)half, (float)height);
+             TkWlRFillColor(dc.r, leftColor);
+             TkWlRFill(dc.r);
+ 
+             TkWlRBeginPath(dc.r);
+-            TkWlRRect(dc.r, (float)(x + half), (float)y,
++            SnapRect(&dc, (float)(x + half), (float)y,
+                     (float)(width - half), (float)height);
+             TkWlRFillColor(dc.r, rightColor);
+             TkWlRFill(dc.r);
+@@ -184,14 +200,14 @@ Tk_3DVerticalBevel(
+ 
+     case TK_RELIEF_FLAT:
+         TkWlRBeginPath(dc.r);
+-        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
++        SnapRect(&dc, (float)x, (float)y, (float)width, (float)height);
+         TkWlRFillColor(dc.r, waylandBorderPtr->bgColor);
+         TkWlRFill(dc.r);
+         break;
+ 
+     case TK_RELIEF_SOLID:
+         TkWlRBeginPath(dc.r);
+-        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
++        SnapRect(&dc, (float)x, (float)y, (float)width, (float)height);
+         TkWlRFillColor(dc.r, waylandBorderPtr->solidColor);
+         TkWlRFill(dc.r);
+         break;
+@@ -277,7 +293,7 @@ Tk_3DHorizontalBevel(
+         break;
+     case TK_RELIEF_SOLID:
+         TkWlRBeginPath(dc.r);
+-        TkWlRRect(dc.r, (float)x, (float)y, (float)width, (float)height);
++        SnapRect(&dc, (float)x, (float)y, (float)width, (float)height);
+         TkWlRFillColor(dc.r, waylandBorderPtr->solidColor);
+         TkWlRFill(dc.r);
+         TkWaylandEndDraw(&dc);
+@@ -313,7 +329,7 @@ Tk_3DHorizontalBevel(
+         TkWlColor currentColor = (y < halfway) ? topColor : bottomColor;
+ 
+         TkWlRBeginPath(dc.r);
+-        TkWlRRect(dc.r, (float)x1, (float)y, (float)(x2 - x1), 1.0f);
++        SnapRect(&dc, (float)x1, (float)y, (float)(x2 - x1), 1.0f);
+         TkWlRFillColor(dc.r, currentColor);
+         TkWlRFill(dc.r);
+ 
+diff --git a/wayland/tkWaylandDraw.c b/wayland/tkWaylandDraw.c
+index 795694537..0db3ccdc1 100644
+--- a/wayland/tkWaylandDraw.c
++++ b/wayland/tkWaylandDraw.c
+@@ -1258,12 +1258,13 @@ XFillRectangles(
+         return BadDrawable;
+     }
+     for (i = 0; i < nrectangles; i++) {
++        float rx = (float)rectangles[i].x, ry = (float)rectangles[i].y;
++        float rw = (float)rectangles[i].width;
++        float rh = (float)rectangles[i].height;
++
++        TkWaylandSnapRect(&dc, &rx, &ry, &rw, &rh);
+         TkWlRBeginPath(dc.r);
+-        TkWlRRect(dc.r,
+-                (float)rectangles[i].x,
+-                (float)rectangles[i].y,
+-                (float)rectangles[i].width,
+-                (float)rectangles[i].height);
++        TkWlRRect(dc.r, rx, ry, rw, rh);
+ 	TkWlRFillColor(dc.r, color);
+ 	if (!StippleFill(dc.r, gc)) {
+ 	    TkWlRFill(dc.r);
+@@ -2156,6 +2157,57 @@ ScrollAddObscuredDamage(
+  *----------------------------------------------------------------------
+  */
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWaylandSnapRect --
++ *
++ *	Moves the edges of a rectangle in the logical pixels of a widget so
++ *	that they fall on whole pixels of the framebuffer.  At a scale such
++ *	as 1.5, a rectangle with an odd edge covers a framebuffer pixel in
++ *	part.  Two rectangles that share that pixel, such as the backgrounds
++ *	of two lines of a text, then each cover it in part, and the result
++ *	depends on the order of the draws.  The clip rectangles snap to the
++ *	same pixels (SnapClip in tkWaylandSubwindows.c).  At a whole scale
++ *	the edges are already whole pixels, and nothing changes.
++ *
++ *----------------------------------------------------------------------
++ */
++
++void
++TkWaylandSnapRect(
++    TkWaylandDrawingContext *dcPtr,
++    float *x, float *y, float *w, float *h)
++{
++    float s = dcPtr->scale;
++    float x0, y0, x1, y1;
++
++    if (s <= 0.0f || s == floorf(s)) {
++	return;
++    }
++    x0 = roundf((dcPtr->originX + *x) * s) / s - dcPtr->originX;
++    y0 = roundf((dcPtr->originY + *y) * s) / s - dcPtr->originY;
++    x1 = roundf((dcPtr->originX + *x + *w) * s) / s - dcPtr->originX;
++    y1 = roundf((dcPtr->originY + *y + *h) * s) / s - dcPtr->originY;
++    *x = x0;
++    *y = y0;
++    *w = x1 - x0;
++    *h = y1 - y0;
++}
++
++/*
++ * OnPixel --
++ *
++ *	Tells if a coordinate of the backing store is a whole pixel.
++ */
++
++static inline int
++OnPixel(
++    float v)
++{
++    return fabsf(v - roundf(v)) < 0.001f;
++}
++
+ bool
+ TkScrollWindow(
+     Tk_Window tkwin,
+@@ -2207,6 +2259,30 @@ TkScrollWindow(
+      * computing each edge independently so rounding can't open a
+      * seam between the copy rect and its own width/height.
+      */
++    /*
++     * The copy is exact only when the edges of the rectangle and the
++     * shift fall on whole pixels of the backing store.  At a scale such
++     * as 1.5 they often do not: the copy then puts the lines half a pixel
++     * from where a fresh draw puts them, and a row of pixels at an edge
++     * holds a part of the line next to the rectangle.  The pieces stay on
++     * the screen as small stale marks.  So in that case copy nothing, and
++     * report the source and the destination as damage: the caller draws
++     * those lines again.
++     */
++    if (!OnPixel((offX + x) * scale) || !OnPixel((offY + y) * scale)
++	    || !OnPixel(width * scale) || !OnPixel(height * scale)
++	    || !OnPixel(dx * scale) || !OnPixel(dy * scale)) {
++	srcRect.x = (short)x;
++	srcRect.y = (short)y;
++	srcRect.width = (unsigned short)width;
++	srcRect.height = (unsigned short)height;
++	XUnionRectWithRegion(&srcRect, damageRgn, damageRgn);
++	srcRect.x = (short)(x + dx);
++	srcRect.y = (short)(y + dy);
++	XUnionRectWithRegion(&srcRect, damageRgn, damageRgn);
++	return 1;
++    }
++
+     fbX0 = (int)lroundf((offX + x) * scale);
+     fbY0 = (int)lroundf((offY + y) * scale);
+     fbX1 = (int)lroundf((offX + x + width)  * scale);
+diff --git a/wayland/tkWaylandInit.c b/wayland/tkWaylandInit.c
+index f39d40596..c406dc2e1 100644
+--- a/wayland/tkWaylandInit.c
++++ b/wayland/tkWaylandInit.c
+@@ -1359,6 +1359,8 @@ TkWaylandBeginDraw(
+ 		   GC gc,
+ 		   TkWaylandDrawingContext *dcPtr)
+ {
++    dcPtr->scale = 0.0f;
++    dcPtr->originX = dcPtr->originY = 0.0f;
+     if (TkWaylandDrawableIsPixmap(drawable)) {
+ 	TkWaylandPixmap *pixmap = TkWaylandPixmapFromDrawable(drawable);
+ 	if (!pixmap || !pixmap->wlWindow || !pixmap->target) return TCL_ERROR;
+@@ -1507,6 +1509,9 @@ TkWaylandBeginDraw(
+      */
+ 
+     TkWlRTranslate(dcPtr->r, x, y);
++    dcPtr->scale = scale;
++    dcPtr->originX = (float) x;
++    dcPtr->originY = (float) y;
+ 
+     return TCL_OK;
+ }
+diff --git a/wayland/tkWaylandInt.h b/wayland/tkWaylandInt.h
+index 6606c0164..5c39f69d8 100644
+--- a/wayland/tkWaylandInt.h
++++ b/wayland/tkWaylandInt.h
+@@ -319,6 +319,9 @@ typedef struct {
+     int         isPixmap;   /* Set to 1 if drawing to an off-screen FBO, 0 for Window */
+     TkWlTarget *target;     /* The target of the draw. */
+     void		*winPtr;    /* TkWindow pointer. */
++    float	scale;      /* Scale of the frame; 0 for a pixmap. */
++    float	originX;    /* Origin of the widget in the toplevel, */
++    float	originY;    /* in logical pixels. */
+ } TkWaylandDrawingContext;
+ 
+ /*
+@@ -703,6 +706,8 @@ MODULE_SCOPE int TkpGetFontPixelSize(Tk_Font tkfont);
+ 
+ MODULE_SCOPE TkWlColor TkWaylandPixelToColor(unsigned long pixel);
+ MODULE_SCOPE TkWlColor TkWaylandXColorToColor(XColor *xcolor);
++MODULE_SCOPE void	TkWaylandSnapRect(TkWaylandDrawingContext *dcPtr,
++			    float *x, float *y, float *w, float *h);
+ MODULE_SCOPE void TkWaylandRApplyGC(TkWlRenderer *r, GC gc);
+ 
+ /*
+diff --git a/wayland/tkWaylandSubwindows.c b/wayland/tkWaylandSubwindows.c
+index ee50dc2e9..07472034e 100644
+--- a/wayland/tkWaylandSubwindows.c
++++ b/wayland/tkWaylandSubwindows.c
+@@ -19,6 +19,7 @@
+ 
+ #include "tkInt.h"
+ #include "tkWaylandInt.h"
++#include <math.h>
+ 
+ /*
+  * The design of Tk takes advantage of a number of features provided by X11,
+@@ -161,6 +162,32 @@ tkWaylandInvalidateClipRectsForTree(TkWindow *winPtr)
+     }
+ }
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * SnapClip --
++ *
++ *	Moves each edge of a clip rectangle in framebuffer pixels to the
++ *	nearest whole pixel.  At a scale such as 1.5 an edge can fall in the
++ *	middle of a pixel.  The scissor then covers that pixel in part, and
++ *	two widgets or two lines of a text that share it both draw into it.
++ *	The result then depends on the order of the draws, and old pieces
++ *	stay on the screen.  TkWaylandSnapRect moves the edges of filled
++ *	rectangles to the same pixels.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static clipRect
++SnapClip(
++    clipRect r)
++{
++    float x0 = roundf(r.x), y0 = roundf(r.y);
++    float x1 = roundf(r.x + r.w), y1 = roundf(r.y + r.h);
++
++    return (clipRect) {.x = x0, .y = y0, .w = x1 - x0, .h = y1 - y0};
++}
++
+ /*
+  *----------------------------------------------------------------------
+  *
+@@ -190,11 +217,11 @@ getBounds(
+ 	y += winPtr2->changes.y;
+ 	winPtr2 = winPtr2->parentPtr;
+     }
+-    return (clipRect) {
++    return SnapClip((clipRect) {
+         .x = scale * x,
+ 	.y = scale * y,
+ 	.w = scale * Tk_Width(winPtr),
+-	.h = scale * Tk_Height(winPtr)};
++	.h = scale * Tk_Height(winPtr)});
+ }
+ 
+ /*
+@@ -482,6 +509,7 @@ void updateClipRects(
+         extraRect.y *= scale;
+         extraRect.w *= scale;
+         extraRect.h *= scale;
++        extraRect = SnapClip(extraRect);
+         intersectRectWithRect(&effectiveBounds, extraRect);
+     }
+ 
+diff --git a/wayland/tkWaylandSurface.c b/wayland/tkWaylandSurface.c
+index bb6c59c85..4a5422eff 100644
+--- a/wayland/tkWaylandSurface.c
++++ b/wayland/tkWaylandSurface.c
+@@ -24,6 +24,9 @@
+  *	scale of the compositor, and a viewport maps the buffer to the size
+  *	of the window.  Without them, it is the largest integer scale of the
+  *	outputs that the surface is on, as the buffer scale of the surface.
++ *	For tests, TK_WAYLAND_DEBUG_SCALE120 (for example 180 for 1.5) gives
++ *	a fixed fractional scale through a viewport alone, with a compositor
++ *	that has no wp_fractional_scale_v1.
+  *
+  * Copyright © 2026 Kevin Walzer
+  * Copyright © 2026 Marc Culler
+@@ -129,7 +132,7 @@ UpdateScale(
+ {
+     int i, scale = 1;
+ 
+-    if (win->fractionalScale) {
++    if (win->viewport && (win->fractionalScale || win->scale120 > 0)) {
+ 	return;
+     }
+     for (i = 0; i < win->numOutputs; i++) {
+@@ -250,7 +253,7 @@ static void
+ ResizeFramebuffer(
+     TkWlWindow *win)
+ {
+-    if (win->fractionalScale && win->scale120 > 0) {
++    if (win->viewport && win->scale120 > 0) {
+ 	win->fbWidth = (win->width * win->scale120 + 60) / 120;
+ 	win->fbHeight = (win->height * win->scale120 + 60) / 120;
+ 	wp_viewport_set_destination(win->viewport, win->width, win->height);
+@@ -757,6 +760,24 @@ TkWlCreateWindow(
+ 	wp_fractional_scale_v1_add_listener(win->fractionalScale,
+ 		&fractionalScaleListener, win);
+     }
++    if (tkWl.viewporter && getenv("TK_WAYLAND_DEBUG_SCALE120")) {
++	int scale120 = atoi(getenv("TK_WAYLAND_DEBUG_SCALE120"));
++
++	if (scale120 > 480) {
++	    scale120 = 480;		/* Scale 4, as testwaylandscale. */
++	}
++	if (scale120 >= 120) {
++	    if (win->viewport == NULL) {
++		win->viewport = wp_viewporter_get_viewport(tkWl.viewporter,
++			win->surface);
++	    }
++	    if (win->fractionalScale) {
++		wp_fractional_scale_v1_destroy(win->fractionalScale);
++		win->fractionalScale = NULL;
++	    }
++	    win->scale120 = scale120;
++	}
++    }
+ 
+     if (!tkWlDevice->attachWindow(win, share)) {
+ 	DestroyScaleObjects(win);
+@@ -1172,7 +1193,7 @@ TkWlGetWindowContentScale(
+     float *xscale,
+     float *yscale)
+ {
+-    float scale = (win->fractionalScale && win->scale120 > 0)
++    float scale = (win->viewport && win->scale120 > 0)
+ 	    ? win->scale120 / 120.0f : (float) win->bufferScale;
+ 
+     if (xscale) {

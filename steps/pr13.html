@@ -15,11 +15,11 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr12.html">← Previous: #12 Talk to Wayland directly</a><a rel="next" href="pr14.html">Next: #14 One redraw per refresh →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
 <nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
 <li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
 <li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
@@ -54,13 +54,14 @@
 
 <h2>What changes for a user</h2>
 <p class="user">A menu can leave its window, and a click outside the menu closes it.</p>
-<h2>What changes for a script</h2><h3>Protocol use</h3><pre class="code"><code>xdg_wm_base.create_positioner
+<h2>For scripts</h2><ul class="sklist" aria-label="New"><li><span class="sk sk-new">New (tests only)</span> <code>TK_WAYLAND_DEBUG_POPUP</code>: a debug variable for popup windows.</li></ul><details><summary>The commands in detail</summary><h3>Protocol use</h3><pre class="code"><code>xdg_wm_base.create_positioner
 xdg_surface.get_popup <span class="cm">(parent: window or menu)</span>
 xdg_popup.grab <span class="cm">(the serial of the press)</span>
-xdg_popup.popup_done → <span class="cm">unpost at idle time</span></code></pre>
+xdg_popup.popup_done → <span class="cm">unpost at idle time</span></code></pre></details>
 <section class="try" aria-labelledby="try13"><h2 id="try13">Test build</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr13">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr13/tcltk-uber-step-pr13-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr13/tcltk-uber-step-pr13-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr13/tcltk-uber-step-pr13-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr13/tcltk-uber-step-pr13-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr13/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: Widget demo, Menus: a menu leaves its window, and a click outside closes it.</p>
+<p><a class="dlb pt" href="../patches/line/06-pr13-wl-xdg-popup.patch" download>Download the patch of #13 <span class="sz">(47 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/13">the conversation of #13</a>.</p></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
@@ -103,7 +104,7 @@ xdg_popup.popup_done → <span class="cm">unpost at idle time</span></code></pre
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr12.html">← Previous: #12 Talk to Wayland directly</a><a rel="next" href="pr14.html">Next: #14 One redraw per refresh →</a></nav>
 </main>
 <footer class="foot">
-<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
 </body>
 </html>

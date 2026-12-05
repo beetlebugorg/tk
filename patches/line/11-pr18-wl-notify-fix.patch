@@ -1,0 +1,431 @@
+diff --git a/generic/tkTest.c b/generic/tkTest.c
+index f18efcc93..217f98ffc 100644
+--- a/generic/tkTest.c
++++ b/generic/tkTest.c
+@@ -188,6 +188,9 @@ static Tcl_ObjCmdProc2 TestwrapperObjCmd;
+ #if !(defined(_WIN32) || defined(MAC_OSX_TK) || defined(__CYGWIN__) || defined(TK_USE_WAYLAND))
+ static Tcl_ObjCmdProc2 TestxfocusObjCmd;
+ #endif
++#if defined(TK_USE_WAYLAND)
++static Tcl_ObjCmdProc2 TestwaylandfdObjCmd;
++#endif
+ static void		TrivialCmdDeletedProc(void *clientData);
+ static Tcl_ObjCmdProc2 TrivialConfigObjCmd;
+ static void		TrivialEventProc(void *clientData,
+@@ -282,6 +285,9 @@ Tktest_Init(
+ 	    Tk_MainWindow(interp), NULL);
+     Tcl_CreateObjCommand2(interp, "testxfocus", TestxfocusObjCmd,
+ 	    Tk_MainWindow(interp), NULL);
++#else
++    Tcl_CreateObjCommand2(interp, "testwaylandfd", TestwaylandfdObjCmd,
++	    NULL, NULL);
+ #endif
+ #endif /* _WIN32 */
+ 
+@@ -2087,6 +2093,39 @@ TestwrapperObjCmd(
+     return TCL_OK;
+ }
+ 
++#if defined(TK_USE_WAYLAND)
++/*
++ *----------------------------------------------------------------------
++ *
++ * TestwaylandfdObjCmd --
++ *
++ *	Usage: testwaylandfd reuse.  Closes a descriptor that the Tcl
++ *	notifier watches for the Wayland port, puts a regular file on its
++ *	number, drops the watch, and runs the event loop.
++ *
++ * Results:
++ *	1 if the run ended, 0 if the file could not take the number.  A
++ *	crash is the failure.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++TestwaylandfdObjCmd(
++    TCL_UNUSED(void *),
++    Tcl_Interp *interp,
++    Tcl_Size objc,
++    Tcl_Obj *const objv[])
++{
++    if (objc != 2 || strcmp(Tcl_GetString(objv[1]), "reuse") != 0) {
++	Tcl_WrongNumArgs(interp, 1, objv, "reuse");
++	return TCL_ERROR;
++    }
++    Tcl_SetObjResult(interp, Tcl_NewIntObj(TkWlTestFdReuse()));
++    return TCL_OK;
++}
++#endif
++
+ /*
+  *----------------------------------------------------------------------
+  *
+diff --git a/tests/waylandNotify.test b/tests/waylandNotify.test
+new file mode 100644
+index 000000000..c49439249
+--- /dev/null
++++ b/tests/waylandNotify.test
+@@ -0,0 +1,38 @@
++# This file is a Tcl script to test the notifier of the Wayland port
++# (wayland/tkWaylandNotify.c): the descriptors that the Tcl notifier
++# watches for the port.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2
++namespace import -force tcltest::*
++tcltest::loadTestedCommands
++
++testConstraint testwaylandfd [llength [info commands testwaylandfd]]
++
++# A library (libsystemd for IBus, GLib for accessibility) can close a
++# descriptor that the Tcl notifier watches, and the number can go to a
++# regular file.  Then the port drops the watch.  When Tcl watched the
++# number itself, epoll refused the regular file and Tcl crashed.
++
++test waylandNotify-1.1 {a watched descriptor is closed and its number goes to a regular file} -constraints {
++    testwaylandfd
++} -body {
++    list [testwaylandfd reuse] [testwaylandfd reuse] [update] ok
++} -result {1 1 {} ok}
++
++test waylandNotify-1.2 {testwaylandfd: usage} -constraints {
++    testwaylandfd
++} -body {
++    testwaylandfd
++} -returnCodes error -result {wrong # args: should be "testwaylandfd reuse"}
++
++cleanupTests
++return
++
++# Local Variables:
++# mode: tcl
++# End:
+diff --git a/wayland/tkWaylandAccessibility.c b/wayland/tkWaylandAccessibility.c
+index 9ab300513..7b2107e2a 100644
+--- a/wayland/tkWaylandAccessibility.c
++++ b/wayland/tkWaylandAccessibility.c
+@@ -17,6 +17,7 @@
+ 
+ #include <stdlib.h>
+ #include "tkInt.h"
++#include "tkWaylandInt.h"
+ 
+ #ifdef HAVE_ATK
+ #include <atk/atk.h>
+@@ -229,7 +230,7 @@ static void tk_atk_window_interface_init(TCL_UNUSED(AtkWindowIface *)) /* iface
+  */
+ #define ATK_POLL_MS 10
+ #define ATK_MAX_WATCH_FDS 16
+-static int atk_watched_fds[ATK_MAX_WATCH_FDS];
++static TkWlFdWatch atk_watched[ATK_MAX_WATCH_FDS];
+ static int atk_n_watched = 0;
+ 
+ /* No-op, but still a required parameter
+@@ -288,20 +289,48 @@ static gint AtkWatchGLibFds(void)
+ 	}
+     }
+ 
++    /*
++     * Tcl watches copies of the descriptors of GLib (TkWlWatchFd), so a
++     * descriptor that GLib closed and whose number went to a new file is
++     * dropped safely.
++     */
++    int kept = 0;
++
+     for (int i = 0; i < atk_n_watched; i++) {
+-	if (!AtkFdInList(newFds, nNew, atk_watched_fds[i])) {
+-	    Tcl_DeleteFileHandler(atk_watched_fds[i]);
++	int keep = 0;
++
++	for (int j = 0; j < nNew; j++) {
++	    if (TkWlFdWatchIs(&atk_watched[i], newFds[j])) {
++		keep = 1;
++		break;
++	    }
++	}
++	if (keep) {
++	    atk_watched[kept++] = atk_watched[i];
++	} else {
++	    TkWlWatchFd(&atk_watched[i], -1, NULL, NULL);
+ 	}
+     }
++    atk_n_watched = kept;
+     for (int i = 0; i < nNew; i++) {
+-	if (!AtkFdInList(atk_watched_fds, atk_n_watched, newFds[i])) {
+-	    Tcl_CreateFileHandler(newFds[i], TCL_READABLE, AtkFdProc, NULL);
++	int have = 0;
++
++	for (int j = 0; j < atk_n_watched; j++) {
++	    if (TkWlFdWatchIs(&atk_watched[j], newFds[i])) {
++		have = 1;
++		break;
++	    }
++	}
++	if (!have && atk_n_watched < ATK_MAX_WATCH_FDS) {
++	    TkWlFdWatch *w = &atk_watched[atk_n_watched];
++
++	    w->src = w->fd = -1;
++	    TkWlWatchFd(w, newFds[i], AtkFdProc, NULL);
++	    if (w->fd >= 0) {
++		atk_n_watched++;
++	    }
+ 	}
+     }
+-    for (int i = 0; i < nNew; i++) {
+-	atk_watched_fds[i] = newFds[i];
+-    }
+-    atk_n_watched = nNew;
+     return timeout;
+ }
+ 
+diff --git a/wayland/tkWaylandInt.h b/wayland/tkWaylandInt.h
+index 157b52256..423fee94f 100644
+--- a/wayland/tkWaylandInt.h
++++ b/wayland/tkWaylandInt.h
+@@ -39,6 +39,7 @@ extern sd_bus *ibus_bus;
+  * headers of OpenGL ES and EGL.
+  */
+ #include "tkWaylandRender.h"
++#include <sys/stat.h>
+ 
+ /*
+  * Opaque forward declaration for the Wayland subsurface popup primitive
+@@ -715,6 +716,33 @@ MODULE_SCOPE void TkWaylandRApplyGC(TkWlRenderer *r, GC gc);
+ MODULE_SCOPE bool  TkWaylandKeyInit();
+ MODULE_SCOPE void  TkWaylandKeyCleanup();
+ MODULE_SCOPE void  TkWaylandIbusFdClose(void);
++
++/*
++ * A descriptor that the Tcl notifier watches for the port.  Tcl watches a
++ * copy (dup) of the descriptor, so that the number stays valid when the
++ * owner of the descriptor (libwayland, libsystemd, GLib) closes it.  src,
++ * dev, and ino tell whether the owner still has the same descriptor.
++ */
++
++typedef struct TkWlFdWatch {
++    int src;			/* The descriptor of the owner, or -1. */
++    int fd;			/* The copy that Tcl watches, or -1. */
++    dev_t dev;
++    ino_t ino;
++} TkWlFdWatch;
++
++#define TKWL_FD_WATCH_INIT {-1, -1, 0, 0}
++
++MODULE_SCOPE void	TkWlWatchFd(TkWlFdWatch *watch, int fd,
++			    Tcl_FileProc *proc, void *clientData);
++MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
++
++/*
++ * For tkTest.c, which tktest links outside the library: so it is not
++ * MODULE_SCOPE.
++ */
++
++extern DLLEXPORT int	TkWlTestFdReuse(void);
+ MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
+ MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
+ MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int keyMods);
+diff --git a/wayland/tkWaylandNotify.c b/wayland/tkWaylandNotify.c
+index 62bf2d285..03a754506 100644
+--- a/wayland/tkWaylandNotify.c
++++ b/wayland/tkWaylandNotify.c
+@@ -66,6 +66,8 @@ extern int tkWaylandLastRootY;
+ #include <unistd.h>
+ #include <errno.h>
+ #include <poll.h>
++#include <sys/socket.h>
++#include <fcntl.h>
+ 
+ /*
+  * Forward declarations for IBus integration (implemented in tkWaylandKey.c).
+@@ -279,15 +281,14 @@ TkWaylandClearStoredText(TkWindow *winPtr)
+ 
+ static void TkWaylandNotifyExitHandler(void *clientData);
+ static void TkWaylandFdProc(void *clientData, int mask);
+-static void TkWaylandWatchFd(int *slot, int fd);
+ 
+ /*
+  * Descriptors registered with Tcl's notifier so that Tcl_WaitForEvent wakes
+  * as soon as the Wayland socket or the IBus connection has data, instead of
+- * waiting out the block time below. -1 means none registered.
++ * waiting out the block time below.
+  */
+-static int watchedWaylandFd = -1;
+-static int watchedIBusFd = -1;
++static TkWlFdWatch watchedWayland = TKWL_FD_WATCH_INIT;
++static TkWlFdWatch watchedIBus = TKWL_FD_WATCH_INIT;
+ 
+ static void TkWaylandSetupProc(void *clientData, int flags);
+ static void TkWaylandCheckProc(void *clientData, int flags);
+@@ -359,20 +360,112 @@ TkWaylandFdProc(TCL_UNUSED(void *),
+ {
+ }
+ 
+-/* Keep one descriptor registered with Tcl (re-register only on change). */
+-static void
+-TkWaylandWatchFd(int *slot, int fd)
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlFdWatchIs, TkWlWatchFd --
++ *
++ *	Keep one descriptor of an owner (libwayland, libsystemd, GLib)
++ *	registered with the Tcl notifier.  Tcl watches a copy of the
++ *	descriptor that the port owns.  The owner can close its descriptor
++ *	at any time, and the number can then go to a new file.  If Tcl
++ *	watched the number of the owner, Tcl_DeleteFileHandler would then
++ *	reach epoll with the new file: epoll refuses a regular file, and
++ *	the Tcl notifier crashes.  The copy keeps its number until the port
++ *	closes it.
++ *
++ *	TkWlFdWatchIs gives 1 if the watch is on the descriptor fd of the
++ *	owner: the same number and the same open file.  TkWlWatchFd changes
++ *	the watch to fd (-1 for none).
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkWlFdWatchIs(
++    const TkWlFdWatch *watch,
++    int fd)
+ {
+-    if (*slot == fd) {
+-        return;
++    struct stat st;
++
++    return fd >= 0 && watch->fd >= 0 && watch->src == fd
++	    && fstat(fd, &st) == 0 && st.st_dev == watch->dev
++	    && st.st_ino == watch->ino;
++}
++
++void
++TkWlWatchFd(
++    TkWlFdWatch *watch,
++    int fd,
++    Tcl_FileProc *proc,
++    void *clientData)
++{
++    struct stat st;
++    int copy;
++
++    if (fd >= 0 && TkWlFdWatchIs(watch, fd)) {
++	return;
+     }
+-    if (*slot >= 0) {
+-        Tcl_DeleteFileHandler(*slot);
++    if (watch->fd >= 0) {
++	Tcl_DeleteFileHandler(watch->fd);
++	close(watch->fd);
+     }
+-    if (fd >= 0) {
+-        Tcl_CreateFileHandler(fd, TCL_READABLE, TkWaylandFdProc, NULL);
++    watch->fd = watch->src = -1;
++    if (fd < 0 || fstat(fd, &st) != 0) {
++	return;
+     }
+-    *slot = fd;
++    copy = fcntl(fd, F_DUPFD_CLOEXEC, 0);
++    if (copy < 0) {
++	return;
++    }
++    Tcl_CreateFileHandler(copy, TCL_READABLE, proc, clientData);
++    watch->fd = copy;
++    watch->src = fd;
++    watch->dev = st.st_dev;
++    watch->ino = st.st_ino;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlTestFdReuse --
++ *
++ *	For the test command testwaylandfd: watch one end of a socket pair,
++ *	close it as an owner does, put a regular file on the same number,
++ *	then drop the watch and run the event loop.  When Tcl watched the
++ *	number of the owner, this crashed the Tcl notifier.
++ *
++ * Results:
++ *	1 on success, 0 if the regular file could not take the number.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkWlTestFdReuse(void)
++{
++    TkWlFdWatch watch = TKWL_FD_WATCH_INIT;
++    int sv[2], file, i, ok;
++
++    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) != 0) {
++	return 0;
++    }
++    TkWlWatchFd(&watch, sv[0], TkWaylandFdProc, NULL);
++    close(sv[0]);
++    file = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
++    ok = file >= 0 && (file == sv[0] || dup2(file, sv[0]) == sv[0]);
++    TkWlWatchFd(&watch, -1, NULL, NULL);
++    for (i = 0; i < 3; i++) {
++	Tcl_DoOneEvent(TCL_ALL_EVENTS | TCL_DONT_WAIT);
++    }
++    if (file >= 0 && file != sv[0]) {
++	close(file);
++    }
++    if (ok) {
++	close(sv[0]);
++    }
++    close(sv[1]);
++    return ok;
+ }
+ 
+ /*
+@@ -441,10 +534,10 @@ TkWaylandSetupProc(TCL_UNUSED(void *),
+      * only when the block time below expires. This removes up to one frame
+      * (~16ms) of input latency, and lets IBus replies be handled promptly.
+      */
+-    TkWaylandWatchFd(&watchedWaylandFd, pfds[0].fd);
+-    TkWaylandWatchFd(&watchedIBusFd,
++    TkWlWatchFd(&watchedWayland, pfds[0].fd, TkWaylandFdProc, NULL);
++    TkWlWatchFd(&watchedIBus,
+ 	    (ibus_bus && sd_bus_get_fd(ibus_bus) >= 0)
+-	    ? sd_bus_get_fd(ibus_bus) : -1);
++	    ? sd_bus_get_fd(ibus_bus) : -1, TkWaylandFdProc, NULL);
+ 
+     /*
+      * Send the requests made since the last TkWlPollEvents(), so that the
+@@ -553,8 +646,8 @@ TkWaylandNotifyExitHandler(TCL_UNUSED(void *))
+     /* Remove event source. */
+     Tcl_DeleteEventSource(TkWaylandSetupProc,
+                           TkWaylandCheckProc, NULL);
+-    TkWaylandWatchFd(&watchedWaylandFd, -1);
+-    TkWaylandWatchFd(&watchedIBusFd, -1);
++    TkWlWatchFd(&watchedWayland, -1, NULL, NULL);
++    TkWlWatchFd(&watchedIBus, -1, NULL, NULL);
+ 
+     tsdPtr->initialized = false;
+ 
+diff --git a/wayland/tkWaylandRenderCPU.c b/wayland/tkWaylandRenderCPU.c
+index 834442dae..4e27a27dd 100644
+--- a/wayland/tkWaylandRenderCPU.c
++++ b/wayland/tkWaylandRenderCPU.c
+@@ -1501,14 +1501,6 @@ MakeBuffer(
+ 	return 0;
+     }
+     wl_buffer_add_listener(b->buffer, &bufferListener, b);
+-
+-    /*
+-     * libwayland keeps a copy of the descriptor of the pool until it
+-     * sends the request.  Send it now: the Tcl notifier can still watch
+-     * the number of a closed descriptor (for example the one of IBus),
+-     * and epoll refuses a regular file.
+-     */
+-    wl_display_flush(tkWl.display);
+     return 1;
+ }
+ 

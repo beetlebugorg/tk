@@ -1,0 +1,7 @@
+pr10-text-index-ascii.patch
+pr1-bind-delete-all.patch
+pr2-listbox-empty-migrate.patch
+pr6-listbox-delete-maxwidth.patch
+pr7-photo-color-cache.patch
+pr8-photo-list-first.patch
+pr9-pack-tail.patch

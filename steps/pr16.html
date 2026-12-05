@@ -15,11 +15,11 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr15.html">← Previous: #15 One drawing interface</a><a rel="next" href="pr17.html">Next: #17 Draw without a GPU →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
 <nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
 <li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
 <li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
@@ -54,9 +54,7 @@
 
 <h2>What changes for a user</h2>
 <p class="user">Nothing changes for a user. All OpenGL code is now in one file.</p>
-<h2>What changes for a script</h2><h3>TkWlDevice: everything that is not drawing</h3>
-<h4>From wayland/tkWaylandRender.h (excerpt)</h4>
-<pre class="code"><code>int  (*attachWindow)(TkWlWindow *win, TkWlWindow *share);
+<h2>For scripts</h2><p>No change for scripts.</p><details><summary>The commands in detail</summary><h3>TkWlDevice: everything that is not drawing</h3><h4>From wayland/tkWaylandRender.h (excerpt)</h4><pre class="code"><code>int  (*attachWindow)(TkWlWindow *win, TkWlWindow *share);
 void (*resizeWindow)(TkWlWindow *win, int w, int h);
 void (*makeCurrent)(TkWlWindow *win);
 int  (*initRenderer)(TkWlRenderer *r, int flags);
@@ -64,12 +62,11 @@ TkWlTarget *(*createTarget)(TkWlRenderer *r, int w, int h);
 int  (*bindTarget)(TkWlRenderer *r, TkWlTarget *t);
 int  (*present)(TkWlRenderer *r, TkWlWindow *win,
                 TkWlTarget *t, const TkWlRect *damage,
-                int count);</code></pre>
-<h4>Targets</h4>
-<p>The backing store of a toplevel, a pixmap, and the buffer of a popup: create, delete, bind, clear, copy, read, and make an image from a rectangle.</p>
+                int count);</code></pre><h4>Targets</h4><p>The backing store of a toplevel, a pixmap, and the buffer of a popup: create, delete, bind, clear, copy, read, and make an image from a rectangle.</p></details>
 <section class="try" aria-labelledby="try16"><h2 id="try16">Test build</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr16">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr16/tcltk-uber-step-pr16-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr16/tcltk-uber-step-pr16-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr16/tcltk-uber-step-pr16-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr16/tcltk-uber-step-pr16-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr16/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: The widget demo on GL looks the same; <span class="mono">TK_WAYLAND_DEBUG_DAMAGE=1</span> prints the swaps.</p>
+<p><a class="dlb pt" href="../patches/line/09-pr16-wl-render-api-2.patch" download>Download the patch of #16 <span class="sz">(288 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/16">the conversation of #16</a>.</p></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
@@ -133,7 +130,7 @@ int  (*present)(TkWlRenderer *r, TkWlWindow *win,
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr15.html">← Previous: #15 One drawing interface</a><a rel="next" href="pr17.html">Next: #17 Draw without a GPU →</a></nav>
 </main>
 <footer class="foot">
-<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
 </body>
 </html>

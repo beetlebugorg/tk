@@ -1,0 +1,612 @@
+diff --git a/library/menu.tcl b/library/menu.tcl
+index 38c28e9f0..99f5370c8 100644
+--- a/library/menu.tcl
++++ b/library/menu.tcl
+@@ -1480,6 +1480,12 @@ if {[tk windowingsystem] eq "aqua"} {
+ 		}
+ 	    }
+ 	}
++	if {[tk windowingsystem] eq "wayland"
++		&& [$button cget -direction] in {below flush}} {
++	    # The menu is as wide as the button, at its left edge.
++	    set x [winfo rootx $button]
++	    ::tk::wayland::menuwidth $menu [winfo width $button]
++	}
+ 	PostOverPoint $menu $x $y $entry
+     }
+ }
+diff --git a/library/ttk/menubutton.tcl b/library/ttk/menubutton.tcl
+index d2e6987b2..0395b0697 100644
+--- a/library/ttk/menubutton.tcl
++++ b/library/ttk/menubutton.tcl
+@@ -160,6 +160,12 @@ if {[tk windowingsystem] eq "aqua"} {
+ 		incr x [expr {([winfo width $mb] - [winfo reqwidth $menu])/ 2}]
+ 	    }
+ 	}
++	if {[tk windowingsystem] eq "wayland"
++		&& [$mb cget -direction] in {below flush}} {
++	    # The menu is as wide as the button, at its left edge.
++	    set x [winfo rootx $mb]
++	    ::tk::wayland::menuwidth $menu $bw
++	}
+ 	return [list $x $y $entry]
+     }
+ }
+diff --git a/library/ttk/modernTheme.tcl b/library/ttk/modernTheme.tcl
+index b0df738b4..3b44d9b00 100644
+--- a/library/ttk/modernTheme.tcl
++++ b/library/ttk/modernTheme.tcl
+@@ -714,6 +714,10 @@ proc ttk::theme::modern::Classic {} {
+ 	    *Menu.background $c(field) \
+ 	    *Menu.activeBackground $c(accent) \
+ 	    *Menu.activeForeground $c(accentfg) \
++	    *Menubutton.modernLook 1 \
++	    *Menubutton.surroundColor $c(bg) \
++	    *Menubutton.borderColor $c(border) \
++	    *Menubutton.chevronColor $c(muted) \
+ 	    *Menu.selectColor $c(fg) \
+ 	    *Scrollbar.background $c(thumb) \
+ 	    *Scrollbar.activeBackground $c(thumbhover) \
+diff --git a/tests/waylandTheme.test b/tests/waylandTheme.test
+index ade054de5..f1401d2fe 100644
+--- a/tests/waylandTheme.test
++++ b/tests/waylandTheme.test
+@@ -234,6 +234,57 @@ test waylandTheme-4.1 {the focus ring shows after a key moves the focus} -constr
+     destroy .b
+ } -result {1 0}
+ 
++test waylandTheme-5.1 {a posted menu: rows of the text height and 8 pixels} -constraints {
++    wayland
++} -body {
++    menu .m -tearoff 0
++    foreach l {One Two Three} {
++	.m add command -label $l
++    }
++    .m post 20 20
++    update
++    set row [expr {[.m yposition 2] - [.m yposition 1]}]
++    .m unpost
++    expr {$row - [font metrics [.m cget -font] -linespace]}
++} -cleanup {
++    destroy .m
++} -result 8
++
++test waylandTheme-5.2 {the menu of a menubutton is as wide as the button} -constraints {
++    wayland
++} -setup {
++    set v One
++} -body {
++    set m [tk_optionMenu .mb v One Two]
++    .mb configure -width 30
++    pack .mb
++    update
++    tk::MbPost .mb
++    update
++    set r [list [expr {[winfo reqwidth $m] + 8 >= [winfo width .mb]}] \
++	    [expr {[winfo rootx $m] == [winfo rootx .mb]}]]
++    tk::MenuUnpost {}
++    update
++    set r
++} -cleanup {
++    destroy .mb
++} -result {1 1}
++
++test waylandTheme-5.3 {menus and option menus take the modern look} -constraints {
++    wayland
++} -setup {
++    set saved [tk::colorscheme]
++    tk::colorscheme dark
++} -body {
++    menu .m
++    menubutton .mb
++    list [.m cget -activeforeground] [option get .mb modernLook ModernLook] \
++	[expr {[option get .mb borderColor BorderColor] ne ""}]
++} -cleanup {
++    destroy .m .mb
++    tk::colorscheme $saved
++} -result {{#fffdfa} 1 1}
++
+ # Run BODY in a child process with the variables of the environment in ENV
+ # set (a dict; an empty value removes the variable), and give what it
+ # prints after "RESULT ".  The child has its own XDG_RUNTIME_DIR and no
+diff --git a/unix/Makefile.in b/unix/Makefile.in
+index 8247995e5..b84ee491c 100644
+--- a/unix/Makefile.in
++++ b/unix/Makefile.in
+@@ -1996,6 +1996,14 @@ ttkFrame.o: $(TTK_DIR)/ttkFrame.c
+ ttkImage.o: $(TTK_DIR)/ttkImage.c
+ 	$(CC) -c $(CC_SWITCHES) $(TTK_DIR)/ttkImage.c
+ 
++# The rules above name only the source file.  These lines make a change of
++# a header of ttk or of the Wayland port compile the files that use it.
++$(TTK_OBJS): $(TTK_DIR)/ttkTheme.h $(TTK_DIR)/ttkThemeInt.h \
++	$(TTK_DIR)/ttkWidget.h $(TTK_DIR)/ttkManager.h
++$(WAYLAND_PORT_OBJS): $(WAYLAND_DIR)/tkWaylandInt.h $(WAYLAND_DIR)/tkWaylandDisplay.h \
++	$(WAYLAND_DIR)/tkWaylandRender.h $(WAYLAND_DIR)/tkWaylandWm.h \
++	$(WAYLAND_DIR)/tkWaylandPort.h $(WAYLAND_DIR)/tkWaylandDefault.h
++
+ ttkInit.o: $(TTK_DIR)/ttkInit.c
+ 	$(CC) -c $(CC_SWITCHES) $(TTK_DIR)/ttkInit.c
+ 
+diff --git a/wayland/tkWaylandMenu.c b/wayland/tkWaylandMenu.c
+index 99061dd9b..2d6f049e0 100644
+--- a/wayland/tkWaylandMenu.c
++++ b/wayland/tkWaylandMenu.c
+@@ -82,6 +82,19 @@ extern TkWlWindow *mainWlWindow;
+ #define MenuPopupWidth(menuPtr) ((menuPtr)->totalWidth + 2 * MenuPad(menuPtr))
+ #define MenuPopupHeight(menuPtr) ((menuPtr)->totalHeight + 2 * MenuPad(menuPtr))
+ 
++/*
++ * The menu that a menubutton posts, and the width of the button: the popup
++ * of the menu is at least that wide.  ::tk::wayland::menuwidth and
++ * TkpMenuButtonPostMenu set the pending pair.  TkpPostMenu makes it the
++ * active pair when it posts that menu, and clears the active pair when it
++ * posts the menu with no pending width.
++ */
++
++static TkMenu *pendingWidthMenu = NULL;
++static int pendingWidth = 0;
++static TkMenu *minWidthMenu = NULL;
++static int minWidth = 0;
++
+ /*
+  * Size of the check/radio indicator for an entry of the given total height.
+  * Shared by the geometry and drawing code so the reserved space always
+@@ -444,6 +457,12 @@ TkpDestroyMenu(TkMenu *menuPtr)
+     if (!menuPtr) {
+         return;
+     }
++    if (menuPtr == minWidthMenu) {
++        minWidthMenu = NULL;
++    }
++    if (menuPtr == pendingWidthMenu) {
++        pendingWidthMenu = NULL;
++    }
+ 
+     DEBUG_LOG("TkpDestroyMenu called for menu %p", (void *)menuPtr);
+ 
+@@ -952,9 +971,14 @@ TkpComputeStandardMenuGeometry(TkMenu *menuPtr)
+             if (width > accelWidth) {
+                 accelWidth = width;
+             }
+-            mePtr->height += 2 * activeBorderWidth + MENU_DIVIDER_HEIGHT;
+             if (MenuIsPosted(menuPtr)) {
+-                mePtr->height += 2 * MENU_ITEM_PAD;
++                /*
++                 * A posted menu: the height of the text and MENU_ITEM_PAD
++                 * above and below.  The label geometry has 2 more pixels.
++                 */
++                mePtr->height += 2 * MENU_ITEM_PAD - 2;
++            } else {
++                mePtr->height += 2 * activeBorderWidth + MENU_DIVIDER_HEIGHT;
+             }
+         }
+         mePtr->y = y;
+@@ -977,6 +1001,14 @@ TkpComputeStandardMenuGeometry(TkMenu *menuPtr)
+             minContentWidth = needed;
+         }
+     }
++    if (menuPtr == minWidthMenu && MenuIsPosted(menuPtr)) {
++        int needed = minWidth - 2 * MENU_INSET - x - 2 * activeBorderWidth
++            - borderWidth;
++
++        if (needed > minContentWidth) {
++            minContentWidth = needed;
++        }
++    }
+     if (indicatorSpace + labelWidth + accelWidth < minContentWidth) {
+         labelWidth = minContentWidth - indicatorSpace - accelWidth;
+     }
+@@ -2336,8 +2368,10 @@ DrawMenuEntryIndicator(
+     if (MenuIsPosted(menuPtr)) {
+         /*
+          * A posted menu: the box has round corners and sits on whole
+-         * pixels.  The mark is a stroke with round ends, and the dot of
+-         * a radio entry is half the size of its circle.
++         * pixels, with no fill, so that it shows on the menu and on the
++         * fill of the active entry.  The mark is a stroke with round
++         * ends, and the dot of a radio entry is half the size of its
++         * circle.
+          */
+         float bx = floorf(left - size / 2.0f);
+         float by = floorf(top - size / 2.0f);
+@@ -2351,8 +2385,6 @@ DrawMenuEntryIndicator(
+         } else {
+             TkWlRCircle(rd, bx + fs / 2.0f, by + fs / 2.0f, fs / 2.0f - 0.5f);
+         }
+-        TkWlRFillColor(rd, bgColor);
+-        TkWlRFill(rd);
+         TkWlRStrokeWidth(rd, 1.0f);
+         TkWlRStrokeColor(rd, edgeColor);
+         TkWlRStroke(rd);
+@@ -3045,6 +3077,15 @@ TkpPostMenu(
+     }
+ 
+     TkWaylandActivateMenuEntry(menuPtr, -1);
++    if (pendingWidthMenu == menuPtr) {
++        minWidthMenu = menuPtr;
++        minWidth = pendingWidth;
++        pendingWidthMenu = NULL;
++        TkEventuallyRecomputeMenu(menuPtr);
++    } else if (minWidthMenu == menuPtr) {
++        minWidthMenu = NULL;
++        TkEventuallyRecomputeMenu(menuPtr);
++    }
+     TkRecomputeMenu(menuPtr);
+ 
+     result = TkPostCommand(menuPtr);
+@@ -3203,6 +3244,12 @@ TkpMenuButtonPostMenu(
+     btnW = Tk_Width((Tk_Window)buttonWin);
+     btnH = Tk_Height((Tk_Window)buttonWin);
+ 
++    /*
++     * The menu is at least as wide as the button, and its left edge is at
++     * the left edge of the button.
++     */
++    pendingWidthMenu = menuPtr;
++    pendingWidth = btnW;
+     TkRecomputeMenu(menuPtr);
+     popupW = MenuPopupWidth(menuPtr);
+     popupH = MenuPopupHeight(menuPtr);
+@@ -3258,6 +3305,7 @@ MenuStackPop(
+          * tkwin pointing at MenuStackWindowEventProc.
+          */
+         TkMenu *poppedMenuPtr = entry->menuPtr;
++
+         Tk_Window poppedTkwin = poppedMenuPtr ? poppedMenuPtr->tkwin : NULL;
+ 
+         if (entry->menuPtr && entry->menuPtr->postedCascade) {
+@@ -4641,6 +4689,51 @@ TkWaylandMenuInit(void)
+     TkWaylandPopupInit();
+ }
+ 
++/*
++ *---------------------------------------------------------------------------
++ *
++ * MenuWidthObjCmd --
++ *
++ *     The command "::tk::wayland::menuwidth MENU WIDTH".  When MENU is
++ *     posted next, its popup is at least WIDTH pixels wide with its inset.
++ *     A menubutton calls it before it posts its menu, so that the menu is
++ *     as wide as the button.  A WIDTH of 0 clears it.
++ *
++ *---------------------------------------------------------------------------
++ */
++
++static int
++MenuWidthObjCmd(
++    TCL_UNUSED(void *),
++    Tcl_Interp *interp,
++    Tcl_Size objc,
++    Tcl_Obj *const objv[])
++{
++    TkMenuReferences *refPtr;
++    int width;
++
++    if (objc != 3) {
++        Tcl_WrongNumArgs(interp, 1, objv, "menu width");
++        return TCL_ERROR;
++    }
++    if (Tcl_GetIntFromObj(interp, objv[2], &width) != TCL_OK) {
++        return TCL_ERROR;
++    }
++    refPtr = TkFindMenuReferencesObj(interp, objv[1]);
++    if (refPtr == NULL || refPtr->menuPtr == NULL) {
++        Tcl_SetObjResult(interp, Tcl_ObjPrintf("bad menu \"%s\"",
++                Tcl_GetString(objv[1])));
++        return TCL_ERROR;
++    }
++    if (width > 0) {
++        pendingWidthMenu = refPtr->menuPtr;
++        pendingWidth = width;
++    } else if (pendingWidthMenu == refPtr->menuPtr) {
++        pendingWidthMenu = NULL;
++    }
++    return TCL_OK;
++}
++
+ /*
+  *---------------------------------------------------------------------------
+  *
+@@ -4652,17 +4745,18 @@ TkWaylandMenuInit(void)
+  *     None.
+  *
+  * Side effects:
+- *     No-op on Wayland.
++ *     Creates the command ::tk::wayland::menuwidth.
+  *
+  *---------------------------------------------------------------------------
+  */
+ 
+ void
+ TkpInitializeMenuBindings(
+-    TCL_UNUSED(Tcl_Interp *), /* interp */
++    Tcl_Interp *interp,
+     TCL_UNUSED(Tk_BindingTable)) /* bindingTable */
+ {
+-    /* Nothing to do on Wayland. */
++    Tcl_CreateObjCommand2(interp, "::tk::wayland::menuwidth",
++            MenuWidthObjCmd, NULL, NULL);
+ }
+ 
+ /*
+diff --git a/wayland/tkWaylandMenubu.c b/wayland/tkWaylandMenubu.c
+index 4913ad840..9823feb0d 100644
+--- a/wayland/tkWaylandMenubu.c
++++ b/wayland/tkWaylandMenubu.c
+@@ -187,6 +187,171 @@ TkpComputeMenuButtonGeometry(
+     Tk_SetInternalBorder(mbPtr->tkwin, mbPtr->inset);
+ }
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * ModernColor --
++ *
++ *	Reads a color of the modern look from the option database of the
++ *	menubutton: NAME and CLASS.  The theme script sets them.
++ *
++ * Results:
++ *	1 and the color in *colorPtr, or 0 when the option has no value.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++ModernColor(
++    Tk_Window tkwin,
++    const char *name,
++    const char *className,
++    TkWlColor *colorPtr)
++{
++    Tk_Uid value = Tk_GetOption(tkwin, name, className);
++    XColor *xc;
++
++    if (value == NULL || *value == '\0') {
++	return 0;
++    }
++    xc = Tk_GetColor(NULL, tkwin, value);
++    if (xc == NULL) {
++	return 0;
++    }
++    *colorPtr = TkWaylandXColorToColor(xc);
++    Tk_FreeColor(xc);
++    return 1;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * ModernLook --
++ *
++ *	Tells if a menubutton with an indicator has the modern look: the
++ *	option modernLook of the option database is 1.  The modern theme
++ *	sets it, and the theme classic does not.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++ModernLook(
++    TkMenuButton *mbPtr)
++{
++    Tk_Uid value;
++
++    if (!mbPtr->indicatorOn) {
++	return 0;
++    }
++    value = Tk_GetOption(mbPtr->tkwin, "modernLook", "ModernLook");
++    return value != NULL && strcmp(value, "1") == 0;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * DrawModernFrame --
++ *
++ *	Draws the frame of a menubutton with the modern look: the color
++ *	around it, a round fill in the color of BORDER, an edge of one
++ *	pixel, and the focus ring of 2 pixels when the button has the
++ *	focus.  A menubutton gets the focus only from the keyboard.
++ *
++ *----------------------------------------------------------------------
++ */
++
++#define MODERN_RADIUS 6.0f
++
++static void
++DrawModernFrame(
++    TkMenuButton *mbPtr,
++    Tk_3DBorder border)
++{
++    Tk_Window tkwin = mbPtr->tkwin;
++    TkWaylandDrawingContext dc;
++    TkWlColor c;
++    float w = (float) Tk_Width(tkwin), h = (float) Tk_Height(tkwin);
++    float in = 2.0f;
++
++    if (TkWaylandBeginDraw(Tk_WindowId(tkwin), NULL, &dc) != TCL_OK) {
++	return;
++    }
++    if (ModernColor(tkwin, "surroundColor", "SurroundColor", &c)) {
++	TkWlRBeginPath(dc.r);
++	TkWlRRect(dc.r, 0, 0, w, h);
++	TkWlRFillColor(dc.r, c);
++	TkWlRFill(dc.r);
++    }
++    if (w > 2 * in && h > 2 * in) {
++	c = TkWaylandXColorToColor(Tk_3DBorderColor(border));
++	TkWlRBeginPath(dc.r);
++	TkWlRRoundedRect(dc.r, in, in, w - 2 * in, h - 2 * in, MODERN_RADIUS);
++	TkWlRFillColor(dc.r, c);
++	TkWlRFill(dc.r);
++	if (ModernColor(tkwin, "borderColor", "BorderColor", &c)) {
++	    TkWlRBeginPath(dc.r);
++	    TkWlRRoundedRect(dc.r, in + 0.5f, in + 0.5f, w - 2 * in - 1,
++		    h - 2 * in - 1, MODERN_RADIUS - 0.5f);
++	    TkWlRStrokeWidth(dc.r, 1.0f);
++	    TkWlRStrokeColor(dc.r, c);
++	    TkWlRStroke(dc.r);
++	}
++	if ((mbPtr->flags & GOT_FOCUS) && mbPtr->highlightColorPtr) {
++	    c = TkWaylandXColorToColor(mbPtr->highlightColorPtr);
++	    TkWlRBeginPath(dc.r);
++	    TkWlRRoundedRect(dc.r, 1.0f, 1.0f, w - 2, h - 2,
++		    MODERN_RADIUS + 1.0f);
++	    TkWlRStrokeWidth(dc.r, 2.0f);
++	    TkWlRStrokeColor(dc.r, c);
++	    TkWlRStroke(dc.r);
++	}
++    }
++    TkWaylandEndDraw(&dc);
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * DrawModernChevron --
++ *
++ *	Draws the indicator of a menubutton with the modern look: a chevron
++ *	that points down, in the middle of the room of the indicator.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static void
++DrawModernChevron(
++    TkMenuButton *mbPtr)
++{
++    Tk_Window tkwin = mbPtr->tkwin;
++    TkWaylandDrawingContext dc;
++    TkWlColor c;
++    float cx = Tk_Width(tkwin) - mbPtr->inset - mbPtr->indicatorWidth / 2.0f;
++    float cy = Tk_Height(tkwin) / 2.0f;
++
++    if (!ModernColor(tkwin, "chevronColor", "ChevronColor", &c)
++	    || TkWaylandBeginDraw(Tk_WindowId(tkwin), NULL, &dc) != TCL_OK) {
++	return;
++    }
++    if (mbPtr->state == STATE_DISABLED) {
++	c.a *= 0.5f;
++    }
++    TkWlRBeginPath(dc.r);
++    TkWlRMoveTo(dc.r, cx - 4.0f, cy - 2.0f);
++    TkWlRLineTo(dc.r, cx, cy + 2.0f);
++    TkWlRLineTo(dc.r, cx + 4.0f, cy - 2.0f);
++    TkWlRLineCap(dc.r, TKWL_ROUND);
++    TkWlRLineJoin(dc.r, TKWL_ROUND);
++    TkWlRStrokeWidth(dc.r, 1.5f);
++    TkWlRStrokeColor(dc.r, c);
++    TkWlRStroke(dc.r);
++    TkWlRLineCap(dc.r, TKWL_BUTT);
++    TkWlRLineJoin(dc.r, TKWL_MITER);
++    TkWaylandEndDraw(&dc);
++}
++
+ /*
+  *----------------------------------------------------------------------
+  *
+@@ -222,6 +387,7 @@ TkpDisplayMenuButton(
+     int haveImage = 0, haveText = 0;
+     int padX, padY;
+     int mbPtrBorderWidth, highlightWidth;
++    int modern;
+ 
+     mbPtr->flags &= ~REDRAW_PENDING;
+     if ((mbPtr->tkwin == NULL) || !Tk_IsMapped(tkwin)) {
+@@ -254,9 +420,14 @@ TkpDisplayMenuButton(
+     Tk_GetPixelsFromObj(NULL, mbPtr->tkwin, mbPtr->padXObj, &padX);
+     Tk_GetPixelsFromObj(NULL, mbPtr->tkwin, mbPtr->padYObj, &padY);
+ 
+-    TkWaylandDrawingContext dc;
+-    Tk_Fill3DRectangle(tkwin, Tk_WindowId(tkwin), border, 0, 0,
+-                       Tk_Width(tkwin), Tk_Height(tkwin), 0, TK_RELIEF_FLAT);
++    modern = ModernLook(mbPtr);
++    if (modern) {
++        DrawModernFrame(mbPtr, border);
++    } else {
++        Tk_Fill3DRectangle(tkwin, Tk_WindowId(tkwin), border, 0, 0,
++                           Tk_Width(tkwin), Tk_Height(tkwin), 0,
++                           TK_RELIEF_FLAT);
++    }
+ 
+     imageXOffset = 0;
+     imageYOffset = 0;
+@@ -369,6 +540,10 @@ TkpDisplayMenuButton(
+         }
+     }
+ 
++    if (modern) {
++        DrawModernChevron(mbPtr);
++        return;
++    }
+     if (mbPtr->indicatorOn) {
+         int borderWidth;
+         int mm     = WidthMMOfScreen(Tk_Screen(mbPtr->tkwin));
+diff --git a/wayland/tkWaylandPopup.c b/wayland/tkWaylandPopup.c
+index 3d85aecfb..8c6fb86f8 100644
+--- a/wayland/tkWaylandPopup.c
++++ b/wayland/tkWaylandPopup.c
+@@ -116,6 +116,7 @@ struct TkWaylandPopup {
+      * with no shadow, or a popup that is not an xdg_popup.
+      */
+     int                    margin;
++    int                    darkFrame;
+ 
+     /* State. */
+     int                    drawing;
+@@ -180,11 +181,11 @@ static struct {
+  * each side, the radius of the corners, and the number of layers of the
+  * shadow, each one half a pixel larger than the one inside it.
+  */
+-#define TKWL_POPUP_SHADOW	20
++#define TKWL_POPUP_SHADOW	12
+ #define TKWL_POPUP_RADIUS	8
+-#define TKWL_SHADOW_LAYERS	32
+-#define TKWL_SHADOW_ALPHA	0.0078f
+-#define TKWL_SHADOW_DROP	4
++#define TKWL_SHADOW_LAYERS	16
++#define TKWL_SHADOW_ALPHA	0.0123f
++#define TKWL_SHADOW_DROP	2
+ 
+ /*
+  * All the popups that exist, so that the xdg roles of the children of a
+@@ -1764,15 +1765,16 @@ TkWaylandPopupDrawBorderWithShadow(
+ 
+     if (popup->margin > 0) {
+ 	/*
+-	 * A popup with a shadow: a hairline on the rounded edge, in black
+-	 * at a low alpha, so that it shows on any background.  The shadow
+-	 * is drawn first, by TkWaylandPopupDrawFrame.
++	 * A popup with a shadow: a crisp edge of one pixel on the rounded
++	 * edge.  On a dark background the edge is white at 15%, else black
++	 * at 12%.  The shadow is drawn first, by TkWaylandPopupDrawFrame.
+ 	 */
+ 	TkWlRBeginPath(vg);
+ 	TkWlRRoundedRect(vg, 0.5f, 0.5f, w - 1.0f, h - 1.0f,
+ 		TKWL_POPUP_RADIUS - 0.5f);
+ 	TkWlRStrokeWidth(vg, 1.0f);
+-	TkWlRStrokeColor(vg, TkWlRGBA(0, 0, 0, 56));
++	TkWlRStrokeColor(vg, popup->darkFrame
++		? TkWlRGBA(255, 255, 255, 38) : TkWlRGBA(0, 0, 0, 31));
+ 	TkWlRStroke(vg);
+ 	return;
+     }
+@@ -1838,7 +1840,8 @@ TkWaylandPopupDrawBorderWithShadow(
+  *     shadow and then a rounded fill; else a plain fill.  The shadow is
+  *     a stack of rounded rectangles, each one half a pixel larger than
+  *     the one inside it and at a low alpha, so that the dark adds up near the
+- *     edge and fades out.  The stack is lower by TKWL_SHADOW_DROP, so
++ *     edge and fades out.  Sixteen layers give a blur of 8 pixels and
++ *     18% at the edge.  The stack is lower by TKWL_SHADOW_DROP (2), so
+  *     the shadow is wider at the bottom.
+  *
+  * Results:
+@@ -1871,6 +1874,7 @@ TkWaylandPopupDrawFrame(
+ 	return 0;
+     }
+     r = TKWL_POPUP_RADIUS;
++    popup->darkFrame = (0.299f * bg.r + 0.587f * bg.g + 0.114f * bg.b) < 0.5f;
+     shadow.r = shadow.g = shadow.b = 0.0f;
+     shadow.a = TKWL_SHADOW_ALPHA;
+     for (i = TKWL_SHADOW_LAYERS; i >= 1; i--) {

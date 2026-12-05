@@ -15,11 +15,11 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr23.html">← Previous: #23 Menu width</a><a rel="next" href="pr25.html">Next: #25 Modern classic widgets →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
 <nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
 <li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
 <li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
@@ -54,21 +54,22 @@
 <p class="tag">Accessibility: Fractional scale</p>
 <h2>What changes for a user</h2>
 <p class="user">At a scale such as 1.5, no small pieces of old text stay after a scroll.</p>
-<h2>What changes for a script</h2><h3>API: a test hook</h3><pre class="code"><code>TK_WAYLAND_DEBUG_SCALE120=180 wish app.tcl
-<span class="cm"># a fixed fractional scale (180/120 = 1.5) through a viewport</span></code></pre>
+<h2>For scripts</h2><ul class="sklist" aria-label="New"><li><span class="sk sk-new">New (tests only)</span> <code>TK_WAYLAND_DEBUG_SCALE120</code>: a debug variable that sets a fixed scale.</li></ul><ul class="sklist" aria-label="Updated"><li><span class="sk sk-upd">Updated</span> The man page <code>colorscheme.n</code> describes this variable.</li></ul><details><summary>The commands in detail</summary><h3>API: a test hook</h3><pre class="code"><code>TK_WAYLAND_DEBUG_SCALE120=180 wish app.tcl
+<span class="cm"># a fixed fractional scale (180/120 = 1.5) through a viewport</span></code></pre></details>
 <h2>Pictures: the widget demo after three scrolls</h2>
 <figure class="ba">
 <figcaption>The widget demo at scale 1.5 in the dark scheme, after three scrolls, on each device.</figcaption>
 <div class="bacol"><p class="balbl">After, GL device</p>
-<img src="../img/pr24b-before.png" width="840" height="624" alt="After, GL device: The Tk widget demo in dark at scale 1.5 after three scrolls, GL left and CPU right" loading="lazy"></div>
+<a class="zl" href="../img/pr24b-before.png"><img src="../img/pr24b-before.png" width="840" height="624" alt="After, GL device: The Tk widget demo in dark at scale 1.5 after three scrolls, GL left and CPU right" loading="lazy"></a></div>
 <div class="bacol"><p class="balbl">After, CPU device <span class="muted">· marked: Whole underlines</span></p>
-<div class="hlwrap"><img src="../img/pr24b-after.png" width="840" height="624" alt="After, CPU device: The Tk widget demo in dark at scale 1.5 after three scrolls, GL left and CPU right. Marked: Whole underlines." loading="lazy"><span class="hl" style="--d:0;left:10.00%;top:23.72%;width:69.52%;height:63.46%"><span class="hlt">Whole underlines</span></span></div></div>
+<div class="hlwrap"><a class="zl" href="../img/pr24b-after.png"><img src="../img/pr24b-after.png" width="840" height="624" alt="After, CPU device: The Tk widget demo in dark at scale 1.5 after three scrolls, GL left and CPU right. Marked: Whole underlines." loading="lazy"></a><span class="hl" style="--d:0;left:10.00%;top:23.72%;width:69.52%;height:63.46%"><span class="hlt">Whole underlines</span></span></div></div>
 <div class="zoom"><p class="balbl">Zoom ×3: Whole underlines</p>
-<img src="../img/pr24b-zoom.png" width="600" height="240" alt="After, CPU device, 3 times larger: Whole underlines" loading="lazy"></div>
+<a class="zl" href="../img/pr24b-zoom.png"><img src="../img/pr24b-zoom.png" width="600" height="240" alt="After, CPU device, 3 times larger: Whole underlines" loading="lazy"></a></div>
 </figure>
 <section class="try" aria-labelledby="try24"><h2 id="try24">Test build</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr24">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr24/tcltk-uber-step-pr24-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr24/tcltk-uber-step-pr24-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr24/tcltk-uber-step-pr24-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr24/tcltk-uber-step-pr24-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr24/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: Widget demo at scale 1.5: scroll the text; no pieces of underlines stay.</p>
+<p><a class="dlb pt" href="../patches/line/17-pr24-wl-text-scroll.patch" download>Download the patch of #24 <span class="sz">(19 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/24">the conversation of #24</a>.</p></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
@@ -116,7 +117,7 @@
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr23.html">← Previous: #23 Menu width</a><a rel="next" href="pr25.html">Next: #25 Modern classic widgets →</a></nav>
 </main>
 <footer class="foot">
-<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
 </body>
 </html>

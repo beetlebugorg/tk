@@ -1,0 +1,49 @@
+diff --git a/generic/tkImgPhoto.c b/generic/tkImgPhoto.c
+index 59ebeef2e..355747ad8 100644
+--- a/generic/tkImgPhoto.c
++++ b/generic/tkImgPhoto.c
+@@ -2835,11 +2835,44 @@ MatchStringFormat(
+     ThreadSpecificData *tsdPtr = (ThreadSpecificData *)
+ 	    Tcl_GetThreadData(&dataKey, sizeof(ThreadSpecificData));
+     const char *formatString = NULL;
++    static const Tcl_ObjType *listType = NULL;
+ 
+     if (formatObj) {
+ 	formatString = Tcl_GetString(formatObj);
+     }
+ 
++    /*
++     * When no format is given and the data is already a list, try the
++     * default list-of-lists format first. The match procs of the other
++     * formats get the bytes of the data. For a list, that makes the string
++     * form of the whole list and loses the list form, which the default
++     * format then must parse again. Base64 or binary image data almost never
++     * has the list type.
++     */
++
++    if (listType == NULL) {
++	listType = Tcl_GetObjType("list");
++    }
++    if (formatObj == NULL && listType != NULL && data->typePtr == listType) {
++	for (formatPtr = tsdPtr->formatList; formatPtr != NULL;
++		formatPtr = formatPtr->nextPtr) {
++	    if (strncasecmp("default", formatPtr->name,
++		    strlen(formatPtr->name)) == 0) {
++		break;
++	    }
++	}
++	if ((formatPtr != NULL) && (formatPtr->stringMatchProc != NULL)
++		&& (formatPtr->stringReadProc != NULL)
++		&& formatPtr->stringMatchProc(data, formatObj,
++			widthPtr, heightPtr, interp)) {
++	    *imageFormatPtr = formatPtr;
++	    *imageFormatVersion3Ptr = NULL;
++	    Tcl_ResetResult(interp);
++	    return TCL_OK;
++	}
++	Tcl_ResetResult(interp);
++    }
++
+     /*
+      * Scan through the table of file format handlers to find one which can
+      * handle the image.

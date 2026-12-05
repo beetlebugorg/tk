@@ -15,11 +15,11 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr11.html">← Previous: #11 Redraw less</a><a rel="next" href="pr13.html">Next: #13 Menus in their own windows →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
 <nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
 <li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
 <li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
@@ -54,19 +54,16 @@
 
 <h2>What changes for a user</h2>
 <p class="user">Tk no longer needs the GLFW library. Windows, keys, cursors, and the clipboard work as before.</p>
-<h2>What changes for a script</h2><h3>The protocols that Tk binds, and the build</h3>
-<h4>Globals in the registry (tkWaylandDisplay.c)</h4>
-<pre class="code"><code>wl_compositor · wl_subcompositor · wl_shm · wl_output
+<h2>For scripts</h2><p>No change for scripts.</p><details><summary>The commands in detail</summary><h3>The protocols that Tk binds, and the build</h3><h4>Globals in the registry (tkWaylandDisplay.c)</h4><pre class="code"><code>wl_compositor · wl_subcompositor · wl_shm · wl_output
 wl_seat <span class="cm">(version 8 or lower)</span> · xdg_wm_base
 zxdg_decoration_manager_v1 <span class="cm">or libdecor</span>
 wp_fractional_scale_manager_v1 · wp_viewporter
 wp_cursor_shape_manager_v1 · xdg_activation_v1
-zwp_text_input_manager_v3</code></pre>
-<h4>Build</h4>
-<ul><li><span class="mono">configure</span> looks for EGL in place of glfw3; <span class="mono">HAVE_GLFW</span> is gone.</li><li>The Makefile runs <span class="mono">wayland-scanner</span> on wayland-protocols 1.32 or later.</li><li>C API of the client: <span class="mono">TkWl*</span> in <span class="mono">wayland/tkWaylandDisplay.h</span>.</li></ul>
+zwp_text_input_manager_v3</code></pre><h4>Build</h4><ul><li><span class="mono">configure</span> looks for EGL in place of glfw3; <span class="mono">HAVE_GLFW</span> is gone.</li><li>The Makefile runs <span class="mono">wayland-scanner</span> on wayland-protocols 1.32 or later.</li><li>C API of the client: <span class="mono">TkWl*</span> in <span class="mono">wayland/tkWaylandDisplay.h</span>.</li></ul></details>
 <section class="try" aria-labelledby="try12"><h2 id="try12">Test build</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr12/tcltk-uber-step-pr12-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr12/tcltk-uber-step-pr12-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr12/tcltk-uber-step-pr12-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr12/tcltk-uber-step-pr12-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr12/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: The widget demo in <span class="mono">wayland/bin/wish</span>: windows, keys, cursors, and the clipboard work; no libglfw.</p>
+<p><a class="dlb pt" href="../patches/line/05-pr12-wl-no-glfw.patch" download>Download the patch of #12 <span class="sz">(821 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/12">the conversation of #12</a>.</p></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
@@ -147,7 +144,7 @@ zwp_text_input_manager_v3</code></pre>
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr11.html">← Previous: #11 Redraw less</a><a rel="next" href="pr13.html">Next: #13 Menus in their own windows →</a></nav>
 </main>
 <footer class="foot">
-<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
 </body>
 </html>

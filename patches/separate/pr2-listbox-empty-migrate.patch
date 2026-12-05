@@ -1,0 +1,13 @@
+diff --git a/generic/tkListbox.c b/generic/tkListbox.c
+index 215d0bf83..ef679d162 100644
+--- a/generic/tkListbox.c
++++ b/generic/tkListbox.c
+@@ -3582,7 +3582,7 @@ MigrateHashEntries(
+     Tcl_HashEntry *entry;
+     void *clientData;
+ 
+-    if (offset == 0) {
++    if (offset == 0 || table->numEntries == 0) {
+ 	return;
+     }
+ 

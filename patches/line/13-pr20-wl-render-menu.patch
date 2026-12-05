@@ -1,0 +1,768 @@
+diff --git a/tests/waylandScale.test b/tests/waylandScale.test
+index 63a3ab43e..0837f305d 100644
+--- a/tests/waylandScale.test
++++ b/tests/waylandScale.test
+@@ -44,8 +44,11 @@ set scaleScript {
+ 
+ # Runs the child on the device in a headless weston with the scale 2, and
+ # returns the RESULT line of the child.
+-proc scaleResult {renderer} {
+-    set script [makeFile $::scaleScript scale.tcl]
++proc scaleResult {renderer {body {}} {debug 0}} {
++    if {$body eq ""} {
++	set body $::scaleScript
++    }
++    set script [makeFile $body scale.tcl]
+     set sock tk-scale-test-[pid]
+     # Weston gets a runtime folder of its own, so that its socket is not
+     # in the session of the desktop.  The child finds the socket by its
+@@ -54,7 +57,7 @@ proc scaleResult {renderer} {
+     set wpid [exec env XDG_RUNTIME_DIR=$runtime weston --backend=headless \
+ 	    --renderer=pixman --scale=2 \
+ 	    --width=640 --height=400 --socket=$sock --idle-time=0 \
+-	    --shell=kiosk >& /dev/null &]
++	    --shell=kiosk {*}[expr {$debug ? "--debug" : ""}] >& /dev/null &]
+     set path [file join $runtime $sock]
+     for {set i 0} {$i < 100 && ![file exists $path]} {incr i} {
+ 	after 50
+@@ -62,6 +65,9 @@ proc scaleResult {renderer} {
+     set saved $::env(WAYLAND_DISPLAY)
+     set ::env(WAYLAND_DISPLAY) $path
+     set ::env(TK_WAYLAND_RENDERER) $renderer
++    if {$debug} {
++	set ::env(WAYLAND_DEBUG) client
++    }
+     try {
+ 	# The child has no session bus: it reaches no portal or
+ 	# accessibility bus of the desktop.
+@@ -74,13 +80,20 @@ proc scaleResult {renderer} {
+     } finally {
+ 	set ::env(WAYLAND_DISPLAY) $saved
+ 	unset ::env(TK_WAYLAND_RENDERER)
++	unset -nocomplain ::env(WAYLAND_DEBUG)
+ 	exec kill $wpid
+ 	removeFile scale.tcl
+ 	file delete -force $runtime
+     }
+     if {[regexp {RESULT ([^\n]*)} $out -> res]} {
++	if {$debug} {
++	    return [list $res $out]
++	}
+ 	return $res
+     }
++    if {$debug} {
++	return [list "no result" $out]
++    }
+     return "no result: $out"
+ }
+ 
+@@ -96,6 +109,78 @@ test waylandScale-1.2 {a draw covers the same logical pixels at scale 2 (GL)} -c
+     scaleResult gl
+ } -result {#ff0000 #ffffff #0000ff 1}
+ 
++testConstraint screenshooter [expr {[testConstraint weston]
++	&& [auto_execok weston-screenshooter] ne ""}]
++
++# The child posts a menu with a check entry that is off, a check entry
++# that is on, and a radio entry that is on.  It takes a picture of the
++# screen, and counts the dark pixels (red < 160) in the left part of each
++# entry, where the indicator is: an indicator that is off has a border.
++# It prints the size of the menu in logical pixels.
++set menuScript {
++    set off 0; set on 1; set r a
++    menu .m -tearoff 0
++    .m add checkbutton -label "Word wrap" -variable off
++    .m add checkbutton -label "Line numbers" -variable on
++    .m add radiobutton -label "Choice A" -variable r -value a
++    pack [frame .f -width 200 -height 150]
++    update
++    tk_popup .m 100 20
++    update
++    after 500
++    update
++    set dir [file dirname [info script]]
++    foreach f [glob -nocomplain -dir $dir wayland-screenshot*.png] {
++	file delete $f
++    }
++    exec env -u WAYLAND_DEBUG sh -c "cd '$dir' && weston-screenshooter" 2>@1
++    set shot [lindex [glob -dir $dir wayland-screenshot*.png] 0]
++    image create photo shot -file $shot
++    file delete $shot
++    set x0 [expr {2 * [winfo rootx .m]}]
++    set y0 [expr {2 * [winfo rooty .m]}]
++    set counts {}
++    for {set e 0} {$e < 3} {incr e} {
++	set ya [expr {$y0 + 2 * [.m yposition $e]}]
++	set yb [expr {$e < 2 ? $y0 + 2 * [.m yposition [expr {$e + 1}]]
++		: $y0 + 2 * [winfo height .m]}]
++	set dark 0
++	for {set y [expr {$ya + 2}]} {$y < $yb - 2} {incr y} {
++	    for {set x [expr {$x0 + 4}]} {$x < $x0 + 50} {incr x} {
++		if {[lindex [shot get $x $y] 0] < 160} {
++		    incr dark
++		}
++	    }
++	}
++	lappend counts [expr {$dark > 0}]
++    }
++    puts "RESULT [winfo width .m] [winfo height .m] $counts"
++    exit
++}
++
++# Runs the menu child and returns: the counts of the child, then whether
++# the buffer of the menu has twice the logical size and a viewport that
++# shows it at the logical size.
++proc menuResult {renderer} {
++    lassign [scaleResult $renderer $::menuScript 1] res out
++    lassign $res w h
++    set buffer [regexp "create_buffer\\(new id wl_buffer#\\d+, 0, [expr {2 * $w}], [expr {2 * $h}]," $out]
++    set dest [regexp "set_destination\\($w, $h\\)" $out]
++    list {*}[lrange $res 2 end] $buffer $dest
++}
++
++test waylandScale-2.1 {a menu draws at scale 2 with indicators that have a border (CPU)} -constraints {
++    screenshooter
++} -body {
++    menuResult cpu
++} -result {1 1 1 1 1}
++
++test waylandScale-2.2 {a menu draws at scale 2 with indicators that have a border (GL)} -constraints {
++    screenshooter
++} -body {
++    menuResult gl
++} -result {1 1 1 1 1}
++
+ cleanupTests
+ return
+ 
+diff --git a/wayland/tkWaylandInit.c b/wayland/tkWaylandInit.c
+index 1fae67aba..f39d40596 100644
+--- a/wayland/tkWaylandInit.c
++++ b/wayland/tkWaylandInit.c
+@@ -1108,6 +1108,12 @@ TkWaylandShutdown(TCL_UNUSED(void *))
+      */
+     TkWaylandClipboardCleanup();
+ 
++    /*
++     * Posted menus and other popups: their objects go before the
++     * connection closes.
++     */
++    TkWaylandPopupDestroyAll();
++
+     if (wlIsInitialized) {
+         TkWlTerminate();
+         wlIsInitialized = 0;
+diff --git a/wayland/tkWaylandMenu.c b/wayland/tkWaylandMenu.c
+index db5d29e08..7c4edabfc 100644
+--- a/wayland/tkWaylandMenu.c
++++ b/wayland/tkWaylandMenu.c
+@@ -2246,11 +2246,16 @@ DrawMenuEntryIndicator(
+         bgColor = TkWlRGBA(255, 255, 255, 255);
+     }
+ 
+-    /* Draw the indicator with white background and no outline. */
+-    if (isCheck) {
+-        /* Checkbox - square with white background. */
++    /*
++     * The indicator: a white box (or circle) with a border in the color
++     * of the mark, so that an entry that is off still shows its box, as
++     * the sunken indicator of Tk on X11 does.  The border is on the half
++     * pixel, so that a 1 pixel stroke covers one row of pixels.
++     */
++    TkWlColor edgeColor = markColor;
+ 
+-        /* White background. */
++    edgeColor.a *= 0.6f;
++    if (isCheck) {
+         TkWlRBeginPath(rd);
+         TkWlRRect(rd,
+             left - size/2,
+@@ -2258,6 +2263,12 @@ DrawMenuEntryIndicator(
+             size, size);
+         TkWlRFillColor(rd, bgColor);
+         TkWlRFill(rd);
++        TkWlRBeginPath(rd);
++        TkWlRRect(rd, left - size/2 + 0.5f, top - size/2 + 0.5f,
++            size - 1.0f, size - 1.0f);
++        TkWlRStrokeWidth(rd, 1.0f);
++        TkWlRStrokeColor(rd, edgeColor);
++        TkWlRStroke(rd);
+ 
+         /* Draw check mark when selected. */
+         if (mePtr->entryFlags & ENTRY_SELECTED) {
+@@ -2281,11 +2292,15 @@ DrawMenuEntryIndicator(
+     } else if (isRadio) {
+         /* Radio button - circle with white background. */
+ 
+-        /* White background. */
+         TkWlRBeginPath(rd);
+         TkWlRCircle(rd, left, top, radius);
+         TkWlRFillColor(rd, bgColor);
+         TkWlRFill(rd);
++        TkWlRBeginPath(rd);
++        TkWlRCircle(rd, left, top, radius - 0.5f);
++        TkWlRStrokeWidth(rd, 1.0f);
++        TkWlRStrokeColor(rd, edgeColor);
++        TkWlRStroke(rd);
+ 
+         /* Draw center dot when selected. */
+         if (mePtr->entryFlags & ENTRY_SELECTED) {
+diff --git a/wayland/tkWaylandPopup.c b/wayland/tkWaylandPopup.c
+index 173cb4c03..9e87e2ba8 100644
+--- a/wayland/tkWaylandPopup.c
++++ b/wayland/tkWaylandPopup.c
+@@ -39,6 +39,8 @@
+ #include <wayland-client.h>
+ #include <wayland-util.h>
+ #include "xdg-shell-client-protocol.h"
++#include "viewporter-client-protocol.h"
++#include "tkWaylandDisplay.h"
+ #include <stdlib.h>
+ #include <string.h>
+ #include <stdio.h>
+@@ -99,6 +101,14 @@ struct TkWaylandPopup {
+     int                    height;
+     int                    x, y;
+ 
++    /*
++     * The scale of the parent window.  The buffer has bw x bh pixels,
++     * and the viewport (or the buffer scale) shows it at width x height.
++     */
++    float                  scale;
++    int                    bw, bh;
++    struct wp_viewport    *viewport;
++
+     /* State. */
+     int                    drawing;
+     TkWlWindow            *parentWin;
+@@ -136,8 +146,95 @@ struct TkWaylandPopup {
+     int                    dismissed;    /* 1 after popup_done. */
+     void                 (*doneProc)(void *clientData);
+     void                  *doneData;
++    TkWaylandPopup        *nextPtr;      /* Next in popupList. */
+ };
+ 
++/*
++ * All the popups that exist, so that the xdg roles of the children of a
++ * popup go first (xdg-shell destroys popups from the topmost down), and
++ * so that the shutdown releases the objects of the compositor.
++ */
++
++static TkWaylandPopup *popupList = NULL;
++
++static void		UnlinkAndFree(TkWaylandPopup *popup);
++
++
++/*
++ *----------------------------------------------------------------------
++ * PopupSetSize, PopupMakeViewport, PopupApplyScale --
++ *
++ *     A popup draws at the scale of its parent window, as the window
++ *     does, so that its text is as sharp.  With wp_viewporter the buffer
++ *     has the device pixels of the size and a viewport gives the size in
++ *     the surface.  Without it, the buffer scale is the scale rounded up
++ *     to an integer.
++ *----------------------------------------------------------------------
++ */
++
++static void
++PopupSetSize(
++    TkWaylandPopup *popup,
++    int width,
++    int height)
++{
++    float scale = 1.0f;
++
++    popup->width = width;
++    popup->height = height;
++    if (popup->parentWin) {
++	TkWlGetWindowContentScale(popup->parentWin, &scale, NULL);
++    }
++    if (!(scale >= 1.0f)) {
++	scale = 1.0f;
++    }
++    if (tkWl.viewporter == NULL) {
++	scale = ceilf(scale);
++    }
++    popup->scale = scale;
++    popup->bw = (int) ceilf(width * scale);
++    popup->bh = (int) ceilf(height * scale);
++    if (popup->bw < 1) {
++	popup->bw = 1;
++    }
++    if (popup->bh < 1) {
++	popup->bh = 1;
++    }
++
++    /*
++     * A buffer of 16384 x 16384 pixels has 1 GiB: the shm sizes stay
++     * inside an int.
++     */
++    if (popup->bw > 16384) {
++	popup->bw = 16384;
++    }
++    if (popup->bh > 16384) {
++	popup->bh = 16384;
++    }
++}
++
++static void
++PopupMakeViewport(
++    TkWaylandPopup *popup)
++{
++    if (popup->surface && tkWl.viewporter && popup->viewport == NULL) {
++	popup->viewport = wp_viewporter_get_viewport(tkWl.viewporter,
++		popup->surface);
++    }
++}
++
++static void
++PopupApplyScale(
++    TkWaylandPopup *popup)
++{
++    if (popup->viewport) {
++	wp_viewport_set_destination(popup->viewport, popup->width,
++		popup->height);
++    } else if (popup->surface) {
++	wl_surface_set_buffer_scale(popup->surface, (int) popup->scale);
++    }
++}
++
+ /* Global state for this module. */
+ static struct {
+     struct wl_compositor *compositor;
+@@ -637,6 +734,7 @@ TkWaylandPopupAttachBuffer(
+     }
+ 
+     /* Attach the buffer to the surface. */
++    PopupApplyScale(popup);
+     wl_surface_attach(popup->surface, buffer->buffer, 0, 0);
+     wl_surface_damage(popup->surface, 0, 0, popup->width, popup->height);
+     wl_surface_commit(popup->surface);
+@@ -824,11 +922,12 @@ TkWaylandSubsurfaceCreate(
+         DEBUG_LOG("TkWaylandSubsurfaceCreate: malloc failed");
+         return NULL;
+     }
++    popup->nextPtr = popupList;
++    popupList = popup;
+ 
+     popup->parentWin = parentWin;
+     popup->parentSurface = parentSurface;
+-    popup->width = width;
+-    popup->height = height;
++    PopupSetSize(popup, width, height);
+     popup->x = x;
+     popup->y = y;
+     popup->isSubsurface = 1;
+@@ -849,10 +948,10 @@ TkWaylandSubsurfaceCreate(
+     popup->drawShadow = 1;
+ 
+     /* Create the software renderer. */
+-    popup->renderer = TkWaylandPopupCreateRenderer(width, height);
++    popup->renderer = TkWaylandPopupCreateRenderer(popup->bw, popup->bh);
+     if (!popup->renderer) {
+         DEBUG_LOG("TkWaylandSubsurfaceCreate: failed to create renderer");
+-        free(popup);
++        UnlinkAndFree(popup);
+         return NULL;
+     }
+ 
+@@ -864,18 +963,22 @@ TkWaylandSubsurfaceCreate(
+     if (!popup->surface) {
+         DEBUG_LOG("TkWaylandSubsurfaceCreate: failed to create wl_surface");
+         TkWaylandPopupDestroyRenderer(popup->renderer);
+-        free(popup);
++        UnlinkAndFree(popup);
+         return NULL;
+     }
++    PopupMakeViewport(popup);
+ 
+     /* Create wl_subsurface. */
+     popup->subsurface = wl_subcompositor_get_subsurface(
+         popupGlobals.subcompositor, popup->surface, parentSurface);
+     if (!popup->subsurface) {
+         DEBUG_LOG("TkWaylandSubsurfaceCreate: failed to create subsurface");
++        if (popup->viewport) {
++            wp_viewport_destroy(popup->viewport);
++        }
+         wl_surface_destroy(popup->surface);
+         TkWaylandPopupDestroyRenderer(popup->renderer);
+-        free(popup);
++        UnlinkAndFree(popup);
+         return NULL;
+     }
+ 
+@@ -890,13 +993,16 @@ TkWaylandSubsurfaceCreate(
+ 
+     /* Create SHM buffer. */
+     WlShmBuffer *buffer = TkWaylandPopupCreateShmBuffer(
+-        popupGlobals.shm, width, height);
++        popupGlobals.shm, popup->bw, popup->bh);
+     if (!buffer) {
+         DEBUG_LOG("TkWaylandSubsurfaceCreate: failed to create SHM buffer");
+         wl_subsurface_destroy(popup->subsurface);
++        if (popup->viewport) {
++            wp_viewport_destroy(popup->viewport);
++        }
+         wl_surface_destroy(popup->surface);
+         TkWaylandPopupDestroyRenderer(popup->renderer);
+-        free(popup);
++        UnlinkAndFree(popup);
+         return NULL;
+     }
+ 
+@@ -1181,6 +1287,18 @@ static void
+ DestroyXdgRole(
+     TkWaylandPopup *popup)
+ {
++    TkWaylandPopup *child;
++
++    /*
++     * The children go first.  They lose their role (they are not shown
++     * until they are posted again) and forget this popup.
++     */
++    for (child = popupList; child != NULL; child = child->nextPtr) {
++	if (child->parentPopup == popup) {
++	    DestroyXdgRole(child);
++	    child->parentPopup = NULL;
++	}
++    }
+     if (popup->xdgPopup) {
+ 	xdg_popup_destroy(popup->xdgPopup);
+ 	popup->xdgPopup = NULL;
+@@ -1267,10 +1385,11 @@ TkWaylandXdgPopupCreate(
+     if (!popup) {
+ 	return NULL;
+     }
++    popup->nextPtr = popupList;
++    popupList = popup;
+     popup->parentWin = parentWin;
+     popup->parentPopup = parentPopup;
+-    popup->width = width;
+-    popup->height = height;
++    PopupSetSize(popup, width, height);
+     popup->place = place;
+     popup->anchorX = anchorX;
+     popup->anchorY = anchorY;
+@@ -1285,26 +1404,30 @@ TkWaylandXdgPopupCreate(
+     popup->borderA = 255;
+     popup->drawShadow = 1;
+ 
+-    popup->renderer = TkWaylandPopupCreateRenderer(width, height);
++    popup->renderer = TkWaylandPopupCreateRenderer(popup->bw, popup->bh);
+     if (!popup->renderer) {
+-	free(popup);
++	UnlinkAndFree(popup);
+ 	return NULL;
+     }
+     TkWaylandPopupRendererClear(popup->renderer, 0, 0, 0, 0);
+     popup->surface = wl_compositor_create_surface(popupGlobals.compositor);
++    PopupMakeViewport(popup);
+     if (!popup->surface || !MakeXdgRole(popup)) {
+ 	DEBUG_LOG("TkWaylandXdgPopupCreate: no xdg_popup");
+ 	DestroyXdgRole(popup);
++	if (popup->viewport) {
++	    wp_viewport_destroy(popup->viewport);
++	}
+ 	if (popup->surface) {
+ 	    wl_surface_destroy(popup->surface);
+ 	}
+ 	TkWaylandPopupDestroyRenderer(popup->renderer);
+-	free(popup);
++	UnlinkAndFree(popup);
+ 	return TkWaylandSubsurfaceCreate(parentWin, x, y, width, height);
+     }
+     TkWlAddPopupSurface(popup->surface, parentWin, popup->x, popup->y);
+ 
+-    buffer = TkWaylandPopupCreateShmBuffer(popupGlobals.shm, width, height);
++    buffer = TkWaylandPopupCreateShmBuffer(popupGlobals.shm, popup->bw, popup->bh);
+     if (buffer) {
+ 	wl_list_insert(&popup->buffers, &buffer->link);
+ 	popup->buffer_count = 1;
+@@ -1437,14 +1560,55 @@ TkWaylandPopupDestroy(
+         if (popup->subsurface) {
+             wl_subsurface_destroy(popup->subsurface);
+         }
++        if (popup->viewport) {
++            wp_viewport_destroy(popup->viewport);
++        }
+         if (popup->surface) {
+             wl_surface_destroy(popup->surface);
+         }
+     }
++    popup->viewport = NULL;
+ 
+     popup->subsurface = NULL;
+     popup->surface = NULL;
+ 
++    UnlinkAndFree(popup);
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * UnlinkAndFree --
++ *
++ *	Removes a popup from popupList, makes its children forget it, and
++ *	frees it.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	Frees popup.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static void
++UnlinkAndFree(
++    TkWaylandPopup *popup)
++{
++    TkWaylandPopup **linkPtr, *child;
++
++    for (linkPtr = &popupList; *linkPtr; linkPtr = &(*linkPtr)->nextPtr) {
++	if (*linkPtr == popup) {
++	    *linkPtr = popup->nextPtr;
++	    break;
++	}
++    }
++    for (child = popupList; child != NULL; child = child->nextPtr) {
++	if (child->parentPopup == popup) {
++	    child->parentPopup = NULL;
++	}
++    }
+     free(popup);
+ }
+ 
+@@ -1499,7 +1663,8 @@ TkWaylandPopupBeginDraw(TkWaylandPopup *popup)
+             TkWlRGBA(0, 0, 0, 0));
+     TkWlRBindTarget(popup->renderer->vg, popup->renderer->target);
+     /* Begin the frame. */
+-    TkWlRBeginFrame(popup->renderer->vg, popup->width, popup->height, 1.0f);
++    TkWlRBeginFrame(popup->renderer->vg, popup->width, popup->height,
++	    popup->scale);
+     popup->drawing = 1;
+ 
+     return TCL_OK;
+@@ -1658,7 +1823,7 @@ TkWaylandPopupPruneBuffers(
+         if (b == keep || b == popup->current_buffer) {
+             continue;
+         }
+-        if (b->width == popup->width && b->height == popup->height) {
++        if (b->width == popup->bw && b->height == popup->bh) {
+             continue;
+         }
+         wl_list_remove(&b->link);
+@@ -1690,16 +1855,16 @@ TkWaylandPopupFlushPixels(
+     WlShmBuffer *buffer = NULL, *b;
+ 
+     wl_list_for_each(b, &popup->buffers, link) {
+-        if (!b->in_use && b->width == popup->width
+-                && b->height == popup->height) {
++        if (!b->in_use && b->width == popup->bw
++                && b->height == popup->bh) {
+             buffer = b;
+             break;
+         }
+     }
+ 
+     if (!buffer && popup->shm) {
+-        buffer = TkWaylandPopupCreateShmBuffer(popup->shm, popup->width,
+-                popup->height);
++        buffer = TkWaylandPopupCreateShmBuffer(popup->shm, popup->bw,
++                popup->bh);
+         if (buffer) {
+             wl_list_insert(&popup->buffers, &buffer->link);
+             popup->buffer_count++;
+@@ -1711,6 +1876,7 @@ TkWaylandPopupFlushPixels(
+ 
+         if (popup->surface
+ 		&& (!popup->xdgSurface || popup->configured)) {
++            PopupApplyScale(popup);
+             wl_surface_attach(popup->surface, buffer->buffer, 0, 0);
+             wl_surface_damage(popup->surface, 0, 0, popup->width,
+                     popup->height);
+@@ -1770,7 +1936,7 @@ TkWaylandPopupOverlayBorder(
+     TkWaylandPopup *popup)
+ {
+     SoftRenderer *r = popup->renderer;
+-    int w = popup->width, h = popup->height, i;
++    int w = r->width, h = r->height, i;
+     unsigned char *base = r->pixels;
+     size_t stride = (size_t) r->stride;
+ 
+@@ -1843,8 +2009,8 @@ TkWaylandPopupPresentPixels(
+         return;
+     }
+     r = popup->renderer;
+-    dw = popup->width;
+-    dh = popup->height;
++    dw = popup->bw;
++    dh = popup->bh;
+     if (r->width != dw || r->height != dh) {
+         return;                         /* Mid-resize; the next frame fits. */
+     }
+@@ -1926,7 +2092,7 @@ TkWaylandPopupEndDraw(TkWaylandPopup *popup)
+         /* Read the pixels, from the top row down. */
+         if (popup->renderer->pixels) {
+             TkWlRReadTarget(popup->renderer->vg, popup->renderer->target,
+-                    0, 0, popup->width, popup->height,
++                    0, 0, popup->bw, popup->bh,
+                     popup->renderer->pixels);
+         }
+ 
+@@ -2094,13 +2260,12 @@ TkWaylandSubsurfaceReconfigure(
+ 
+     popup->x = x;
+     popup->y = y;
+-    popup->width = width;
+-    popup->height = height;
++    PopupSetSize(popup, width, height);
+ 
+     /* Recreate renderer with new size. */
+     if (popup->renderer) {
+         TkWaylandPopupDestroyRenderer(popup->renderer);
+-        popup->renderer = TkWaylandPopupCreateRenderer(width, height);
++        popup->renderer = TkWaylandPopupCreateRenderer(popup->bw, popup->bh);
+         if (popup->renderer) {
+             TkWaylandPopupRendererClear(popup->renderer, 0, 0, 0, 0);
+         }
+@@ -2125,7 +2290,7 @@ TkWaylandSubsurfaceReconfigure(
+     /* Create a new buffer for the new size. */
+     if (popup->shm && width > 0 && height > 0) {
+         WlShmBuffer *buffer = TkWaylandPopupCreateShmBuffer(
+-            popup->shm, width, height);
++            popup->shm, popup->bw, popup->bh);
+         if (buffer) {
+             wl_list_insert(&popup->buffers, &buffer->link);
+             popup->buffer_count++;
+@@ -2150,22 +2315,43 @@ TkWaylandSubsurfaceReconfigure(
+  *
+  * TkWaylandPopupDestroyAll --
+  *
+- *     Destroy all popups (cleanup on shutdown).
++ *     Called by the shutdown before the connection to the compositor
++ *     closes.  Destroys the objects of the compositor of each popup, the
++ *     children first.  The popups themselves stay: the menus and the
++ *     windows that own them free them later.
+  *
+  * Results:
+  *     None.
+  *
+  * Side effects:
+- *     None.
++ *     Destroys the xdg roles, subsurfaces, viewports, and surfaces.
+  *----------------------------------------------------------------------
+  */
+ 
+ MODULE_SCOPE void
+ TkWaylandPopupDestroyAll(void)
+ {
+-    DEBUG_LOG("TkWaylandPopupDestroyAll called");
+-}
++    TkWaylandPopup *popup;
+ 
++    for (popup = popupList; popup != NULL; popup = popup->nextPtr) {
++	if (popup->surface) {
++	    TkWlRemovePopupSurface(popup->surface);
++	}
++	DestroyXdgRole(popup);
++	if (popup->subsurface) {
++	    wl_subsurface_destroy(popup->subsurface);
++	    popup->subsurface = NULL;
++	}
++	if (popup->viewport) {
++	    wp_viewport_destroy(popup->viewport);
++	    popup->viewport = NULL;
++	}
++	if (popup->surface) {
++	    wl_surface_destroy(popup->surface);
++	    popup->surface = NULL;
++	}
++    }
++}
+ /*
+  *---------------------------------------------------------------------------
+  *
+@@ -2193,13 +2379,12 @@ TkWaylandPopupResize(
+ 
+     DEBUG_LOG("TkWaylandPopupResize: resizing to %dx%d", width, height);
+ 
+-    popup->width = width;
+-    popup->height = height;
++    PopupSetSize(popup, width, height);
+ 
+     /* Recreate renderer with new size. */
+     if (popup->renderer) {
+         TkWaylandPopupDestroyRenderer(popup->renderer);
+-        popup->renderer = TkWaylandPopupCreateRenderer(width, height);
++        popup->renderer = TkWaylandPopupCreateRenderer(popup->bw, popup->bh);
+         if (popup->renderer) {
+             TkWaylandPopupRendererClear(popup->renderer, 0, 0, 0, 0);
+         }
+@@ -2212,7 +2397,7 @@ TkWaylandPopupResize(
+     /* Create a new buffer for the new size. */
+     if (popup->shm) {
+         WlShmBuffer *buffer = TkWaylandPopupCreateShmBuffer(
+-            popup->shm, width, height);
++            popup->shm, popup->bw, popup->bh);
+         if (buffer) {
+             wl_list_insert(&popup->buffers, &buffer->link);
+             popup->buffer_count++;
+diff --git a/wayland/tkWaylandRenderCPU.c b/wayland/tkWaylandRenderCPU.c
+index 917bb6690..75af340c4 100644
+--- a/wayland/tkWaylandRenderCPU.c
++++ b/wayland/tkWaylandRenderCPU.c
+@@ -1069,6 +1069,7 @@ typedef struct Raster {
+     const CPUBlend *blend;
+     const CPUPass *pass;
+     int bx0, by0, bx1, by1;	/* Box of the pixels written, if bx1 > bx0. */
++    int sy0, sy1;		/* Rows of the stencil written, if sy1 > sy0. */
+ } Raster;
+ 
+ static inline int
+@@ -1350,6 +1351,16 @@ Triangle(
+ 		    || (ra->pass->test == TEST_NOTEQUAL0 && *st == 0)) {
+ 		continue;
+ 	    }
++	    if (ra->pass->op != OP_KEEP) {
++		if (ra->sy1 <= ra->sy0) {
++		    ra->sy0 = y;
++		    ra->sy1 = y + 1;
++		} else if (y >= ra->sy1) {
++		    ra->sy1 = y + 1;
++		} else if (y < ra->sy0) {
++		    ra->sy0 = y;
++		}
++	    }
+ 	    switch (ra->pass->op) {
+ 	    case OP_WRAP:
+ 		*st = (unsigned char) (*st + (front ? 1 : -1));
+@@ -1437,6 +1448,7 @@ RunCall(
+     ra.c = c;
+     ra.s = s;
+     ra.bx0 = ra.by0 = ra.bx1 = ra.by1 = 0;
++    ra.sy0 = ra.sy1 = 0;
+     ra.blend = &call->blend;
+     ra.img = call->image ? FindImage(c, call->image) : NULL;
+     ra.frag = &c->frags[call->fragOffset];
+@@ -1504,6 +1516,18 @@ RunCall(
+     if (ra.bx1 > ra.bx0) {
+ 	AddDirty(s, ra.bx0, ra.by0, ra.bx1, ra.by1);
+     }
++
++    /*
++     * The passes of a draw leave the stencil at 0, as NanoVG needs, but
++     * only where all of them reach the same pixels.  A pixel that one
++     * pass skips (a discard of the shader) can keep a count, and the
++     * next draw then loses it.  Set the rows that the draw wrote to 0.
++     */
++
++    if (ra.sy1 > ra.sy0) {
++	memset(c->stencil + (size_t) ra.sy0 * s->width, 0,
++		(size_t) (ra.sy1 - ra.sy0) * s->width);
++    }
+ }
+ 
+ static void

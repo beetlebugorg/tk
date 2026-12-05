@@ -15,11 +15,11 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr16.html">← Previous: #16 OpenGL in one place</a><a rel="next" href="pr18.html">Next: #18 Keep running when IBus quits →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
 <nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
 <li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
 <li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
@@ -54,18 +54,13 @@
 
 <h2>What changes for a user</h2>
 <p class="user">Tk can draw without a graphics processor: set TK_WAYLAND_RENDERER=cpu.</p>
-<h2>What changes for a script</h2><h3>Choose the device, and the results</h3>
-<h4>Environment</h4>
-<pre class="code"><code>TK_WAYLAND_RENDERER=cpu wish app.tcl <span class="cm"># or gl</span>
+<h2>For scripts</h2><ul class="sklist" aria-label="New"><li><span class="sk sk-new">New</span> <code>TK_WAYLAND_RENDERER=gl|cpu</code>: an environment variable that selects how Tk draws.</li><li><span class="sk sk-new">New (tests only)</span> <code>TK_WAYLAND_DEBUG_SHADOW</code>: a debug variable for the CPU device.</li></ul><details><summary>The commands in detail</summary><h3>Choose the device, and the results</h3><h4>Environment</h4><pre class="code"><code>TK_WAYLAND_RENDERER=cpu wish app.tcl <span class="cm"># or gl</span>
 <span class="cm"># unset: GL, and CPU when EGL does not start</span>
-TK_WAYLAND_DEBUG_DAMAGE=1 <span class="cm"># same lines for both devices</span></code></pre>
-<h4>CI suites, one run with each device</h4>
-<div class="tw"><table><tr><th scope="col">Suite</th><th scope="col">GL</th><th scope="col">CPU</th></tr><tr><td>Classic, 9982 tests</td><td>9038 passed, 4 failed</td><td>9037 passed, 5 failed</td></tr><tr><td>Ttk, 2066 tests</td><td>2036 passed, 0 failed</td><td>2036 passed, 0 failed</td></tr></table></div>
-<h4>Speed</h4>
-<p>A busy redraw at 60 presents per second: 46% of a core on CPU, 43.5% with GL on llvmpipe.</p>
+TK_WAYLAND_DEBUG_DAMAGE=1 <span class="cm"># same lines for both devices</span></code></pre><h4>CI suites, one run with each device</h4><div class="tw"><table><tr><th scope="col">Suite</th><th scope="col">GL</th><th scope="col">CPU</th></tr><tr><td>Classic, 9982 tests</td><td>9038 passed, 4 failed</td><td>9037 passed, 5 failed</td></tr><tr><td>Ttk, 2066 tests</td><td>2036 passed, 0 failed</td><td>2036 passed, 0 failed</td></tr></table></div><h4>Speed</h4><p>A busy redraw at 60 presents per second: 46% of a core on CPU, 43.5% with GL on llvmpipe.</p></details>
 <section class="try" aria-labelledby="try17"><h2 id="try17">Test build</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr17">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr17/tcltk-uber-step-pr17-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr17/tcltk-uber-step-pr17-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr17/tcltk-uber-step-pr17-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr17/tcltk-uber-step-pr17-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr17/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: <span class="mono">TK_WAYLAND_RENDERER=cpu</span> <span class="mono">wayland/bin/wish</span>: the widget demo with no GPU.</p>
+<p><a class="dlb pt" href="../patches/line/10-pr17-wl-render-cpu.patch" download>Download the patch of #17 <span class="sz">(70 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/17">the conversation of #17</a>.</p></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
@@ -112,7 +107,7 @@ TK_WAYLAND_DEBUG_DAMAGE=1 <span class="cm"># same lines for both devices</span><
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr16.html">← Previous: #16 OpenGL in one place</a><a rel="next" href="pr18.html">Next: #18 Keep running when IBus quits →</a></nav>
 </main>
 <footer class="foot">
-<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
 </body>
 </html>

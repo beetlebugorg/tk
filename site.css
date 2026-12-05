@@ -156,6 +156,72 @@ details.rev { margin: 2rem 0 1rem; border-top: 1px solid var(--line); padding-to
 details.rev > summary { font-size: 1.3rem; font-weight: 700; cursor: pointer; }
 
 .hl.r .hlt { left: auto; right: -3px; text-align: right; }
+/* walkthrough */
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.wh { font-size: 1.6rem; margin-bottom: .2rem; }
+.tl { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); overflow-x: auto; padding: .6rem 0 .4rem; scrollbar-width: thin; }
+.tl ol { list-style: none; margin: 0; padding: 0 .5rem; display: flex; gap: 0; min-width: max-content; position: relative; }
+.tl ol::before { content: ""; position: absolute; left: 1.5rem; right: 1.5rem; top: 1.05rem; border-top: 2px solid var(--line); }
+.tl li { position: relative; }
+.dot { display: inline-flex; flex-direction: column; align-items: center; gap: .15rem; padding: .25rem .3rem; min-width: 2.4rem; text-decoration: none; color: var(--tx); border-radius: 6px; }
+.dot .sh { width: 1rem; height: 1rem; border-radius: 50%; background: var(--tag-stack); border: 2px solid var(--tag-stack); display: block; }
+.dot.t-need .sh { border-radius: 2px; transform: rotate(45deg) scale(.9); background: var(--tag-next); border-color: var(--tag-next); }
+.dot.t-wait .sh { background: var(--bg); border: 2px dashed var(--tag-base); }
+.dot.t-end .sh { width: 1.2rem; height: 1.2rem; background: var(--tx); border-color: var(--tx); }
+.dot .dn { font: 600 .8rem var(--mono); }
+.dot[aria-current] { background: var(--acc); color: #1b1b1b; }
+.dot[aria-current] .sh { box-shadow: 0 0 0 3px var(--bg); }
+.dot:hover .dn { text-decoration: underline; }
+.tlkey { font-size: .85rem; color: var(--mu); display: flex; flex-wrap: wrap; gap: .3rem .5rem; align-items: center; margin: .4rem 0 1rem; }
+.tlkey .dot { min-width: 0; padding: 0 .1rem; display: inline-flex; }
+.wstep { padding: .5rem 0 1rem; }
+html.js .wstep[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) { html.js .wstep:not([hidden]) { animation: stepin .25s ease-out; } }
+@keyframes stepin { from { opacity: 0; transform: translateX(1.5rem); } to { opacity: 1; transform: none; } }
+.wstep h2 { font-size: 2.2rem; margin: .1rem 0 .5rem; line-height: 1.15; }
+.wstep h2:focus { outline: none; } .wstep h2:focus-visible { outline: 3px solid var(--acc); outline-offset: 4px; }
+.wstep .user { font-size: 1.25rem; max-width: 60ch; }
+.small { font-size: .92rem; color: var(--mu); }
+.sec a { color: var(--mu); }
+.dl { background: var(--card); border: 2px solid var(--acc); border-radius: 10px; padding: .3rem 1.1rem .7rem; margin: 1.5rem 0 1rem; }
+.dl h3 { margin: .6rem 0 .5rem; }
+.dlbs { list-style: none; padding: 0; margin: 0 0 .5rem; display: flex; flex-wrap: wrap; gap: .5rem; }
+.dlb { display: inline-block; padding: .55rem 1rem; border-radius: 8px; border: 2px solid var(--acc); font-weight: 700; text-decoration: none; color: var(--tx); background: var(--bg); }
+.dlb:hover { background: var(--acc); color: #1b1b1b; }
+.dlb.pick { background: var(--acc); color: #1b1b1b; }
+.dlb.pick::after { content: " ✓" / ", your platform"; }
+.how { margin: .4rem 0; max-width: 75ch; }
+.how code { font-size: .85em; word-break: break-all; }
+details.scr { margin: 1rem 0; } details.scr > summary { font-weight: 700; font-size: 1.15rem; cursor: pointer; }
+.bigs { display: flex; justify-content: space-between; gap: 1rem; margin: 2rem 0 .5rem; }
+.big { display: inline-flex; flex-direction: column; padding: .8rem 1.3rem; border-radius: 10px; border: 2px solid var(--line); background: var(--card); font-weight: 700; font-size: 1.15rem; text-decoration: none; color: var(--tx); min-width: 10rem; }
+.big.next { text-align: right; border-color: var(--acc); }
+.big .bn { font-weight: 400; font-size: .9rem; color: var(--mu); }
+.big:hover { border-color: var(--acc); }
+.side-btn { display: none; }
+@media (min-width: 1300px) {
+  html.js .side-btn:not([hidden]) { display: flex; position: fixed; top: 50%; transform: translateY(-50%); width: 3rem; height: 5rem; align-items: center; justify-content: center; font-size: 1.6rem; text-decoration: none; color: var(--tx); background: var(--card); border: 2px solid var(--line); border-radius: 10px; z-index: 4; }
+  .side-btn.prev { left: 1rem; } .side-btn.next { right: 1rem; border-color: var(--acc) !important; }
+}
+.zl { display: block; cursor: zoom-in; }
+figure.one img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+.side { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: .3rem; }
+.seplist { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .6rem; }
+.tip { position: fixed; z-index: 20; width: 17rem; background: var(--card); color: var(--tx); border: 2px solid var(--acc); border-radius: 10px; padding: .5rem .8rem; box-shadow: 0 6px 24px rgba(0,0,0,.25); font-size: .9rem; }
+.tip[hidden] { display: none; }
+.tip p { margin: .2rem 0; } .tip .tn { color: var(--mu); font-size: .8rem; } .tip .tt { font-weight: 700; font-size: 1rem; }
+.tip img { width: 100%; height: 7rem; object-fit: cover; object-position: top left; border-radius: 6px; border: 1px solid var(--line); }
+.tip .tk { color: var(--mu); font-size: .8rem; }
+.ptrow { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.dlb.pt { border-style: dashed; } .sz { font-weight: 400; font-size: .85em; }
+.order { border-left: 4px solid var(--acc); padding: .1rem 1rem; margin: 1rem 0; }
+.scr h3 { margin: 1.2rem 0 .4rem; }
+.sklist { list-style: none; padding: 0; margin: .3rem 0; } .sklist li { margin: .3rem 0; }
+.sk { display: inline-block; font-size: .78rem; font-weight: 700; padding: .05rem .5rem; border-radius: 99px; border: 2px solid currentColor; margin-right: .3rem; }
+.sk-new { color: #1d6b34; } .sk-upd { color: #1d4f91; } .sk-chg { color: #8a5a00; background: #fff4d6; }
+@media (prefers-color-scheme: dark) { .sk-new { color: #7fd99a; } .sk-upd { color: #9cc0ff; } .sk-chg { color: #f2b33d; background: transparent; } }
+.skbadge { font-size: .9rem; margin: .2rem 0 .6rem; }
+figure.one { max-width: 40rem; margin: 1rem 0; }
 
 /* Diagrams: the shared rules of the slides, scoped */
 .deck {

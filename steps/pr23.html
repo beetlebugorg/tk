@@ -15,11 +15,11 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr22.html">← Previous: #22 Modern look and colors</a><a rel="next" href="pr24.html">Next: #24 Clean scroll at scale →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
 <nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
 <li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
 <li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
@@ -54,19 +54,21 @@
 
 <h2>What changes for a user</h2>
 <p class="user">Menus are smaller, and a menu is as wide as its button.</p>
+<h2>For scripts</h2><ul class="sklist" aria-label="New"><li><span class="sk sk-new">New</span> <code>::tk::wayland::menuwidth</code>: an internal command of the menu scripts.</li></ul><ul class="sklist" aria-label="Changed, Waits for a TIP"><li><span class="sk sk-chg">Changed</span> On Wayland, a menu of a menubutton (direction below or flush) is as wide as the button.</li></ul><p class="skbadge">The changes above: <span class="badge b-wait">Waits for a TIP</span></p>
 <h2>Pictures: option menus and menu width</h2>
 <figure class="ba">
 <figcaption>Top: an option menu in the light scheme. Bottom: a menu in the dark scheme. GL device.</figcaption>
 <div class="bacol"><p class="balbl">Before</p>
-<img src="../img/pr23b-before.png" width="786" height="884" alt="Before: Option menus and a combobox list in light and dark, before and after" loading="lazy"></div>
+<a class="zl" href="../img/pr23b-before.png"><img src="../img/pr23b-before.png" width="786" height="884" alt="Before: Option menus and a combobox list in light and dark, before and after" loading="lazy"></a></div>
 <div class="bacol"><p class="balbl">After <span class="muted">· marked: As wide as its button; Smaller shadow, crisp edge</span></p>
-<div class="hlwrap"><img src="../img/pr23b-after.png" width="786" height="884" alt="After: Option menus and a combobox list in light and dark, before and after. Marked: As wide as its button; Smaller shadow, crisp edge." loading="lazy"><span class="hl" style="--d:0;left:5.85%;top:0.45%;width:73.79%;height:39.82%"><span class="hlt">As wide as its button</span></span><span class="hl b" style="--d:1;left:5.85%;top:52.04%;width:36.90%;height:28.51%"><span class="hlt">Smaller shadow, crisp edge</span></span></div></div>
+<div class="hlwrap"><a class="zl" href="../img/pr23b-after.png"><img src="../img/pr23b-after.png" width="786" height="884" alt="After: Option menus and a combobox list in light and dark, before and after. Marked: As wide as its button; Smaller shadow, crisp edge." loading="lazy"></a><span class="hl" style="--d:0;left:5.85%;top:0.45%;width:73.79%;height:39.82%"><span class="hlt">As wide as its button</span></span><span class="hl b" style="--d:1;left:5.85%;top:52.04%;width:36.90%;height:28.51%"><span class="hlt">Smaller shadow, crisp edge</span></span></div></div>
 <div class="zoom"><p class="balbl">Zoom ×3: As wide as its button</p>
-<img src="../img/pr23b-zoom.png" width="870" height="390" alt="After, 3 times larger: As wide as its button" loading="lazy"></div>
+<a class="zl" href="../img/pr23b-zoom.png"><img src="../img/pr23b-zoom.png" width="870" height="390" alt="After, 3 times larger: As wide as its button" loading="lazy"></a></div>
 </figure>
 <section class="try" aria-labelledby="try23"><h2 id="try23">Test build</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr23">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr23/tcltk-uber-step-pr23-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr23/tcltk-uber-step-pr23-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr23/tcltk-uber-step-pr23-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr23/tcltk-uber-step-pr23-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr23/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: Widget demo, an option menu: the menu is as wide as its button.</p>
+<p><a class="dlb pt" href="../patches/line/16-pr23-wl-menu-look.patch" download>Download the patch of #23 <span class="sz">(20 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/23">the conversation of #23</a>.</p></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
@@ -115,7 +117,7 @@
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr22.html">← Previous: #22 Modern look and colors</a><a rel="next" href="pr24.html">Next: #24 Clean scroll at scale →</a></nav>
 </main>
 <footer class="foot">
-<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
 </body>
 </html>

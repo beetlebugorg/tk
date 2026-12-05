@@ -1,0 +1,139 @@
+diff --git a/generic/tkImgListFormat.c b/generic/tkImgListFormat.c
+index f89a2f7dc..592968928 100644
+--- a/generic/tkImgListFormat.c
++++ b/generic/tkImgListFormat.c
+@@ -50,6 +50,24 @@
+ 
+ #define TK_PHOTO_MAX_COLOR_LENGTH 99
+ 
++/*
++ * A cache of the color names that ParseColorAsStandard parsed. On X11, the
++ * parse of a color name asks the X server and waits for the reply, so photo
++ * data with many color names makes many round trips. The cache keeps the
++ * red, green, and blue values of each name in one int. It belongs to one
++ * display, and it is cleared when it has COLOR_CACHE_SIZE entries.
++ */
++
++#define COLOR_CACHE_SIZE 1024
++
++typedef struct {
++    int initialized;		/* Non-zero when colorTable is ready. */
++    Display *display;		/* The display of the cached colors. */
++    Tcl_HashTable colorTable;	/* Maps a color name to its red, green, and
++				 * blue values. */
++} ThreadSpecificData;
++static Tcl_ThreadDataKey dataKey;
++
+ /*
+  * Symbols for the different formats of a color string.
+  */
+@@ -144,6 +162,7 @@ static int      ParseColorAsHex(Tcl_Interp *interp, const char *colorString,
+ 		    int colorStrLen, Display *display, Colormap colormap,
+ 		    unsigned char *redPtr, unsigned char *greenPtr,
+ 		    unsigned char *bluePtr, unsigned char *alphaPtr);
++static void     FreeColorCache(void *clientData);
+ static int      ParseColorAsStandard(Tcl_Interp *interp,
+ 		    const char *colorString, int colorStrLen,
+ 		    Display *display, Colormap colormap,
+@@ -1002,7 +1021,10 @@ ParseColorAsStandard(
+     char colorBuffer[TK_PHOTO_MAX_COLOR_LENGTH + 1];
+     double fracAlpha;
+     unsigned int suffixAlpha = 0;
+-    int i;
++    int i, isNew, rgb;
++    Tcl_HashEntry *hPtr = NULL;
++    ThreadSpecificData *tsdPtr = (ThreadSpecificData *)
++	    Tcl_GetThreadData(&dataKey, sizeof(ThreadSpecificData));
+ 
+     /*
+      * Split color data string in color and suffix parts
+@@ -1026,14 +1048,46 @@ ParseColorAsStandard(
+      * might return a color that does not exactly match the given name
+      * if the colormap is full. Also, we don't really want the color to be
+      * added to the colormap.
++     *
++     * A hex color is parsed with no request to the X server, so only color
++     * names go into the cache.
+      */
+ 
+-    if (TkParseColor(display, colormap, colorString, &parsedColor) == 0) {
+-	 Tcl_SetObjResult(interp, Tcl_ObjPrintf(
+-	    "invalid color name \"%s\"", specString));
+-	 Tcl_SetErrorCode(interp, "TK", "IMAGE", "PHOTO",
+-		 "INVALID_COLOR", (char *)NULL);
+-	 return TCL_ERROR;
++    if (colorString[0] != '#') {
++	if (!tsdPtr->initialized) {
++	    Tcl_InitHashTable(&tsdPtr->colorTable, TCL_STRING_KEYS);
++	    Tcl_CreateThreadExitHandler(FreeColorCache, NULL);
++	    tsdPtr->initialized = 1;
++	}
++	if (tsdPtr->display != display
++		|| tsdPtr->colorTable.numEntries >= COLOR_CACHE_SIZE) {
++	    Tcl_DeleteHashTable(&tsdPtr->colorTable);
++	    Tcl_InitHashTable(&tsdPtr->colorTable, TCL_STRING_KEYS);
++	    tsdPtr->display = display;
++	}
++	hPtr = Tcl_FindHashEntry(&tsdPtr->colorTable, colorString);
++	if (hPtr != NULL) {
++	    rgb = PTR2INT(Tcl_GetHashValue(hPtr));
++	    parsedColor.red = (unsigned short) (((rgb >> 16) & 0xFF) << 8);
++	    parsedColor.green = (unsigned short) (((rgb >> 8) & 0xFF) << 8);
++	    parsedColor.blue = (unsigned short) ((rgb & 0xFF) << 8);
++	}
++    }
++    if (hPtr == NULL) {
++	if (TkParseColor(display, colormap, colorString, &parsedColor) == 0) {
++	    Tcl_SetObjResult(interp, Tcl_ObjPrintf(
++		    "invalid color name \"%s\"", specString));
++	    Tcl_SetErrorCode(interp, "TK", "IMAGE", "PHOTO",
++		    "INVALID_COLOR", (char *)NULL);
++	    return TCL_ERROR;
++	}
++	if (colorString[0] != '#') {
++	    rgb = ((parsedColor.red >> 8) << 16) | ((parsedColor.green >> 8) << 8)
++		    | (parsedColor.blue >> 8);
++	    hPtr = Tcl_CreateHashEntry(&tsdPtr->colorTable, colorString,
++		    &isNew);
++	    Tcl_SetHashValue(hPtr, INT2PTR(rgb));
++	}
+     }
+ 
+     /*
+@@ -1099,6 +1153,36 @@ ParseColorAsStandard(
+ 
+     return TCL_OK;
+ }
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * FreeColorCache --
++ *
++ *      Frees the color name cache of ParseColorAsStandard when a thread
++ *      exits.
++ *
++ * Results:
++ *      None.
++ *
++ * Side effects:
++ *      The hash table of the cache is deleted.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static void
++FreeColorCache(
++    TCL_UNUSED(void *))
++{
++    ThreadSpecificData *tsdPtr = (ThreadSpecificData *)
++	    Tcl_GetThreadData(&dataKey, sizeof(ThreadSpecificData));
++
++    if (tsdPtr->initialized) {
++	Tcl_DeleteHashTable(&tsdPtr->colorTable);
++	tsdPtr->initialized = 0;
++    }
++}
+ 
+ /*
+  *----------------------------------------------------------------------

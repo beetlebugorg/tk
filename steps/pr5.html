@@ -15,11 +15,11 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr4.html">← Previous: #4 Off-screen copies</a><a rel="next" href="pr11.html">Next: #11 Redraw less →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
 <nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
 <li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
 <li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
@@ -54,13 +54,14 @@
 <p class="tag">Accessibility: Input methods</p>
 <h2>What changes for a user</h2>
 <p class="user">Typing with an input method, for example for Chinese or Japanese, uses the input method of the desktop.</p>
-<h2>What changes for a script</h2><h3>Protocol and events</h3><pre class="code"><code><span class="cm"># protocol: zwp_text_input_v3, version 1</span>
+<h2>For scripts</h2><p>No change for scripts.</p><details><summary>The commands in detail</summary><h3>Protocol and events</h3><pre class="code"><code><span class="cm"># protocol: zwp_text_input_v3, version 1</span>
 enable · set_cursor_rectangle · commit
 &lt;&lt;TkStartIMEMarkedText&gt;&gt; &lt;&lt;TkEndIMEMarkedText&gt;&gt;
-&lt;&lt;TkClearIMEMarkedText&gt;&gt;</code></pre>
+&lt;&lt;TkClearIMEMarkedText&gt;&gt;</code></pre></details>
 <section class="try" aria-labelledby="try5"><h2 id="try5">Test build</h2>
-<p>This step has no test build of its own. The test build of #12 has this change too: <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">download the test build of #12</a>.</p>
+<p>This step has no test build of its own. The test build of #12 has this change too: <a href="pr12.html#try12">the test build of #12</a>.</p>
 <p>What to try: Type in an entry of <span class="mono">wayland/bin/wish</span> with fcitx5 or ibus: the preedit shows at the cursor.</p>
+<p><a class="dlb pt" href="../patches/line/03-pr5-wl-text-input.patch" download>Download the patch of #5 <span class="sz">(66 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/5">the conversation of #5</a>.</p></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
@@ -93,7 +94,7 @@ enable · set_cursor_rectangle · commit
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr4.html">← Previous: #4 Off-screen copies</a><a rel="next" href="pr11.html">Next: #11 Redraw less →</a></nav>
 </main>
 <footer class="foot">
-<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
 </body>
 </html>

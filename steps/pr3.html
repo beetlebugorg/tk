@@ -15,11 +15,11 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><span></span><a rel="next" href="pr4.html">Next: #4 Off-screen copies →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
 <nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
 <li><a class="pill now" href="../steps/pr3.html" aria-current="page" title="Pixel tests">#3</a></li>
 <li><a class="pill todo" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
@@ -54,13 +54,14 @@
 
 <h2>What changes for a user</h2>
 <p class="user">Nothing changes for a user. Tests can now compare the pixels of a whole window.</p>
-<h2>What changes for a script</h2><h3>API: a test command</h3><pre class="code"><code><span class="cm"># testsnapshot window photo</span>
+<h2>For scripts</h2><ul class="sklist" aria-label="New"><li><span class="sk sk-new">New (tests only)</span> <code>testsnapshot</code>: a test command that takes the pixels of a window.</li></ul><details><summary>The commands in detail</summary><h3>API: a test command</h3><pre class="code"><code><span class="cm"># testsnapshot window photo</span>
 image create photo snap
 testsnapshot .f snap
-snap get 10 10  <span class="cm">;# red green blue</span></code></pre>
+snap get 10 10  <span class="cm">;# red green blue</span></code></pre></details>
 <section class="try" aria-labelledby="try3"><h2 id="try3">Test build</h2>
-<p>This step has no test build of its own. The test build of #12 has this change too: <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">download the test build of #12</a>.</p>
+<p>This step has no test build of its own. The test build of #12 has this change too: <a href="pr12.html#try12">the test build of #12</a>.</p>
 <p>What to try: <span class="mono">tktest</span> with <span class="mono">tests/snapshot.test</span>: 6 pixel tests.</p>
+<p><a class="dlb pt" href="../patches/line/01-pr3-wl-snapshot.patch" download>Download the patch of #3 <span class="sz">(9 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/3">the conversation of #3</a>.</p></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
@@ -87,7 +88,7 @@ snap get 10 10  <span class="cm">;# red green blue</span></code></pre>
 <nav class="prevnext" aria-label="Previous and next PR"><span></span><a rel="next" href="pr4.html">Next: #4 Off-screen copies →</a></nav>
 </main>
 <footer class="foot">
-<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
 </body>
 </html>

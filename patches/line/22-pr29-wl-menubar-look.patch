@@ -1,0 +1,174 @@
+diff --git a/wayland/tkWaylandMenu.c b/wayland/tkWaylandMenu.c
+index 1a086542c..2f52e5985 100644
+--- a/wayland/tkWaylandMenu.c
++++ b/wayland/tkWaylandMenu.c
+@@ -78,6 +78,24 @@ extern TkWlWindow *mainWlWindow;
+ #define MENU_SEP_INSET          8
+ #define MENU_SEP_HEIGHT         9
+ #define MenuIsPosted(menuPtr)   ((menuPtr)->menuType == MAIN_MENU)
++
++/*
++ * The modern menubar (MenubarModern): the same spacing scale.
++ *   MENUBAR_INSET  - space at the left of the first entry.
++ *   MENUBAR_PAD_X  - space at each side of the label of an entry.
++ *   MENUBAR_PAD_Y  - space above and below the label.
++ *   MENUBAR_FILL_Y - space above and below the fill of the active entry.
++ *   MENUBAR_RADIUS - radius of the fill of the active entry.
++ */
++#define MENUBAR_INSET           4
++#define MENUBAR_PAD_X           10
++#define MENUBAR_PAD_Y           6
++#define MENUBAR_FILL_Y          3
++#define MENUBAR_RADIUS          6
++#define MenubarModern(menuPtr) \
++    ((menuPtr)->menuType == MENUBAR && (menuPtr)->tkwin != NULL \
++	&& TkWlModernLook((menuPtr)->tkwin))
++#define MenubarPadX(menuPtr)    (MenubarModern(menuPtr) ? MENUBAR_PAD_X : 5)
+ #define MenuPad(menuPtr)        (MenuIsPosted(menuPtr) ? MENU_INSET : 0)
+ #define MenuPopupWidth(menuPtr) ((menuPtr)->totalWidth + 2 * MenuPad(menuPtr))
+ #define MenuPopupHeight(menuPtr) ((menuPtr)->totalHeight + 2 * MenuPad(menuPtr))
+@@ -788,7 +806,7 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
+         if (mePtr->type == SEPARATOR_ENTRY) {
+             mePtr->width = 10;
+         } else {
+-            mePtr->width = width + 10; /* Minimal padding. */
++            mePtr->width = width + 2 * MenubarPadX(menuPtr);
+         }
+ 
+         if (mePtr->type != SEPARATOR_ENTRY) {
+@@ -823,7 +841,7 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
+     }
+ 
+     /* Second pass: layout entries with distributed width. */
+-    x = borderWidth;
++    x = MenubarModern(menuPtr) ? MENUBAR_INSET : borderWidth;
+     y = 0;
+     int remCount = 0;
+ 
+@@ -843,7 +861,13 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
+         mePtr->entryFlags &= ~ENTRY_LAST_COLUMN;
+     }
+ 
+-    /* Use maxHeight for all entries. */
++    /*
++     * Use maxHeight for all entries.  The modern menubar has
++     * MENUBAR_PAD_Y above and below the text.
++     */
++    if (MenubarModern(menuPtr)) {
++        maxHeight = maxHeight - 2 + 2 * MENUBAR_PAD_Y - 2;
++    }
+     for (i = 0; i < menuPtr->numEntries; i++) {
+         mePtr = menuPtr->entries[i];
+         mePtr->height = maxHeight + 2;
+@@ -2150,6 +2174,17 @@ DrawMenuEntryBackground(
+      * corners, inside the inset of the menu), or when it has its own
+      * -background.
+      */
++    if (MenubarModern(menuPtr) && mePtr->borderPtr == NULL) {
++        /* The bar has its fill: the active entry is a round fill. */
++        if (mePtr->state == ENTRY_ACTIVE) {
++            TkWlRBeginPath(rd);
++            TkWlRRoundedRect(rd, x, y + MENUBAR_FILL_Y, width,
++                    height - 2 * MENUBAR_FILL_Y, MENUBAR_RADIUS);
++            TkWlRFillColor(rd, fillColor);
++            TkWlRFill(rd);
++        }
++        return;
++    }
+     if (MenuIsPosted(menuPtr)) {
+         if (mePtr->state == ENTRY_ACTIVE || mePtr->borderPtr != NULL) {
+             TkWlRBeginPath(rd);
+@@ -2641,7 +2676,7 @@ DrawMenuEntryLabel(
+     leftEdge = x + indicatorSpace + activeBorderWidth;
+ 
+     if (menuPtr->menuType == MENUBAR) {
+-        leftEdge += 5;
++        leftEdge += MenubarPadX(menuPtr);
+     }
+ 
+     /* Determine what to draw. */
+@@ -2900,7 +2935,7 @@ DrawMenuEntryLabel(
+             || !haveImage) {
+         int textY;
+ 
+-        if (menuPtr->menuType == MENUBAR) {
++        if (menuPtr->menuType == MENUBAR && !MenubarModern(menuPtr)) {
+             textY = y + fmPtr->ascent + 2;
+         } else {
+             textY = y + height / 2 + textYOffset
+@@ -2945,9 +2980,16 @@ DrawMenuEntryLabel(
+                     }
+                 }
+ 
+-                DrawMenuUnderline(menuPtr, mePtr, rd, tkfont, fmPtr,
+-                                  x + textXOffset, y + textYOffset,
+-                                  width, height, textColor);
++                /*
++                 * The modern menubar shows the mnemonics only while the
++                 * keyboard drives it (F10 or Alt).
++                 */
++                if (!MenubarModern(menuPtr)
++                        || menuKeyboardNavOwnerWinPtr != NULL) {
++                    DrawMenuUnderline(menuPtr, mePtr, rd, tkfont, fmPtr,
++                                      x + textXOffset, y + textYOffset,
++                                      width, height, textColor);
++                }
+             }
+         }
+     }
+@@ -3017,7 +3059,7 @@ DrawMenuUnderline(
+             leftEdge = x + mePtr->indicatorSpace + activeBorderWidth;
+ 
+             if (menuPtr->menuType == MENUBAR) {
+-                leftEdge += 5;
++                leftEdge += MenubarPadX(menuPtr);
+             }
+ 
+             ty = y + (height + fmPtr->ascent - fmPtr->descent) / 2;
+@@ -3764,6 +3806,8 @@ MenuDrawScrollIndicators(
+ MODULE_SCOPE void
+ TkWaylandMenuDismissAll(void)
+ {
++    TkMenu *barPtr = postingMenubar ? NULL : postedMenubarPtr;
++
+     DEBUG_LOG("TkWaylandMenuDismissAll called");
+ 
+     if (menuStackDepth > 0) {
+@@ -3783,9 +3827,19 @@ TkWaylandMenuDismissAll(void)
+      * ordinary tk_popup session (which never sets this) is a no-op since
+      * menuKeyboardNavOwnerWinPtr is NULL in that case.
+      */
+-    if (menuKeyboardNavOwnerWinPtr) {
++    /*
++     * A menubar entry that posts its menu closes the old menus first:
++     * the keyboard session goes on.
++     */
++    if (menuKeyboardNavOwnerWinPtr && !postingMenubar) {
+         TkSetFocusWin(menuKeyboardNavOwnerWinPtr, 0);
+         menuKeyboardNavOwnerWinPtr = NULL;
++
++        /* Draw the menubar again, without the underlines of the keys. */
++        if (barPtr != NULL && MenubarModern(barPtr)) {
++            Tcl_CancelIdleCall((Tcl_IdleProc *)TkpDisplayMenu, barPtr);
++            TkpDisplayMenu(barPtr);
++        }
+     }
+ }
+ 
+@@ -4600,7 +4654,15 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
+     TkWlRMoveTo(rd, 0, (float)menuH - 0.5f);
+     TkWlRLineTo(rd, (float)menuW, (float)menuH - 0.5f);
+     TkWlRStrokeWidth(rd, 1.0f);
+-    TkWlRStrokeColor(rd, TkWlRGB(180, 180, 180));
++    {
++        TkWlColor line = TkWlRGB(180, 180, 180);
++
++        if (MenubarModern(menuPtr)) {
++            TkWlModernColor(menuPtr->tkwin, "borderColor", "BorderColor",
++                    &line);
++        }
++        TkWlRStrokeColor(rd, line);
++    }
+     TkWlRStroke(rd);
+ 
+     TkWaylandPopupEndDraw(popup);

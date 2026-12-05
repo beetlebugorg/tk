@@ -15,11 +15,11 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr24.html">← Previous: #24 Clean scroll at scale</a><a rel="next" href="pr26.html">Next: #26 Start without the speech library →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
 <nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
 <li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
 <li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
@@ -54,32 +54,33 @@
 <p class="tag">Accessibility: Control borders</p>
 <h2>What changes for a user</h2>
 <p class="user">Buttons, entries, lists, and the other classic widgets get the modern look.</p>
-<h2>What changes for a script</h2><h3>API: option database</h3><pre class="code"><code>option add *modernLook 0   <span class="cm">;# the classic look</span>
+<h2>For scripts</h2><ul class="sklist" aria-label="New"><li><span class="sk sk-new">New</span> Option database names of the modern look: <code>modernLook</code>, <code>highContrast</code>, and the color names.</li></ul><ul class="sklist" aria-label="Updated"><li><span class="sk sk-upd">Updated</span> The man page <code>colorscheme.n</code> gets the section “Classic widgets”.</li></ul><ul class="sklist" aria-label="Changed, Needs a TIP"><li><span class="sk sk-chg">Changed</span> On Wayland with the theme <code>modern</code>, the classic widgets get the modern look and new default colors.</li></ul><p class="skbadge">The changes above: <span class="badge b-need">Needs a TIP</span></p><details><summary>The commands in detail</summary><h3>API: option database</h3><pre class="code"><code>option add *modernLook 0   <span class="cm">;# the classic look</span>
 <span class="cm"># tokens: surroundColor borderColor accentColor ringColor</span>
-<span class="cm">#   hoverColor fieldColor chevronColor thumbColor ...</span></code></pre>
+<span class="cm">#   hoverColor fieldColor chevronColor thumbColor ...</span></code></pre></details>
 <h2>Pictures: the gallery, before and after</h2>
 <figure class="ba">
 <figcaption>Buttons, check buttons, and lists of the widget gallery. Light scheme, GL device.</figcaption>
 <div class="bacol"><p class="balbl">Before</p>
-<img src="../img/pr25b-before.png" width="800" height="540" alt="Before: The widget gallery in light and dark, with the classic look on the left and the modern look on the right" loading="lazy"></div>
+<a class="zl" href="../img/pr25b-before.png"><img src="../img/pr25b-before.png" width="800" height="540" alt="Before: The widget gallery in light and dark, with the classic look on the left and the modern look on the right" loading="lazy"></a></div>
 <div class="bacol"><p class="balbl">After <span class="muted">· marked: Modern check boxes</span></p>
-<div class="hlwrap"><img src="../img/pr25b-after.png" width="800" height="540" alt="After: The widget gallery in light and dark, with the classic look on the left and the modern look on the right. Marked: Modern check boxes." loading="lazy"><span class="hl" style="--d:0;left:5.50%;top:33.33%;width:48.50%;height:28.15%"><span class="hlt">Modern check boxes</span></span></div></div>
+<div class="hlwrap"><a class="zl" href="../img/pr25b-after.png"><img src="../img/pr25b-after.png" width="800" height="540" alt="After: The widget gallery in light and dark, with the classic look on the left and the modern look on the right. Marked: Modern check boxes." loading="lazy"></a><span class="hl" style="--d:0;left:5.50%;top:33.33%;width:48.50%;height:28.15%"><span class="hlt">Modern check boxes</span></span></div></div>
 <div class="zoom"><p class="balbl">Zoom ×3: Modern check boxes</p>
-<img src="../img/pr25b-zoom.png" width="582" height="228" alt="After, 3 times larger: Modern check boxes" loading="lazy"></div>
+<a class="zl" href="../img/pr25b-zoom.png"><img src="../img/pr25b-zoom.png" width="582" height="228" alt="After, 3 times larger: Modern check boxes" loading="lazy"></a></div>
 </figure>
 <h3>The whole gallery window, before and after</h3>
 <figure class="ba">
 <figcaption>The whole gallery window. Light scheme, GL device.</figcaption>
 <div class="bacol"><p class="balbl">Before</p>
-<img src="../img/pr25c-before.png" width="1590" height="1792" alt="Before: The whole gallery window, before and after" loading="lazy"></div>
+<a class="zl" href="../img/pr25c-before.png"><img src="../img/pr25c-before.png" width="1590" height="1792" alt="Before: The whole gallery window, before and after" loading="lazy"></a></div>
 <div class="bacol"><p class="balbl">After <span class="muted">· marked: Thin scale</span></p>
-<div class="hlwrap"><img src="../img/pr25c-after.png" width="1592" height="1792" alt="After: The whole gallery window, before and after. Marked: Thin scale." loading="lazy"><span class="hl r" style="--d:0;left:48.99%;top:33.82%;width:48.99%;height:7.81%"><span class="hlt">Thin scale</span></span></div></div>
+<div class="hlwrap"><a class="zl" href="../img/pr25c-after.png"><img src="../img/pr25c-after.png" width="1592" height="1792" alt="After: The whole gallery window, before and after. Marked: Thin scale." loading="lazy"></a><span class="hl r" style="--d:0;left:48.99%;top:33.82%;width:48.99%;height:7.81%"><span class="hlt">Thin scale</span></span></div></div>
 <div class="zoom"><p class="balbl">Zoom ×3: Thin scale</p>
-<img src="../img/pr25c-zoom.png" width="618" height="180" alt="After, 3 times larger: Thin scale" loading="lazy"></div>
+<a class="zl" href="../img/pr25c-zoom.png"><img src="../img/pr25c-zoom.png" width="618" height="180" alt="After, 3 times larger: Thin scale" loading="lazy"></a></div>
 </figure>
 <section class="try" aria-labelledby="try25"><h2 id="try25">Test build</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr25">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr25/tcltk-uber-step-pr25-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr25/tcltk-uber-step-pr25-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr25/tcltk-uber-step-pr25-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr25/tcltk-uber-step-pr25-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr25/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line. <a href="../testing.html">How to use a test build</a>.</p>
 <p>What to try: Widget demo: buttons, entries, scales; compare with <span class="mono">option add *modernLook 0</span>.</p>
+<p><a class="dlb pt" href="../patches/line/18-pr25-wl-classic-look.patch" download>Download the patch of #25 <span class="sz">(55 KB)</span></a></p>
 <p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/25">the conversation of #25</a>.</p></section>
 <details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
@@ -130,7 +131,7 @@
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr24.html">← Previous: #24 Clean scroll at scale</a><a rel="next" href="pr26.html">Next: #26 Start without the speech library →</a></nav>
 </main>
 <footer class="foot">
-<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
 </body>
 </html>

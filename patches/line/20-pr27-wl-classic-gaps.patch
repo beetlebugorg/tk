@@ -1,0 +1,917 @@
+diff --git a/doc/canvas.n b/doc/canvas.n
+index 986ad2a88..adce5a1fe 100644
+--- a/doc/canvas.n
++++ b/doc/canvas.n
+@@ -2118,6 +2118,13 @@ Tk's canvas widget is a blatant ripoff of ideas from Joel Bartlett's
+ environment and preceded canvases by a year or two. Its simple
+ mechanisms for placing and animating graphical objects inspired the
+ functions of canvases.
++.SH "PLATFORM NOTES"
++.PP
++On Wayland, while the ttk theme \fBmodern\fR is in use with a dark color
++scheme, a canvas with the default \fB\-background\fR draws a text or a line
++item with the default \fB\-fill\fR in the text color of the theme, not in
++black. The value of \fB\-fill\fR does not change: \fBitemcget\fR and
++\fBpostscript\fR give black. See \fBcolorscheme\fR(n).
+ .SH "SEE ALSO"
+ bind(n), font(n), image(n), scrollbar(n)
+ .SH KEYWORDS
+diff --git a/doc/checkbutton.n b/doc/checkbutton.n
+index d2eff9317..e9296687d 100644
+--- a/doc/checkbutton.n
++++ b/doc/checkbutton.n
+@@ -300,6 +300,14 @@ labelframe .lbl -text "Steps:"
+ pack .c1 .c2 .c3 -in .lbl
+ pack .lbl
+ .CE
++.SH "PLATFORM NOTES"
++.PP
++On Wayland, while the ttk theme \fBmodern\fR is in use, a checkbutton with
++\fB\-indicatoron\fR false and the default \fB\-offrelief\fR draws as a
++segment of a segmented control: a round box, with the accent color when it
++is selected. Buttons of the same class with no indicator that touch at the
++left or the right edge, with the same top and height, form one control. See
++\fBcolorscheme\fR(n).
+ .SH "SEE ALSO"
+ button(n), options(n), radiobutton(n), ttk::checkbutton(n)
+ .SH KEYWORDS
+diff --git a/doc/colorscheme.n b/doc/colorscheme.n
+index a808c264e..f4056450f 100644
+--- a/doc/colorscheme.n
++++ b/doc/colorscheme.n
+@@ -45,8 +45,9 @@ With no argument, returns the color scheme in use: \fBdark\fR or
+ With no argument, returns the contrast in use: \fBhigh\fR or
+ \fBnormal\fR. With an argument, uses that contrast. The high contrast sets
+ also give these cues: a bold label on the selected tab, a dashed edge on a
+-disabled button or field, an edge of 2 pixels on a pressed button, and an
+-edge on the trough of a progress bar.
++disabled button or field, an edge of 2 pixels on a pressed button, an edge
++on the trough of a progress bar, and a check mark and an edge of 2 pixels on
++the selected segment of a segmented control.
+ .TP
+ \fBttk::theme::modern::setAccent\fR ?\fIcolor\fR?
+ .
+@@ -97,6 +98,12 @@ The colors of the parts of the modern look.
+ A widget draws the classic way when its \fB\-relief\fR,
+ \fB\-borderwidth\fR, or \fB\-background\fR has a value other than the
+ default.
++.PP
++A check button or a radio button with \fB\-indicatoron\fR false draws as a
++segment of a segmented control. In the dark scheme, a canvas with the
++default background draws a text or a line item with the default
++\fB\-fill\fR in the text color of the theme. The value of \fB\-fill\fR
++does not change.
+ .SH ENVIRONMENT
+ .PP
+ These variables have an effect only on Wayland.
+diff --git a/doc/radiobutton.n b/doc/radiobutton.n
+index 229c1401d..8be95dd71 100644
+--- a/doc/radiobutton.n
++++ b/doc/radiobutton.n
+@@ -264,6 +264,14 @@ actions occur:  the radiobutton is completely non-responsive.
+ .PP
+ The behavior of radiobuttons can be changed by defining new bindings for
+ individual widgets or by redefining the class bindings.
++.SH "PLATFORM NOTES"
++.PP
++On Wayland, while the ttk theme \fBmodern\fR is in use, a radiobutton with
++\fB\-indicatoron\fR false and the default \fB\-offrelief\fR draws as a
++segment of a segmented control: a round box, with the accent color when it
++is selected. Buttons of the same class with no indicator that touch at the
++left or the right edge, with the same top and height, form one control. See
++\fBcolorscheme\fR(n).
+ .SH "SEE ALSO"
+ checkbutton(n), labelframe(n), listbox(n), options(n), scale(n),
+ ttk::radiobutton(n)
+diff --git a/generic/tkCanvLine.c b/generic/tkCanvLine.c
+index e52fbf573..86bdcddf3 100644
+--- a/generic/tkCanvLine.c
++++ b/generic/tkCanvLine.c
+@@ -330,6 +330,7 @@ CreateLine(
+     if (LineCoords(interp, canvas, itemPtr, i, objv) != TCL_OK) {
+ 	goto error;
+     }
++    itemPtr->redraw_flags |= TK_ITEM_DEFAULT_FILL;
+     if (ConfigureLine(interp, canvas, itemPtr, objc-i, objv+i, 0) == TCL_OK) {
+ 	return TCL_OK;
+     }
+@@ -488,6 +489,7 @@ ConfigureLine(
+ 	    objv, linePtr, flags)) {
+ 	return TCL_ERROR;
+     }
++    TkCanvNoteFill(itemPtr, objc, objv);
+ 
+     /*
+      * A few of the options require additional processing, such as graphics
+@@ -851,6 +853,8 @@ DisplayLine(
+     double linewidth;
+     Tcl_Size numPoints;
+     Tk_State state = itemPtr->state;
++    unsigned long defaultPixel;
++    int defaultFill;
+ 
+     if (!linePtr->numPoints || (linePtr->outline.gc == NULL)) {
+ 	return;
+@@ -908,6 +912,25 @@ DisplayLine(
+ 	Tk_CanvasSetOffset(canvas, linePtr->arrowGC,
+ 		&linePtr->outline.tsoffset);
+     }
++
++    /*
++     * A line with the default -fill, in its normal color, can get the
++     * default color of the platform.  The GCs are shared: give them their
++     * color again at the end.
++     */
++
++    defaultFill = linePtr->outline.color != NULL
++	    && !((Canvas(canvas)->currentItemPtr == itemPtr
++	    && linePtr->outline.activeColor != NULL)
++	    || (state == TK_STATE_DISABLED
++	    && linePtr->outline.disabledColor != NULL))
++	    && TkCanvDefaultFill(canvas, itemPtr, &defaultPixel);
++    if (defaultFill) {
++	XSetForeground(display, linePtr->outline.gc, defaultPixel);
++	if (linePtr->arrowGC != NULL) {
++	    XSetForeground(display, linePtr->arrowGC, defaultPixel);
++	}
++    }
+     if (numPoints > 1) {
+ 	XDrawLines(display, drawable, linePtr->outline.gc, pointPtr, (int)numPoints,
+ 		CoordModeOrigin);
+@@ -940,6 +963,14 @@ DisplayLine(
+     if (Tk_ResetOutlineGC(canvas, itemPtr, &linePtr->outline)) {
+ 	XSetTSOrigin(display, linePtr->arrowGC, 0, 0);
+     }
++    if (defaultFill) {
++	XSetForeground(display, linePtr->outline.gc,
++		linePtr->outline.color->pixel);
++	if (linePtr->arrowGC != NULL) {
++	    XSetForeground(display, linePtr->arrowGC,
++		    linePtr->outline.color->pixel);
++	}
++    }
+ }
+ 
+ /*
+diff --git a/generic/tkCanvText.c b/generic/tkCanvText.c
+index f2e320fb2..dfb2ac7ad 100644
+--- a/generic/tkCanvText.c
++++ b/generic/tkCanvText.c
+@@ -375,6 +375,7 @@ CreateText(
+     if ((TextCoords(interp, canvas, itemPtr, i, objv) != TCL_OK)) {
+ 	goto error;
+     }
++    itemPtr->redraw_flags |= TK_ITEM_DEFAULT_FILL;
+     if (ConfigureText(interp, canvas, itemPtr, objc-i, objv+i, 0) == TCL_OK) {
+ 	return TCL_OK;
+     }
+@@ -493,6 +494,7 @@ ConfigureText(
+ 	    objv, textPtr, flags)) {
+ 	return TCL_ERROR;
+     }
++    TkCanvNoteFill(itemPtr, objc, objv);
+ 
+     /*
+      * A few of the options require additional processing, such as graphics
+@@ -882,6 +884,8 @@ DisplayCanvText(
+     short drawableX, drawableY;
+     Pixmap stipple;
+     Tk_State state = itemPtr->state;
++    unsigned long defaultPixel;
++    int defaultFill;
+ 
+     textPtr = (TextItem *) itemPtr;
+     textInfoPtr = textPtr->textInfoPtr;
+@@ -904,6 +908,20 @@ DisplayCanvText(
+ 	return;
+     }
+ 
++    /*
++     * A text with the default -fill, in its normal color, can get the
++     * default color of the platform.  The GC is shared: give it its color
++     * again at the end.
++     */
++
++    defaultFill = !((Canvas(canvas)->currentItemPtr == itemPtr
++	    && textPtr->activeColor != NULL)
++	    || (state == TK_STATE_DISABLED && textPtr->disabledColor != NULL))
++	    && TkCanvDefaultFill(canvas, itemPtr, &defaultPixel);
++    if (defaultFill) {
++	XSetForeground(display, textPtr->gc, defaultPixel);
++    }
++
+     /*
+      * If we're stippling, then modify the stipple offset in the GC. Be sure
+      * to reset the offset when done, since the GC is supposed to be
+@@ -1066,6 +1084,9 @@ DisplayCanvText(
+     if (stipple != None) {
+ 	XSetTSOrigin(display, textPtr->gc, 0, 0);
+     }
++    if (defaultFill) {
++	XSetForeground(display, textPtr->gc, textPtr->color->pixel);
++    }
+ }
+ 
+ /*
+diff --git a/generic/tkCanvUtil.c b/generic/tkCanvUtil.c
+index 0aa61e654..49a85462e 100644
+--- a/generic/tkCanvUtil.c
++++ b/generic/tkCanvUtil.c
+@@ -1911,10 +1911,104 @@ TkRotatePoint(
+     *yPtr = originY - x * sine + y * cosine;
+ }
+ 
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkCanvNoteFill --
++ *
++ *	Clears the flag TK_ITEM_DEFAULT_FILL of a text or a line item when
++ *	the options OBJV (pairs of a name and a value) set -fill.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	Can change the redraw_flags of the item.
++ *
++ *----------------------------------------------------------------------
++ */
++
++void
++TkCanvNoteFill(
++    Tk_Item *itemPtr,
++    Tcl_Size objc,
++    Tcl_Obj *const objv[])
++{
++    Tcl_Size i;
++
++    for (i = 0; i < objc; i += 2) {
++	Tcl_Size length;
++	const char *name = Tcl_GetStringFromObj(objv[i], &length);
++
++	if (length >= 2 && strncmp(name, "-fill", length) == 0) {
++	    itemPtr->redraw_flags &= ~TK_ITEM_DEFAULT_FILL;
++	    return;
++	}
++    }
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkCanvDefaultFill --
++ *
++ *	Tells if a text or a line item with the default -fill gets the
++ *	default color of the platform, and which.
++ *
++ * Results:
++ *	1 and the pixel in *pixelPtr when the item has the default -fill and
++ *	the platform has a color for it, else 0.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkCanvDefaultFill(
++    Tk_Canvas canvas,
++    Tk_Item *itemPtr,
++    unsigned long *pixelPtr)
++{
++    if (!(itemPtr->redraw_flags & TK_ITEM_DEFAULT_FILL)) {
++	return 0;
++    }
++    return TkpCanvasDefaultFill(canvas, pixelPtr);
++}
++
++#ifndef TK_USE_WAYLAND
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkpCanvasDefaultFill --
++ *
++ *	The default color of a text or a line item with the default -fill.
++ *	This default gives none: the item has the color of its -fill.
++ *
++ * Results:
++ *	0.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkpCanvasDefaultFill(
++    TCL_UNUSED(Tk_Canvas),
++    TCL_UNUSED(unsigned long *))
++{
++    return 0;
++}
++#endif /* not TK_USE_WAYLAND */
++
+ /*
+  * Local Variables:
+  * mode: c
+  * c-basic-offset: 4
+  * fill-column: 78
+  * End:
+- */
++ */
+\ No newline at end of file
+diff --git a/generic/tkCanvas.h b/generic/tkCanvas.h
+index e98a40444..11ad26041 100644
+--- a/generic/tkCanvas.h
++++ b/generic/tkCanvas.h
+@@ -280,9 +280,15 @@ typedef struct TkCanvas {
+  *				are not yet registered using
+  *				Tk_CanvasEventuallyRedraw(). It should still
+  *				be done by the general canvas code.
++ * TK_ITEM_DEFAULT_FILL -	1 means that a text or a line item has the
++ *				default -fill: no script set it.  The platform
++ *				can draw such an item in its own default color
++ *				(TkpCanvasDefaultFill).  The value of the
++ *				option does not change.
+  */
+ 
+ #define FORCE_REDRAW		8
++#define TK_ITEM_DEFAULT_FILL	16
+ 
+ /*
+  * Canvas-related functions that are shared among Tk modules but not exported
+@@ -294,6 +300,12 @@ MODULE_SCOPE int	TkCanvPostscriptObjCmd(TkCanvas *canvasPtr,
+ MODULE_SCOPE Tcl_Size	TkCanvTranslatePath(TkCanvas *canvPtr,
+ 			    Tcl_Size numVertex, double *coordPtr, int closed,
+ 			    XPoint *outPtr);
++MODULE_SCOPE void	TkCanvNoteFill(Tk_Item *itemPtr, Tcl_Size objc,
++			    Tcl_Obj *const objv[]);
++MODULE_SCOPE int	TkCanvDefaultFill(Tk_Canvas canvas, Tk_Item *itemPtr,
++			    unsigned long *pixelPtr);
++MODULE_SCOPE int	TkpCanvasDefaultFill(Tk_Canvas canvas,
++			    unsigned long *pixelPtr);
+ 
+ /*
+  * Clamp a coordinate before converting it to an int for the bounding box of
+diff --git a/library/ttk/modernTheme.tcl b/library/ttk/modernTheme.tcl
+index 692c3ef6c..c806caedd 100644
+--- a/library/ttk/modernTheme.tcl
++++ b/library/ttk/modernTheme.tcl
+@@ -729,6 +729,7 @@ proc ttk::theme::modern::Classic {} {
+ 	    *thumbHoverColor $c(thumbhover) \
+ 	    *trackColor $c(track) \
+ 	    *knobColor $c(knob) \
++	    *Canvas.foreground $c(fg) \
+ 	    *Menu.selectColor $c(fg) \
+ 	    *Scrollbar.background $c(thumb) \
+ 	    *Scrollbar.activeBackground $c(thumbhover) \
+diff --git a/tests/waylandTheme.test b/tests/waylandTheme.test
+index d09150828..fb991bbf9 100644
+--- a/tests/waylandTheme.test
++++ b/tests/waylandTheme.test
+@@ -11,6 +11,7 @@ namespace import -force tcltest::*
+ tcltest::loadTestedCommands
+ 
+ testConstraint wayland [expr {[tk windowingsystem] eq "wayland"}]
++testConstraint testsnapshot [llength [info commands testsnapshot]]
+ 
+ test waylandTheme-1.1 {modern is the default theme on Wayland} -constraints {
+     wayland
+@@ -234,7 +235,7 @@ test waylandTheme-4.1 {the focus ring shows after a key moves the focus} -constr
+     destroy .b
+ } -result {1 0}
+ 
+-test waylandTheme-5.1 {a posted menu: rows of the text height and 8 pixels} -constraints {
++test waylandTheme-5.1 {a posted menu: rows of the text height and 16 pixels} -constraints {
+     wayland
+ } -body {
+     menu .m -tearoff 0
+@@ -248,7 +249,7 @@ test waylandTheme-5.1 {a posted menu: rows of the text height and 8 pixels} -con
+     expr {$row - [font metrics [.m cget -font] -linespace]}
+ } -cleanup {
+     destroy .m
+-} -result 8
++} -result 16
+ 
+ test waylandTheme-5.2 {the menu of a menubutton is as wide as the button} -constraints {
+     wayland
+@@ -285,6 +286,96 @@ test waylandTheme-5.3 {menus and option menus take the modern look} -constraints
+     tk::colorscheme $saved
+ } -result {{#fffdfa} 1 1}
+ 
++test waylandTheme-6.1 {a canvas in the dark scheme draws lines and text with the default -fill in the text color} -constraints {
++    wayland testsnapshot
++} -setup {
++    set saved [tk::colorscheme]
++    tk::colorscheme dark
++    image create photo wt61
++    proc wt61Shot {} {
++	update
++	after 200 {set ::wt61Done 1}
++	vwait ::wt61Done
++	testsnapshot .wt61 wt61
++	list [wt61 get 30 10] [wt61 get 30 30]
++    }
++} -body {
++    canvas .wt61 -width 60 -height 40 -highlightthickness 0
++    pack .wt61
++    .wt61 create line 0 10 60 10 -width 6
++    .wt61 create line 0 30 60 30 -width 6 -fill red
++    .wt61 create text 10 10 -text -fill
++    set out [list [.wt61 itemcget 1 -fill] [.wt61 itemcget 2 -fill] \
++	    [.wt61 itemcget 3 -fill] [.wt61 itemcget 3 -text]]
++    lappend out {*}[wt61Shot]
++    tk::colorscheme light
++    lappend out {*}[wt61Shot]
++    join $out ,
++} -cleanup {
++    destroy .wt61
++    image delete wt61
++    rename wt61Shot {}
++    tk::colorscheme $saved
++    unset -nocomplain saved out ::wt61Done
++} -result {#000000,red,#000000,-fill,237 235 231,255 0 0,0 0 0,255 0 0}
++
++test waylandTheme-6.2 {a radio button with no indicator is a segment, unless -offrelief is set} -constraints {
++    wayland
++} -setup {
++    set v a
++} -body {
++    radiobutton .a -text Grid -variable v -value a -indicatoron 0
++    radiobutton .b -text Grid -variable v -value b -indicatoron 0 \
++	    -offrelief flat
++    option add *wt62.offRelief flat interactive
++    radiobutton .wt62 -text Grid -variable v -value c -indicatoron 0
++    list [expr {[winfo reqwidth .a] - [winfo reqwidth .b]}] \
++	    [expr {[winfo reqheight .a] - [winfo reqheight .b]}] \
++	    [expr {[winfo reqwidth .wt62] - [winfo reqwidth .b]}]
++} -cleanup {
++    destroy .a .b .wt62
++} -result {20 6 20}
++
++test waylandTheme-6.3 {a segmented control: the selected segment has the accent, the other the field color} -constraints {
++    wayland testsnapshot
++} -setup {
++    set saved [tk::colorscheme]
++    tk::colorscheme light
++    set v a
++    image create photo wt63
++} -body {
++    frame .wt63
++    radiobutton .wt63.a -text One -variable v -value a -indicatoron 0
++    radiobutton .wt63.b -text Two -variable v -value b -indicatoron 0
++    pack .wt63.a .wt63.b -side left
++    pack .wt63
++    update
++    after 200 {set ::wt63Done 1}
++    vwait ::wt63Done
++    testsnapshot .wt63 wt63
++    set h [winfo height .wt63.a]
++    set xb [expr {[winfo x .wt63.b] + 5}]
++    # The middle of the left side of each segment, outside the text.
++    set out {}
++    foreach {x name} [list 5 accentColor $xb fieldColor] {
++	set want [winfo rgb . [option get .wt63.a $name [string totitle $name]]]
++	set got [wt63 get $x [expr {$h / 2}]]
++	set ok 1
++	foreach g $got w $want {
++	    if {abs($g - $w / 257) > 2} {
++		set ok 0
++	    }
++	}
++	lappend out $ok
++    }
++    set out
++} -cleanup {
++    destroy .wt63
++    image delete wt63
++    tk::colorscheme $saved
++    unset -nocomplain saved v h xb out x name want got ok g w ::wt63Done
++} -result {1 1}
++
+ # Run BODY in a child process with the variables of the environment in ENV
+ # set (a dict; an empty value removes the variable), and give what it
+ # prints after "RESULT ".  The child has its own XDG_RUNTIME_DIR and no
+diff --git a/wayland/tkWaylandButton.c b/wayland/tkWaylandButton.c
+index f5dcb809b..ad89d089d 100644
+--- a/wayland/tkWaylandButton.c
++++ b/wayland/tkWaylandButton.c
+@@ -269,13 +269,17 @@ static void
+ DrawButtonText(
+     TkButton *butPtr,
+     int x,
+-    int y)
++    int y,
++    GC textGC)		/* The GC of the text, or NULL for the GC of the
++			 * state of the button. */
+ {
+     GC currentGC;
+     Drawable drawable = TkWaylandDrawableForTkWindow((TkWindow *) butPtr->tkwin);
+ 
+     /* Select appropriate GC based on button state. */
+-    if (butPtr->state == STATE_DISABLED && butPtr->disabledFg) {
++    if (textGC != NULL) {
++	currentGC = textGC;
++    } else if (butPtr->state == STATE_DISABLED && butPtr->disabledFg) {
+         currentGC = butPtr->disabledGC;
+     } else if (butPtr->state == STATE_ACTIVE &&
+ 	       !Tk_StrictMotif(butPtr->tkwin)) {
+@@ -309,10 +313,10 @@ DrawButtonText(
+  *
+  *      Tells if a button, a check button, or a radio button draws the
+  *      modern look: the option database asks for it, and the script did
+- *      not set -relief, -borderwidth, or -background.  A push button is
++ *      not set -relief, -borderwidth, or -background (or -offrelief, for a
++ *      check or radio button with no indicator).  A push button is
+  *      sunken while the pointer presses it: that is the pressed look, and
+- *      *pressedPtr is set.  A label, and a check or radio button with no
+- *      indicator, draw the classic way.
++ *      *pressedPtr is set.  A label draws the classic way.
+  *
+  * -------------------------------------------------------------------------
+  */
+@@ -328,8 +332,12 @@ ButtonModern(
+ 	    ? DEF_BUTTON_RELIEF : DEF_LABCHKRAD_RELIEF;
+ 
+     *pressedPtr = 0;
+-    if (butPtr->type == TYPE_LABEL || !TkWlModernLook(tkwin)
+-	    || (butPtr->type != TYPE_BUTTON && !butPtr->indicatorOn)) {
++    if (butPtr->type == TYPE_LABEL || !TkWlModernLook(tkwin)) {
++	return 0;
++    }
++    if (butPtr->type != TYPE_BUTTON && !butPtr->indicatorOn
++	    && !TkWlModernIsDefault(tkwin, Tk_NameOfRelief(butPtr->offRelief),
++		    "offRelief", "OffRelief", DEF_BUTTON_RELIEF)) {
+ 	return 0;
+     }
+     if (butPtr->type == TYPE_BUTTON && butPtr->relief == TK_RELIEF_SUNKEN) {
+@@ -354,6 +362,195 @@ ButtonModern(
+ 		    "Background", NULL);
+ }
+ 
++/*
++ * -------------------------------------------------------------------------
++ * SegmentNeighbor --
++ *
++ *      Finds the sibling of a check or radio button with no indicator that
++ *      is a segment of the same control: a mapped button of the same class,
++ *      also with no indicator, that touches the button on the left (SIDE
++ *      < 0) or on the right (SIDE > 0), with the same top and height.
++ *
++ * Results:
++ *      The button of the neighbor, or NULL.
++ *
++ * Side effects:
++ *      None.
++ *
++ * -------------------------------------------------------------------------
++ */
++
++#define SEGMENT_PAD_X	10	/* More space at each side of a segment. */
++#define SEGMENT_PAD_Y	3	/* More space above and below a segment. */
++#define SEGMENT_REACH	12	/* How far the box of a segment reaches past
++				 * a side with a neighbor. */
++#define SEGMENT_RADIUS	6.0f	/* The radius of the round ends. */
++#define SEGMENT_INSET	2	/* The space for the focus ring. */
++#define DIVIDER_MARGIN	6	/* The space above and below a divider. */
++
++static TkButton *
++SegmentNeighbor(
++    TkButton *butPtr,
++    int side)
++{
++    TkWindow *winPtr = (TkWindow *) butPtr->tkwin;
++    TkWindow *sib;
++
++    if (winPtr->parentPtr == NULL) {
++	return NULL;
++    }
++    for (sib = winPtr->parentPtr->childList; sib != NULL;
++	    sib = sib->nextPtr) {
++	TkButton *other;
++
++	if (sib == winPtr || !Tk_IsMapped(sib)
++		|| sib->classProcsPtr != winPtr->classProcsPtr
++		|| sib->instanceData == NULL
++		|| sib->changes.y != winPtr->changes.y
++		|| sib->changes.height != winPtr->changes.height) {
++	    continue;
++	}
++	other = (TkButton *) sib->instanceData;
++	if (other->type != butPtr->type || other->indicatorOn) {
++	    continue;
++	}
++	if (side < 0 && sib->changes.x + sib->changes.width
++		== winPtr->changes.x) {
++	    return other;
++	}
++	if (side > 0 && sib->changes.x
++		== winPtr->changes.x + winPtr->changes.width) {
++	    return other;
++	}
++    }
++    return NULL;
++}
++
++/*
++ * -------------------------------------------------------------------------
++ * SegmentSelected --
++ *
++ *      Tells if the segment on the left (SIDE < 0) or on the right of a
++ *      button is selected.
++ *
++ * Results:
++ *      1 when that neighbor (see SegmentNeighbor) is selected, else 0.
++ *
++ * Side effects:
++ *      None.
++ *
++ * -------------------------------------------------------------------------
++ */
++
++static int
++SegmentSelected(
++    TkButton *butPtr,
++    int side)
++{
++    TkButton *other = SegmentNeighbor(butPtr, side);
++
++    return other != NULL && (other->flags & SELECTED) != 0;
++}
++
++/*
++ * -------------------------------------------------------------------------
++ * DrawModernSegment --
++ *
++ *      Draws a check or radio button with no indicator as a segment of a
++ *      segmented control.  Buttons of this kind that touch in a row make
++ *      one round track: each one draws its part of the track, and the box
++ *      reaches past the sides that have a neighbor, so that only the two
++ *      ends are round.  A line in the border color divides two segments.
++ *      The selected segment has the accent fill, and the hover color
++ *      shows under the pointer.  In the high contrast set, the selected
++ *      segment also has a check mark before its label and an edge of 2
++ *      pixels.
++ *
++ * Results:
++ *      A GC for the text of a selected segment (in accentForeground), that
++ *      the caller frees, or NULL for the usual GC.
++ *
++ * -------------------------------------------------------------------------
++ */
++
++static GC
++DrawModernSegment(
++    TkButton *butPtr,
++    Drawable drawable)
++{
++    Tk_Window tkwin = butPtr->tkwin;
++    int w = Tk_Width(tkwin), h = Tk_Height(tkwin);
++    int left = SegmentNeighbor(butPtr, -1) != NULL;
++    int right = SegmentNeighbor(butPtr, 1) != NULL;
++    int selected = (butPtr->flags & SELECTED) != 0;
++    int bx = left ? -SEGMENT_REACH : 0;
++    int bw = w + (left ? SEGMENT_REACH : 0) + (right ? SEGMENT_REACH : 0);
++    TkWlColor fill, edge, ring, accent;
++    int hasEdge, hasRing = 0, hasAccent;
++    GC gc = NULL;
++
++    if (!TkWlModernColor(tkwin, "fieldColor", "FieldColor", &fill)) {
++	fill = TkWaylandXColorToColor(Tk_3DBorderColor(butPtr->normalBorder));
++    }
++    if (butPtr->state == STATE_ACTIVE && !selected) {
++	TkWlModernColor(tkwin, "hoverColor", "HoverColor", &fill);
++    }
++    hasEdge = TkWlModernColor(tkwin, "controlBorderColor",
++	    "ControlBorderColor", &edge);
++    hasAccent = TkWlModernColor(tkwin, "accentColor", "AccentColor",
++	    &accent);
++    if (butPtr->flags & GOT_FOCUS) {
++	hasRing = TkWlModernColor(tkwin, "ringColor", "RingColor", &ring);
++    }
++    TkWlModernBox(tkwin, drawable, bx, 0, bw, h, SEGMENT_INSET,
++	    SEGMENT_RADIUS, 1, &fill, hasEdge ? &edge : NULL, NULL);
++    if (selected && hasAccent) {
++	TkWlModernBox(tkwin, drawable, bx, 0, bw, h, SEGMENT_INSET,
++		SEGMENT_RADIUS, 0, &accent, &accent, NULL);
++    } else if (left && hasEdge && !SegmentSelected(butPtr, -1)) {
++	/* The line between this segment and the one on the left. */
++	TkWlModernFill(drawable, 0, DIVIDER_MARGIN, 1, h - 2 * DIVIDER_MARGIN,
++		0, &edge, NULL);
++    }
++    if (hasRing) {
++	TkWlModernBox(tkwin, drawable, bx, 0, bw, h, SEGMENT_INSET,
++		SEGMENT_RADIUS, 0, NULL, NULL, &ring);
++    } else if (selected && hasEdge && TkWlModernHighContrast(tkwin)) {
++	/* High contrast: a 2 pixel edge round the selected segment. */
++	TkWlModernBox(tkwin, drawable, bx, 0, bw, h, SEGMENT_INSET,
++		SEGMENT_RADIUS, 0, NULL, NULL, &edge);
++    }
++    if (selected && hasAccent && TkWlModernHighContrast(tkwin)) {
++	TkWlColor mark;
++
++	/* High contrast: a check mark before the label. */
++	if (TkWlModernColor(tkwin, "accentForeground", "AccentForeground",
++		&mark)) {
++	    TkWlModernMark(drawable, 2.0f, (h - 10) / 2.0f, 10.0f, 0, mark);
++	}
++    }
++    if (selected && hasAccent && butPtr->state != STATE_DISABLED) {
++	const char *fg = Tk_GetOption(tkwin, "accentForeground",
++		"AccentForeground");
++	XColor *color = fg ? Tk_GetColor(NULL, tkwin, fg) : NULL;
++
++	if (color != NULL) {
++	    XGCValues gcValues;
++
++	    gcValues.foreground = color->pixel;
++	    gcValues.background = Tk_3DBorderColor(
++		    butPtr->normalBorder)->pixel;
++	    gcValues.font = Tk_FontId(butPtr->tkfont);
++	    gcValues.graphics_exposures = False;
++	    gc = Tk_GetGC(tkwin,
++		    GCForeground | GCBackground | GCFont | GCGraphicsExposures,
++		    &gcValues);
++	    Tk_FreeColor(color);
++	}
++    }
++    return gc;
++}
++
+ /*
+  * -------------------------------------------------------------------------
+  * DrawModernIndicator --
+@@ -466,6 +663,7 @@ TkpDisplayButton(void *clientData)
+     int padX, padY, bd, hl;
+     int winWidth, winHeight;
+     int modern, pressed;
++    GC segTextGC = NULL;
+     Drawable drawable = TkWaylandDrawableForTkWindow((TkWindow *)tkwin);
+     winWidth = Tk_Width(tkwin);
+     winHeight = Tk_Height(tkwin);
+@@ -489,7 +687,10 @@ TkpDisplayButton(void *clientData)
+     Tk_Fill3DRectangle(tkwin, drawable, butPtr->normalBorder, 0, 0,
+ 		       winWidth, winHeight, 0, TK_RELIEF_FLAT);
+     modern = ButtonModern(butPtr, &pressed);
+-    if (modern && butPtr->type == TYPE_BUTTON) {
++    if (modern && butPtr->type != TYPE_BUTTON && !butPtr->indicatorOn) {
++	segTextGC = DrawModernSegment(butPtr, drawable);
++	relief = TK_RELIEF_FLAT;
++    } else if (modern && butPtr->type == TYPE_BUTTON) {
+ 	/*
+ 	 * The modern push button: a round fill with an edge.  The edge is in
+ 	 * the accent color under the pointer and while pressed, and the fill
+@@ -578,7 +779,7 @@ TkpDisplayButton(void *clientData)
+                         width, height, (butPtr->flags & SELECTED));
+ 
+         /* Draw text with offset. */
+-        DrawButtonText(butPtr, x + textXOffset, y + textYOffset);
++        DrawButtonText(butPtr, x + textXOffset, y + textYOffset, segTextGC);
+     }
+ 
+     /* Image only. */
+@@ -603,7 +804,7 @@ TkpDisplayButton(void *clientData)
+         x += butPtr->indicatorSpace;
+         ShiftByOffset(butPtr, relief, &x, &y,
+                       butPtr->textWidth, butPtr->textHeight);
+-        DrawButtonText(butPtr, x, y);
++        DrawButtonText(butPtr, x, y, segTextGC);
+     }
+ 
+     /* Draw indicator (check/radio button). */
+@@ -648,6 +849,9 @@ TkpDisplayButton(void *clientData)
+     }
+ 
+   indicatorDone:
++    if (segTextGC != NULL) {
++	Tk_FreeGC(butPtr->display, segTextGC);
++    }
+     if (modern) {
+ 	/* The modern look drew the border and the focus. */
+ 	return;
+@@ -907,6 +1111,23 @@ TkpComputeButtonGeometry(
+         width += 2;
+         height += 2;
+     }
++    if (butPtr->type >= TYPE_CHECK_BUTTON && !butPtr->indicatorOn) {
++	int pressed;
++
++	if (ButtonModern(butPtr, &pressed)) {
++	    /*
++	     * A segment of a segmented control: room for the round track
++	     * and space around the text.  A -width or -height of the script
++	     * stays exact.
++	     */
++	    if (butPtrWidth <= 0) {
++		width += 2 * SEGMENT_PAD_X;
++	    }
++	    if (butPtrHeight <= 0) {
++		height += 2 * SEGMENT_PAD_Y;
++	    }
++	}
++    }
+     Tk_GeometryRequest(butPtr->tkwin, (int) (width + butPtr->indicatorSpace
+             + 2 * butPtr->inset), (int) (height + 2 * butPtr->inset));
+     Tk_SetInternalBorder(butPtr->tkwin, butPtr->inset);
+diff --git a/wayland/tkWaylandMenu.c b/wayland/tkWaylandMenu.c
+index 2d6f049e0..a6d527efd 100644
+--- a/wayland/tkWaylandMenu.c
++++ b/wayland/tkWaylandMenu.c
+@@ -51,14 +51,14 @@ extern TkWlWindow *mainWlWindow;
+  *   MENU_PAD_RIGHT     - space right of the accelerator / cascade arrow /
+  *                        label.
+  */
+-#define MENU_PAD_LEFT           8
++#define MENU_PAD_LEFT           12
+ #define MENU_INDICATOR_GAP      8
+-#define MENU_ACCEL_GAP          16
+-#define MENU_PAD_RIGHT          8
++#define MENU_ACCEL_GAP          24
++#define MENU_PAD_RIGHT          12
+ 
+ /*
+  * The look of a posted menu (a MAIN_MENU in a popup).  The values come
+- * from one spacing scale: 2, 4, 8, 12, and 16 pixels.
++ * from one spacing scale: 2, 4, 8, 12, 16, and 24 pixels.
+  *   MENU_INSET      - space between the edge of the popup and the
+  *                     menu, on each side.  The fill of the active entry
+  *                     stays inside it, clear of the round corners.  The
+@@ -72,7 +72,7 @@ extern TkWlWindow *mainWlWindow;
+  *                     above and below it.
+  */
+ #define MENU_INSET              4
+-#define MENU_ITEM_PAD           4
++#define MENU_ITEM_PAD           8
+ #define MENU_RADIUS             4
+ #define MENU_ACTIVE_RADIUS      5
+ #define MENU_SEP_INSET          8
+diff --git a/wayland/tkWaylandModern.c b/wayland/tkWaylandModern.c
+index 61d14ed9b..6f961c351 100644
+--- a/wayland/tkWaylandModern.c
++++ b/wayland/tkWaylandModern.c
+@@ -31,6 +31,7 @@
+ 
+ #include "tkInt.h"
+ #include "tkEntry.h"
++#include "tkCanvas.h"
+ #include "default.h"
+ #include "tkWaylandInt.h"
+ 
+@@ -658,3 +659,53 @@ TkpDrawWidgetBorder(
+     }
+     return 0;
+ }
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkpCanvasDefaultFill --
++ *
++ *	The default color of a text or a line item with the default -fill
++ *	(black), in a canvas with the modern look and the default background.
++ *	A canvas with no -background gets the background of the theme: in
++ *	the dark scheme the item is then black on a dark canvas.  The text
++ *	color of the theme takes its place.  In the light scheme the item
++ *	stays black.  The canvas finds the color at each draw, so the item
++ *	follows a change of the scheme; -fill keeps its value.
++ *
++ * Results:
++ *	1 and the pixel of the color in *pixelPtr, or 0 for no color.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkpCanvasDefaultFill(
++    Tk_Canvas canvas,
++    unsigned long *pixelPtr)
++{
++    Tk_Window tkwin = Tk_CanvasTkwin(canvas);
++    TkCanvas *canvasPtr = (TkCanvas *) canvas;
++    const char *fg;
++    XColor *xc;
++    int dark;
++
++    if (!TkWlModernLook(tkwin) || canvasPtr->bgBorder == NULL
++	    || !TkWlModernIsDefault(tkwin,
++		    Tk_NameOf3DBorder(canvasPtr->bgBorder), "background",
++		    "Background", NULL)) {
++	return 0;
++    }
++    fg = Tk_GetOption(tkwin, "foreground", "Foreground");
++    if (fg == NULL || (xc = Tk_GetColor(NULL, tkwin, fg)) == NULL) {
++	return 0;
++    }
++    dark = (0.299 * xc->red + 0.587 * xc->green + 0.114 * xc->blue)
++	    > 0.5 * 65535;
++    *pixelPtr = xc->pixel;
++    Tk_FreeColor(xc);
++    return dark;
++}

@@ -1,0 +1,97 @@
+diff --git a/tests/waylandTheme.test b/tests/waylandTheme.test
+index fb991bbf9..349a0a57b 100644
+--- a/tests/waylandTheme.test
++++ b/tests/waylandTheme.test
+@@ -376,6 +376,56 @@ test waylandTheme-6.3 {a segmented control: the selected segment has the accent,
+     unset -nocomplain saved v h xb out x name want got ok g w ::wt63Done
+ } -result {1 1}
+ 
++# For each entry of a torn-off menu, finds the pixel inside the entry (not
++# on its edges) that differs most in luma from the background of the entry
++# (the color at its left edge).  Returns "dark" when that pixel is darker
++# than the background, else "light".
++proc entryInk {t} {
++    image create photo wtSnap
++    testsnapshot $t wtSnap
++    set out {}
++    set last [$t index end]
++    for {set i 1} {$i <= $last} {incr i} {
++	set y0 [$t yposition $i]
++	set y1 [expr {$i == $last ? [image height wtSnap]
++		: [$t yposition [expr {$i + 1}]]}]
++	lassign [wtSnap get 2 [expr {($y0 + $y1) / 2}]] r g b
++	set bg [expr {0.299*$r + 0.587*$g + 0.114*$b}]
++	set best 0
++	for {set y [expr {$y0 + 2}]} {$y < $y1 - 2} {incr y} {
++	    for {set x 4} {$x < [image width wtSnap] - 4} {incr x} {
++		lassign [wtSnap get $x $y] r g b
++		set d [expr {0.299*$r + 0.587*$g + 0.114*$b - $bg}]
++		if {abs($d) > abs($best)} {
++		    set best $d
++		}
++	    }
++	}
++	lappend out [expr {$best < 0 ? "dark" : "light"}]
++    }
++    image delete wtSnap
++    return $out
++}
++
++test waylandTheme-7.1 {the text of an entry with its own background shows in the dark scheme} -constraints {
++    wayland
++} -setup {
++    set saved [tk::colorscheme]
++    tk::colorscheme dark
++} -body {
++    menu .wt71 -tearoff 1
++    .wt71 add command -label "WWWWWWWW" -background yellow
++    .wt71 add command -label "WWWWWWWW" -background navy
++    set t [tk::TearOffMenu .wt71 10 10]
++    update
++    after 300
++    update
++    entryInk $t
++} -cleanup {
++    destroy .wt71 {*}[lsearch -all -inline [winfo children .] .tearoff*]
++    tk::colorscheme $saved
++} -result {dark light}
++
+ # Run BODY in a child process with the variables of the environment in ENV
+ # set (a dict; an empty value removes the variable), and give what it
+ # prints after "RESULT ".  The child has its own XDG_RUNTIME_DIR and no
+diff --git a/wayland/tkWaylandMenu.c b/wayland/tkWaylandMenu.c
+index 2f52e5985..6e99c69ae 100644
+--- a/wayland/tkWaylandMenu.c
++++ b/wayland/tkWaylandMenu.c
+@@ -2044,6 +2044,31 @@ TkpDrawMenuEntry(
+         if (fgX) {
+             textColor = TkWaylandXColorToColor(fgX);
+         }
++
++        /*
++         * An entry with its own -background and no -foreground: the text
++         * color of the menu can be light on a light background in the
++         * dark scheme (the colors of the menu demo).  Use a dark or a
++         * light text, whichever the background shows best.
++         */
++        if (mePtr->borderPtr != NULL && mePtr->fgPtr == NULL) {
++            Tk_3DBorder border = Tk_Get3DBorderFromObj(mePtr->menuPtr->tkwin,
++                    mePtr->borderPtr);
++            XColor *bgX = border ? Tk_3DBorderColor(border) : NULL;
++
++            if (bgX != NULL) {
++                double bgLuma = (0.299 * bgX->red + 0.587 * bgX->green
++                        + 0.114 * bgX->blue) / 65535.0;
++                double fgLuma = 0.299 * textColor.r + 0.587 * textColor.g
++                        + 0.114 * textColor.b;
++
++                if (bgLuma > 0.5 && fgLuma > 0.5) {
++                    textColor = TkWlRGBA(0x1f, 0x1f, 0x1f, 255);
++                } else if (bgLuma <= 0.5 && fgLuma <= 0.5) {
++                    textColor = TkWlRGBA(0xff, 0xff, 0xff, 255);
++                }
++            }
++        }
+     }
+ 
+     if (mePtr->state == ENTRY_DISABLED) {

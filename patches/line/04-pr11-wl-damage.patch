@@ -1,0 +1,463 @@
+diff --git a/tests/waylandDamage.test b/tests/waylandDamage.test
+new file mode 100644
+index 000000000..3e66f3748
+--- /dev/null
++++ b/tests/waylandDamage.test
+@@ -0,0 +1,134 @@
++# This file is a Tcl script to test the damage that the Wayland port reports
++# to EGL and to the compositor when it presents a window.  It runs a child
++# process and reads the damage lines of Tk and the wl_surface requests in
++# its output.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2; # needed in mode -singleproc 0
++
++# Load the main script main.tcl, which takes care of:
++# - setup for the application and the root window
++# - importing commands from the tcltest namespace
++# - loading of the testutils mechanism along with its utility procs
++# - loading of Tk specific test constraints (additionally to constraints
++#   provided by the package tcltest)
++source [file join [tcltest::configure -testdir] main.tcl]
++
++# The child shows a 300x200 frame and an entry.  For 1.5 s after it is
++# drawn, nothing changes (the idle phase).  Then the entry gets the focus.
++# After 0.5 s more, its insertion cursor blinks for 3 s (the blink phase).
++# The blink phase does not include the redraw for the change of focus.
++set damageScript {
++    frame .f -width 300 -height 200
++    entry .e
++    pack .f .e -fill x
++    update
++    after 500 {
++	puts stderr "TKMARK idle"
++	after 1500 {
++	    puts stderr "TKMARK focus"
++	    focus -force .e
++	    after 500 {
++		puts stderr "TKMARK blink"
++		after 3000 {puts stderr "TKMARK end"; exit}
++	    }
++	}
++    }
++}
++
++# Runs the child with TK_WAYLAND_DEBUG_DAMAGE and WAYLAND_DEBUG=client.  For
++# each phase, returns a dict with:
++#   swaps: for each swap, the damage in percent of the window, from the
++#	rectangles that Tk gives to EGL, or "full-" and the reason for a
++#	swap of the whole window.
++#   commits: for each wl_surface commit, the damage in percent of the
++#	window, from the wl_surface requests that EGL sends to the
++#	compositor.
++proc damageCounts {} {
++    set script [makeFile $::damageScript damage.tcl]
++    set ::env(WAYLAND_DEBUG) client
++    set ::env(TK_WAYLAND_DEBUG_DAMAGE) 1
++    try {
++	set out [exec [interpreter] $script 2>@1]
++    } finally {
++	unset ::env(WAYLAND_DEBUG) ::env(TK_WAYLAND_DEBUG_DAMAGE)
++	removeFile damage.tcl
++    }
++    set phase none
++    set area 1
++    set result {}
++    foreach line [split $out \n] {
++	if {[regexp {TKMARK (\w+)} $line -> phase]} {
++	    dict set result $phase {swaps {} commits {}}
++	    set damage 0
++	    continue
++	}
++	if {[regexp {tkWaylandDamage: (EGL [^,]*)} $line -> egl]} {
++	    dict set result egl [list $egl \
++		    {*}[regexp -all -inline {EGL_\w*damage\w*} $line]]
++	    continue
++	}
++	if {[regexp {tkWaylandDamage: (\d+)x(\d+)(.*)} $line -> w h rects]} {
++	    set area [expr {$w * $h}]
++	    if {$phase ni {idle blink}} {
++		continue
++	    }
++	    if {[lindex $rects 0] eq "full"} {
++		set p full-[lindex $rects 1]
++	    } else {
++		set p 0
++		foreach r $rects {
++		    lassign [split $r ,] x y rw rh
++		    set p [expr {max($p, round(100.0 * $rw * $rh / $area))}]
++		}
++	    }
++	    dict with result $phase {lappend swaps $p}
++	    continue
++	}
++	if {$phase ni {idle blink}} {
++	    continue
++	}
++	if {[regexp {\-> wl_surface#\d+\.commit\(\)} $line]} {
++	    dict with result $phase {lappend commits $damage}
++	    set damage 0
++	} elseif {[regexp {\-> wl_surface#\d+\.damage(?:_buffer)?\((-?\d+), (-?\d+), (\d+), (\d+)\)} \
++		$line -> x y w h]} {
++	    set p [expr {min(100, 100 * double($w) * $h / $area)}]
++	    set damage [expr {max($damage, round($p))}]
++	}
++    }
++    return $result
++}
++
++# The test checks the damage that Tk gives to EGL.  The damage that EGL
++# sends to the compositor depends on the EGL driver: the software driver of
++# Mesa damages the whole surface for each swap.  The test only prints it.
++test waylandDamage-1.1 {an idle window is not presented, and a blink damages a small part of the window} -constraints {
++    wayland
++} -body {
++    set counts [damageCounts]
++    puts "waylandDamage-1.1: $counts"
++    set swaps [dict get $counts blink swaps]
++    list [llength [dict get $counts idle swaps]] [expr {[llength $swaps] > 0}] \
++	[expr {[lsearch -glob $swaps full*] < 0
++	    && [tcl::mathfunc::max 0 {*}$swaps] < 25}]
++} -cleanup {
++    unset -nocomplain counts swaps
++} -result {0 1 1}
++
++#
++# CLEANUP
++#
++
++rename damageCounts {}
++unset damageScript
++cleanupTests
++return
++
++# Local variables:
++# mode: tcl
++# End:
+diff --git a/wayland/tkWaylandDraw.c b/wayland/tkWaylandDraw.c
+index e10751c42..fae912bbd 100644
+--- a/wayland/tkWaylandDraw.c
++++ b/wayland/tkWaylandDraw.c
+@@ -2294,12 +2294,16 @@ TkScrollWindow(
+      * BeginDraw/EndDraw display-proc path, so nothing will otherwise
+      * mark the toplevel dirty -- do that ourselves or the scrolled
+      * content won't reach the screen until something else happens to
+-     * trigger a present.
++     * trigger a present.  The damage is the source and the destination
++     * of the copy.
+      */
+     {
+         glfwTkInfo *infoPtr = glfwGetWindowUserPointer(glfwWindow);
+         if (infoPtr) {
+             infoPtr->flags |= TKWL_NEEDS_DISPLAY;
++            TkWaylandAddDamage(infoPtr, (int)offX + x + (dx < 0 ? dx : 0),
++                    (int)offY + y + (dy < 0 ? dy : 0),
++                    width + abs(dx), height + abs(dy));
+         }
+     }
+ 
+diff --git a/wayland/tkWaylandInit.c b/wayland/tkWaylandInit.c
+index 56091d2ff..5aa1db064 100644
+--- a/wayland/tkWaylandInit.c
++++ b/wayland/tkWaylandInit.c
+@@ -29,6 +29,7 @@
+ #include <GLFW/glfw3.h>
+ #define GLFW_EXPOSE_NATIVE_EGL
+ #include <GLFW/glfw3native.h>
++#include <EGL/eglext.h>
+ #include <wayland-egl.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -402,6 +403,207 @@ IsUnmappedEmptyRoot(TkWindow *winPtr)
+     return top->mainPtr && top == top->mainPtr->winPtr;
+ }
+ 
++/*
++ * ----------------------------------------------------------------------
++ *
++ * TkWaylandAddDamage --
++ *
++ *      Records that a rectangle of the backing store of a toplevel changed
++ *      since the last swap.  The next swap tells the compositor that only
++ *      these rectangles changed.  A rectangle inside one of the list is
++ *      not added.  When the list is full, its rectangles are merged into
++ *      their bounding box.
++ *
++ * Results:
++ *      None.
++ *
++ * Side effects:
++ *      Adds a rectangle, in window coordinates, to infoPtr->damage.
++ *
++ * ----------------------------------------------------------------------
++ */
++
++void
++TkWaylandAddDamage(
++    glfwTkInfo *infoPtr,
++    int x, int y,
++    int width, int height)
++{
++    XRectangle *r;
++    int i, x0, y0, x1, y1;
++
++    if (x < 0) {
++	width += x;
++	x = 0;
++    }
++    if (y < 0) {
++	height += y;
++	y = 0;
++    }
++    if (width <= 0 || height <= 0 || x > SHRT_MAX || y > SHRT_MAX) {
++	return;
++    }
++
++    /*
++     * Keep each box inside 0..SHRT_MAX, so that a merge of boxes (below)
++     * also has a size that fits in the unsigned short of XRectangle.
++     */
++    if (width > SHRT_MAX - x) {
++	width = SHRT_MAX - x;
++    }
++    if (height > SHRT_MAX - y) {
++	height = SHRT_MAX - y;
++    }
++    if (width <= 0 || height <= 0) {
++	return;
++    }
++    for (i = 0; i < infoPtr->damageCount; i++) {
++	r = &infoPtr->damage[i];
++	if (x >= r->x && y >= r->y && x + width <= r->x + r->width
++		&& y + height <= r->y + r->height) {
++	    return;
++	}
++    }
++    if (infoPtr->damageCount == TKWL_MAX_DAMAGE) {
++	r = infoPtr->damage;
++	x0 = r[0].x;
++	y0 = r[0].y;
++	x1 = r[0].x + r[0].width;
++	y1 = r[0].y + r[0].height;
++	for (i = 1; i < TKWL_MAX_DAMAGE; i++) {
++	    if (r[i].x < x0) x0 = r[i].x;
++	    if (r[i].y < y0) y0 = r[i].y;
++	    if (r[i].x + r[i].width > x1) x1 = r[i].x + r[i].width;
++	    if (r[i].y + r[i].height > y1) y1 = r[i].y + r[i].height;
++	}
++	r[0].x = (short) x0;
++	r[0].y = (short) y0;
++	r[0].width = (unsigned short) (x1 - x0);
++	r[0].height = (unsigned short) (y1 - y0);
++	infoPtr->damageCount = 1;
++    }
++    r = &infoPtr->damage[infoPtr->damageCount++];
++    r->x = (short) x;
++    r->y = (short) y;
++    r->width = (unsigned short) width;
++    r->height = (unsigned short) height;
++}
++
++/*
++ * ----------------------------------------------------------------------
++ *
++ * SwapBuffersWithDamage --
++ *
++ *      Swaps the buffers of a window, and tells the compositor which parts
++ *      of the window changed, with eglSwapBuffersWithDamageKHR (or the EXT
++ *      form) if EGL has it.  The back buffer has the full backing store, so
++ *      the damage only limits what the compositor draws again.  With no
++ *      recorded damage, or with no such EGL function, the whole window is
++ *      damaged, as glfwSwapBuffers does.
++ *
++ *      EGL rectangles are in framebuffer pixels, with the origin at the
++ *      bottom left.
++ *
++ *      The context of the window must be current.  The EGL display and
++ *      surface come from the current context, because glfwGetEGLSurface
++ *      gives EGL_NO_SURFACE for the window context on Wayland.
++ *
++ *      If the environment variable TK_WAYLAND_DEBUG_DAMAGE is set, each
++ *      swap writes one line to stderr: the framebuffer size and the
++ *      rectangles given to EGL, or "full" and the reason for a swap of the
++ *      whole window.  The first swap also writes the EGL vendor, version,
++ *      and extensions.
++ *      The test file waylandDamage.test reads these lines.
++ *
++ * Results:
++ *      None.
++ *
++ * Side effects:
++ *      Presents the back buffer.
++ *
++ * ----------------------------------------------------------------------
++ */
++
++static void
++SwapBuffersWithDamage(
++    GLFWwindow *glfwWindow,
++    glfwTkInfo *infoPtr,
++    int fbW, int fbH)
++{
++    static PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC swapWithDamage = NULL;
++    static int checked = 0;
++    static int debug = 0;
++    EGLDisplay eglDisplay = eglGetCurrentDisplay();
++    EGLSurface eglSurface = eglGetCurrentSurface(EGL_DRAW);
++    EGLint rects[4 * TKWL_MAX_DAMAGE];
++    float scale;
++    int i;
++
++    if (!checked && eglDisplay != EGL_NO_DISPLAY) {
++	const char *extensions = eglQueryString(eglDisplay, EGL_EXTENSIONS);
++
++	checked = 1;
++	debug = (getenv("TK_WAYLAND_DEBUG_DAMAGE") != NULL);
++	if (extensions
++		&& strstr(extensions, "EGL_KHR_swap_buffers_with_damage")) {
++	    swapWithDamage = (PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC)
++		    eglGetProcAddress("eglSwapBuffersWithDamageKHR");
++	} else if (extensions
++		&& strstr(extensions, "EGL_EXT_swap_buffers_with_damage")) {
++	    swapWithDamage = (PFNEGLSWAPBUFFERSWITHDAMAGEKHRPROC)
++		    eglGetProcAddress("eglSwapBuffersWithDamageEXT");
++	}
++	if (debug) {
++	    const char *vendor = eglQueryString(eglDisplay, EGL_VENDOR);
++	    const char *version = eglQueryString(eglDisplay, EGL_VERSION);
++
++	    fprintf(stderr, "tkWaylandDamage: EGL %s %s, extensions: %s\n",
++		    vendor ? vendor : "?", version ? version : "?",
++		    extensions ? extensions : "?");
++	}
++    }
++    if (!swapWithDamage || infoPtr->damageCount <= 0
++	    || eglSurface == EGL_NO_SURFACE || Tk_Width(infoPtr->winPtr) <= 0) {
++	if (debug) {
++	    fprintf(stderr, "tkWaylandDamage: %dx%d full %s\n", fbW, fbH,
++		    !swapWithDamage ? "noextension"
++		    : eglSurface == EGL_NO_SURFACE ? "nosurface" : "nodamage");
++	}
++	glfwSwapBuffers(glfwWindow);
++	return;
++    }
++    scale = (float) fbW / Tk_Width(infoPtr->winPtr);
++    for (i = 0; i < infoPtr->damageCount; i++) {
++	XRectangle *r = &infoPtr->damage[i];
++	int x0 = (int) floorf(r->x * scale);
++	int y0 = (int) floorf(r->y * scale);
++	int x1 = (int) ceilf((r->x + r->width) * scale);
++	int y1 = (int) ceilf((r->y + r->height) * scale);
++
++	if (x1 > fbW) x1 = fbW;
++	if (y1 > fbH) y1 = fbH;
++	rects[4 * i] = x0;
++	rects[4 * i + 1] = fbH - y1;
++	rects[4 * i + 2] = x1 > x0 ? x1 - x0 : 0;
++	rects[4 * i + 3] = y1 > y0 ? y1 - y0 : 0;
++    }
++    if (debug) {
++	fprintf(stderr, "tkWaylandDamage: %dx%d", fbW, fbH);
++	for (i = 0; i < infoPtr->damageCount; i++) {
++	    fprintf(stderr, " %d,%d,%d,%d", rects[4 * i], rects[4 * i + 1],
++		    rects[4 * i + 2], rects[4 * i + 3]);
++	}
++	fprintf(stderr, "\n");
++    }
++    if (!swapWithDamage(eglDisplay, eglSurface, rects,
++	    infoPtr->damageCount)) {
++	if (debug) {
++	    fprintf(stderr, "tkWaylandDamage: %dx%d full failed\n", fbW, fbH);
++	}
++	glfwSwapBuffers(glfwWindow);
++    }
++}
++
+ /*
+  * ----------------------------------------------------------------------
+  *
+@@ -450,7 +652,14 @@ static int renderFBO(
+     if (!glfwGetWindowAttrib(glfwWindow, GLFW_VISIBLE)) return 1;
+     static double lastSwap=0; double now=glfwGetTime();
+     if (!force && now-lastSwap<0.008) return 0;  /* throttled: caller keeps NEEDS_DISPLAY */
+-    glfwSwapBuffers(glfwWindow);
++    if (force || fbW != infoPtr->presentWidth
++	    || fbH != infoPtr->presentHeight) {
++	infoPtr->damageCount = 0;
++    }
++    SwapBuffersWithDamage(glfwWindow, infoPtr, fbW, fbH);
++    infoPtr->damageCount = 0;
++    infoPtr->presentWidth = fbW;
++    infoPtr->presentHeight = fbH;
+     lastSwap=glfwGetTime();
+     return 1;
+ }
+@@ -1659,6 +1868,30 @@ TkWaylandEndDraw(TkWaylandDrawingContext *dcPtr)
+ 
+     nvgRestore(dcPtr->vg);
+ 
++    /*
++     * Record the damage: the drawing is clipped to the bounds of the
++     * window, and to the rectangle of Tk_ClipDrawableToRect if there is
++     * one.
++     */
++
++    {
++	int dx = 0, dy = 0, dw = Tk_Width(winPtr), dh = Tk_Height(winPtr);
++	clipRect bounds = winPtr->privatePtr->boundsRect;
++	TkWindow *w;
++
++	if (bounds.w > 0 && bounds.h > 0) {
++	    dx = (int) bounds.x;
++	    dy = (int) bounds.y;
++	    dw = (int) bounds.w;
++	    dh = (int) bounds.h;
++	}
++	for (w = winPtr; !Tk_IsTopLevel(w); w = w->parentPtr) {
++	    dx += w->changes.x;
++	    dy += w->changes.y;
++	}
++	TkWaylandAddDamage(infoPtr, dx, dy, dw, dh);
++    }
++
+     /*
+      * Mark the toplevel as needing display unless the dontSwap flag was set
+      * by Tk_ClipDrawableToRect.  This triggers a call to glfwSwapBuffers.
+diff --git a/wayland/tkWaylandInt.h b/wayland/tkWaylandInt.h
+index 37d964d0f..7c9fbfb45 100644
+--- a/wayland/tkWaylandInt.h
++++ b/wayland/tkWaylandInt.h
+@@ -318,11 +318,20 @@ extern const char *const WmAttributeNames[];
+ #define TKWL_SHOWN               16	/* The window has been shown. */
+ #define TKWL_EARLY_EXPOSE_QUEUED (1 << 30)
+ 
++#define TKWL_MAX_DAMAGE 8	/* Rectangles in the damage of one present. */
++
+ typedef struct glfwTkInfo {
+     GLFWwindow *glfwWindow;
+     TkWindow *winPtr;
+     NVGcontext *vg;
+     unsigned int flags;
++    int damageCount;		/* Number of rectangles in damage. */
++    XRectangle damage[TKWL_MAX_DAMAGE];
++				/* Parts of the backing store that changed
++				 * since the last swap, in window
++				 * coordinates. */
++    int presentWidth;		/* Framebuffer size at the last swap. */
++    int presentHeight;
+     struct glfwTkInfo *nextPtr;
+ } glfwTkInfo;
+ 
+@@ -660,6 +669,8 @@ MODULE_SCOPE void TkWaylandQueueExposeEvent(TkWindow *winPtr, int x, int y,
+ MODULE_SCOPE TkWindow *	TkWaylandGetContainer(TkWindow *winPtr);
+ MODULE_SCOPE void TkWaylandWakeupGLFW(void);
+ MODULE_SCOPE void TkWaylandPresentWindow(GLFWwindow *glfwWindow);
++MODULE_SCOPE void TkWaylandAddDamage(glfwTkInfo *infoPtr, int x, int y,
++			int width, int height);
+ MODULE_SCOPE int TkWaylandDisplayAllWindows(void);
+ MODULE_SCOPE KeySym TkWaylandGetKeysymFromScancode(int scancode);
+ void TkWaylandIbusSetCursorLocation(Tk_Window tkwin, int x, int y, int w, int h);

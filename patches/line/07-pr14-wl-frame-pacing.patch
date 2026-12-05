@@ -1,0 +1,416 @@
+diff --git a/tests/waylandFrame.test b/tests/waylandFrame.test
+new file mode 100644
+index 000000000..cc77d04e4
+--- /dev/null
++++ b/tests/waylandFrame.test
+@@ -0,0 +1,139 @@
++# This file is a Tcl script to measure the presents and the processor time
++# of the Wayland port: an idle window, a blinking insertion cursor, a window
++# that redraws as fast as it can, and a withdrawn window that redraws.  It
++# runs a child process with TK_WAYLAND_DEBUG_DAMAGE, which writes one line
++# for each swap of the buffers of a window.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2; # needed in mode -singleproc 0
++
++# Load the main script main.tcl, which takes care of:
++# - setup for the application and the root window
++# - importing commands from the tcltest namespace
++# - loading of the testutils mechanism along with its utility procs
++# - loading of Tk specific test constraints (additionally to constraints
++#   provided by the package tcltest)
++source [file join [tcltest::configure -testdir] main.tcl]
++
++# The child has four phases of 2 s each.  Before each phase, and at the end,
++# it writes the processor time that it used so far, in clock ticks of
++# /proc/self/stat.
++#   idle: nothing changes.
++#   blink: the insertion cursor of an entry blinks.
++#   busy: a label changes every 2 ms.
++#   hidden: the window is withdrawn, and the label changes every 2 ms.
++set frameScript {
++    proc cpu {} {
++	set f [open /proc/self/stat]
++	set stat [read $f]
++	close $f
++	set stat [string range $stat [string last ) $stat]+2 end]
++	return [expr {[lindex $stat 11] + [lindex $stat 12]}]
++    }
++    proc mark {phase} {
++	puts stderr "TKMARK $phase [clock milliseconds] [cpu]"
++    }
++    proc tick {} {
++	global n stop
++	.l configure -text [incr n]
++	if {!$stop} {
++	    after 2 tick
++	}
++    }
++    set n 0
++    set stop 0
++    frame .f -width 300 -height 200
++    entry .e
++    label .l -text 0
++    pack .f .e .l -fill x
++    update
++    after 1000 {
++	mark idle
++	after 2000 {
++	    focus -force .e
++	    update
++	    mark blink
++	    after 2000 {
++		focus .f
++		mark busy
++		tick
++		after 2000 {
++		    wm withdraw .
++		    mark hidden
++		    after 2000 {
++			set stop 1
++			mark end
++			exit
++		    }
++		}
++	    }
++	}
++    }
++}
++
++# Runs the child.  Returns a dict with, for each phase: the number of swaps,
++# the swaps per second, and the processor time in percent of the wall time.
++proc frameCounts {} {
++    set script [makeFile $::frameScript frame.tcl]
++    set ::env(TK_WAYLAND_DEBUG_DAMAGE) 1
++    try {
++	set out [exec [interpreter] $script 2>@1]
++    } finally {
++	unset ::env(TK_WAYLAND_DEBUG_DAMAGE)
++	removeFile frame.tcl
++    }
++    set ticks 100
++    catch {set ticks [exec getconf CLK_TCK]}
++    set phase none
++    set marks {}
++    set swaps {}
++    foreach line [split $out \n] {
++	if {[regexp {TKMARK (\w+) (\d+) (\d+)} $line -> phase ms cpu]} {
++	    lappend marks $phase $ms $cpu
++	    dict set swaps $phase 0
++	    continue
++	}
++	if {[regexp {tkWaylandDamage: \d+x\d+} $line]} {
++	    dict incr swaps $phase
++	}
++    }
++    set result {}
++    foreach {phase ms cpu} [lrange $marks 0 end-3] {nphase nms ncpu} [lrange $marks 3 end] {
++	set secs [expr {($nms - $ms) / 1000.0}]
++	dict set result $phase [list swaps [dict get $swaps $phase] \
++		perSecond [format %.1f [expr {[dict get $swaps $phase] / $secs}]] \
++		cpu [format %.1f [expr {100.0 * ($ncpu - $cpu) / $ticks / $secs}]]]
++    }
++    return $result
++}
++
++# The compositor of the CI shows 60 frames per second.  With frame pacing,
++# a window that redraws as fast as it can presents at most one frame for
++# each frame of the compositor.
++test waylandFrame-1.1 {presents and processor time of an idle, a blinking, a busy, and a hidden window} -constraints {
++    wayland
++} -body {
++    set counts [frameCounts]
++    puts "waylandFrame-1.1: $counts"
++    list [dict get $counts hidden swaps] \
++	[expr {[dict get $counts busy perSecond] <= 75}]
++} -cleanup {
++    unset -nocomplain counts
++} -result {0 1}
++
++#
++# CLEANUP
++#
++
++rename frameCounts {}
++unset frameScript
++cleanupTests
++return
++
++# Local variables:
++# mode: tcl
++# End:
+diff --git a/wayland/tkWaylandDisplay.h b/wayland/tkWaylandDisplay.h
+index 8f19fd6fd..b68d24432 100644
+--- a/wayland/tkWaylandDisplay.h
++++ b/wayland/tkWaylandDisplay.h
+@@ -79,6 +79,11 @@ struct TkWlWindow {
+     TkWlCursor *cursor;		/* Cursor of the window, or NULL. */
+     void *userPointer;
+     const struct TkWlCallbacks *callbacks;
++    struct wl_callback *frameCallback;
++				/* wl_surface.frame of the last present,
++				 * until the compositor says that it is a
++				 * good time to draw the next frame. */
++    double frameTime;		/* TkWlGetTime of the frame request. */
+     struct TkWlWindow *nextPtr;
+ };
+ 
+@@ -333,6 +338,8 @@ MODULE_SCOPE void	TkWlOutputScaleChanged(void);
+  */
+ 
+ MODULE_SCOPE void	TkWlMakeContextCurrent(TkWlWindow *window);
++MODULE_SCOPE void	TkWlRequestFrame(TkWlWindow *window);
++MODULE_SCOPE int	TkWlFramePending(TkWlWindow *window);
+ MODULE_SCOPE TkWlWindow *TkWlGetCurrentContext(void);
+ MODULE_SCOPE void	TkWlSwapBuffers(TkWlWindow *window);
+ MODULE_SCOPE void	TkWlSwapInterval(int interval);
+diff --git a/wayland/tkWaylandInit.c b/wayland/tkWaylandInit.c
+index 493cbafcf..e21f3f699 100644
+--- a/wayland/tkWaylandInit.c
++++ b/wayland/tkWaylandInit.c
+@@ -628,6 +628,13 @@ static int renderFBO(
+     NVGLUframebuffer *fb = infoPtr->winPtr->privatePtr->fb;
+     if (!fb || fb->fbo==0) return 1;
+     if (IsUnmappedEmptyRoot(infoPtr->winPtr)) return 1;
++
++    /*
++     * Present at most one frame for each frame callback of the
++     * compositor.  The caller keeps NEEDS_DISPLAY, and the redraws until
++     * the callback add up in the backing store and in the damage.
++     */
++    if (!force && TkWlFramePending(wlWindow)) return 0;
+     int fbW,fbH; TkWlMakeContextCurrent(wlWindow); TkWlGetFramebufferSize(wlWindow,&fbW,&fbH);
+     if (fbW<=0||fbH<=0) return 1;
+     glFlush();
+@@ -638,17 +645,15 @@ static int renderFBO(
+     glFlush();
+     if (!isWlWindowValid(wlWindow)) return 1;
+     if (!TkWlGetWindowAttrib(wlWindow, TKWL_ATTR_VISIBLE)) return 1;
+-    static double lastSwap=0; double now=TkWlGetTime();
+-    if (!force && now-lastSwap<0.008) return 0;  /* throttled: caller keeps NEEDS_DISPLAY */
+     if (force || fbW != infoPtr->presentWidth
+ 	    || fbH != infoPtr->presentHeight) {
+ 	infoPtr->damageCount = 0;
+     }
++    TkWlRequestFrame(wlWindow);
+     SwapBuffersWithDamage(wlWindow, infoPtr, fbW, fbH);
+     infoPtr->damageCount = 0;
+     infoPtr->presentWidth = fbW;
+     infoPtr->presentHeight = fbH;
+-    lastSwap=TkWlGetTime();
+     return 1;
+ }
+ 
+@@ -860,40 +865,23 @@ PresentOverridePopup(
+  *	Called by TkWaylandSetupProc to display any "dirty" windows whose
+  *      backing store framebuffer has been changed by a display proc run by
+  *      Tcl_DoOneEvent since the last call to the SetupProc.  The framebuffer
+- *      is blitted to the GL back buffer and then gflwSwapBuffers is called.
++ *      is blitted to the GL back buffer and then the buffers are swapped.
++ *      A window whose last frame callback is still to come waits for it
++ *      (see renderFBO).
+  *
+  * Results:
+- *	1 if a visible window was left undisplayed because the last display
+- *	or swap was too recent, so that the caller must call again soon;
+- *	0 otherwise.
++ *	0: the caller need not call again on a timer.  The frame callbacks
++ *	arrive on the socket of the connection.
+  *
+  * Side effects:
+  *	Updates windows on the screen.
+  *----------------------------------------------------------------------
+  */
+ 
+-static int
+-NeedsDisplaySoon(void)
+-{
+-    for (TkWlInfo *p=tkWlInfoList; p; p=p->nextPtr) {
+-        if ((p->flags & TKWL_NEEDS_DISPLAY) && p->wlWindow
+-                && TkWlGetWindowAttrib(p->wlWindow, TKWL_ATTR_VISIBLE)
+-                && !TkWlGetWindowAttrib(p->wlWindow, TKWL_ATTR_ICONIFIED)) {
+-            return 1;
+-        }
+-    }
+-    return 0;
+-}
+-
+ MODULE_SCOPE int
+ TkWaylandDisplayAllWindows()
+ {
+-    static double lastDisplay=0;
+-    int retry=0;
+-    double nowDisp=TkWlGetTime();
+     if (shutdownInProgress) return 0;
+-    /* Only real displays count: a call with nothing to show must not delay the next one. */
+-    if (nowDisp-lastDisplay<0.005) return NeedsDisplaySoon();
+     if (tkWlInfoList==NULL) return 0;
+ 
+     /*
+@@ -906,7 +894,6 @@ TkWaylandDisplayAllWindows()
+         if (TkWaylandWmGetOverridePopup(p->winPtr) != NULL) {
+             p->flags &= ~TKWL_NEEDS_DISPLAY;
+             PresentOverridePopup(p);
+-            lastDisplay=nowDisp;
+         }
+     }
+ 
+@@ -945,15 +932,16 @@ TkWaylandDisplayAllWindows()
+             infoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
+             continue;
+         }
+-        /* If the swap was throttled, leave NEEDS_DISPLAY set and retry. */
++        /*
++         * While the frame callback of the last present is still to come,
++         * keep NEEDS_DISPLAY.  The callback wakes the notifier, so there
++         * is no need to retry on a timer.
++         */
+         if (renderFBO(wlWindow, 0)) {
+             infoPtr->flags &= ~TKWL_NEEDS_DISPLAY;
+-            lastDisplay=nowDisp;
+-        } else {
+-            retry=1;
+         }
+     }
+-    return retry;
++    return 0;
+ }
+ 
+ /*
+diff --git a/wayland/tkWaylandNotify.c b/wayland/tkWaylandNotify.c
+index ced443ff1..7d710c8c0 100644
+--- a/wayland/tkWaylandNotify.c
++++ b/wayland/tkWaylandNotify.c
+@@ -38,9 +38,9 @@
+  *   default queue. If there is data available, it calls
+  *   Tcl_SetMaxBlockTime({0,0}) to prevent Tcl_WaitForEvent from blocking.
+  *   Otherwise Tcl blocks until the Wayland or IBus socket becomes readable,
+- *   except that it wakes up after one display frame cycle (~16.7ms) while
+- *   a window display was throttled or a key may be auto-repeating (the
+- *   key repeat timer is not visible to Tcl).
++ *   or a timer is due.  A window that waits for its frame callback before
++ *   its next present needs no wakeup: the callback arrives on the Wayland
++ *   socket.
+  *
+  * Popup Window events
+  *   Since these are not processed by gflwPollEvents, the CheckProc processes
+diff --git a/wayland/tkWaylandSurface.c b/wayland/tkWaylandSurface.c
+index 3ec0b2674..e0bfbd771 100644
+--- a/wayland/tkWaylandSurface.c
++++ b/wayland/tkWaylandSurface.c
+@@ -886,6 +886,10 @@ TkWlDestroyWindow(
+ 	}
+     }
+     win->callbacks = NULL;
++    if (win->frameCallback) {
++	wl_callback_destroy(win->frameCallback);
++	win->frameCallback = NULL;
++    }
+     TkWlSeatForgetWindow(win);
+     if (currentWindow == win) {
+ 	eglMakeCurrent(eglDpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
+@@ -957,6 +961,16 @@ TkWlHideWindow(
+     win->visible = 0;
+     win->hasBuffer = 0;
+     win->presented = 0;
++
++    /*
++     * The compositor need not call back for a frame of a surface that it
++     * no longer shows.  The next present must not wait for it.
++     */
++
++    if (win->frameCallback) {
++	wl_callback_destroy(win->frameCallback);
++	win->frameCallback = NULL;
++    }
+ }
+ 
+ /*
+@@ -1548,10 +1562,83 @@ void
+ TkWlSwapBuffers(
+     TkWlWindow *win)
+ {
++    TkWlRequestFrame(win);
+     eglSwapBuffers(eglDpy, win->eglSurface);
+     TkWlNoteCommit(win);
+ }
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlRequestFrame, TkWlFramePending --
++ *
++ *	Frame pacing.  Before a present, Tk asks for a frame callback on
++ *	the commit of the present.  The compositor calls it back when it is
++ *	a good time to draw the next frame: after it showed the frame, or
++ *	never while the window is hidden.  Until then Tk draws into the
++ *	backing store, and the redraws and their damage add up for the
++ *	next present.  TkWlFramePending tells whether that callback is
++ *	still to come, for at most one second.  The callback arrives on the socket of the
++ *	connection, which wakes the notifier, so Tk does not poll for it.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static void
++FrameDone(
++    void *data,
++    struct wl_callback *callback,
++    TCL_UNUSED(uint32_t))	/* time */
++{
++    TkWlWindow *win = (TkWlWindow *) data;
++
++    wl_callback_destroy(callback);
++    if (win->frameCallback == callback) {
++	win->frameCallback = NULL;
++    }
++}
++
++static const struct wl_callback_listener frameListener = {
++    FrameDone
++};
++
++void
++TkWlRequestFrame(
++    TkWlWindow *win)
++{
++    if (win == NULL || win->surface == NULL) {
++	return;
++    }
++    if (win->frameCallback) {
++	if (TkWlFramePending(win)) {
++	    return;
++	}
++
++	/* An old callback: ask again on this commit. */
++	wl_callback_destroy(win->frameCallback);
++    }
++    win->frameCallback = wl_surface_frame(win->surface);
++    wl_callback_add_listener(win->frameCallback, &frameListener, win);
++    win->frameTime = TkWlGetTime();
++}
++
++int
++TkWlFramePending(
++    TkWlWindow *win)
++{
++    if (win == NULL || win->frameCallback == NULL) {
++	return 0;
++    }
++
++    /*
++     * A compositor can keep the callback of a window that it does not
++     * show, for example on another workspace.  After one second, Tk
++     * presents again, so that the window is right when it shows again.
++     */
++
++    return TkWlGetTime() - win->frameTime < 1.0;
++}
++
+ /*
+  * Records that EGL committed a buffer to the surface of a window, also for
+  * a swap with damage outside TkWlSwapBuffers.

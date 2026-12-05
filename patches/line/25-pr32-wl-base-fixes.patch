@@ -1,0 +1,541 @@
+diff --git a/generic/tkTest.c b/generic/tkTest.c
+index 6439283b6..153ebca0d 100644
+--- a/generic/tkTest.c
++++ b/generic/tkTest.c
+@@ -189,6 +189,7 @@ static Tcl_ObjCmdProc2 TestwrapperObjCmd;
+ static Tcl_ObjCmdProc2 TestxfocusObjCmd;
+ #endif
+ #if defined(TK_USE_WAYLAND)
++static Tcl_ObjCmdProc2 TestwaylandcursorsObjCmd;
+ static Tcl_ObjCmdProc2 TestwaylandfdObjCmd;
+ static Tcl_ObjCmdProc2 TestwaylandkeyObjCmd;
+ static Tcl_ObjCmdProc2 TestwaylandscaleObjCmd;
+@@ -288,6 +289,8 @@ Tktest_Init(
+     Tcl_CreateObjCommand2(interp, "testxfocus", TestxfocusObjCmd,
+ 	    Tk_MainWindow(interp), NULL);
+ #else
++    Tcl_CreateObjCommand2(interp, "testwaylandcursors",
++	    TestwaylandcursorsObjCmd, NULL, NULL);
+     Tcl_CreateObjCommand2(interp, "testwaylandfd", TestwaylandfdObjCmd,
+ 	    NULL, NULL);
+     Tcl_CreateObjCommand2(interp, "testwaylandkey", TestwaylandkeyObjCmd,
+@@ -2100,6 +2103,39 @@ TestwrapperObjCmd(
+ }
+ 
+ #if defined(TK_USE_WAYLAND)
++/*
++ *----------------------------------------------------------------------
++ *
++ * TestwaylandcursorsObjCmd --
++ *
++ *	Usage: testwaylandcursors.  Checks the table of the built-in
++ *	cursors of the Wayland port against the sizes of their bitmaps.
++ *
++ * Results:
++ *	The names of the entries that are not valid: an empty list when
++ *	the table is right.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++TestwaylandcursorsObjCmd(
++    TCL_UNUSED(void *),
++    Tcl_Interp *interp,
++    Tcl_Size objc,
++    Tcl_Obj *const objv[])
++{
++    if (objc != 1) {
++	Tcl_WrongNumArgs(interp, 1, objv, NULL);
++	return TCL_ERROR;
++    }
++    Tcl_SetObjResult(interp, TkWlTestCursorTable());
++    return TCL_OK;
++}
++
+ /*
+  *----------------------------------------------------------------------
+  *
+diff --git a/tests/waylandCursor.test b/tests/waylandCursor.test
+new file mode 100644
+index 000000000..e04357ec2
+--- /dev/null
++++ b/tests/waylandCursor.test
+@@ -0,0 +1,42 @@
++# This file is a Tcl script to test the built-in cursors of the Wayland
++# port (wayland/tkWaylandCursor.c).  Each cursor is a glyph of the X
++# cursor font: a source and a mask, each with its own size and place.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2; # needed in mode -singleproc 0
++source [file join [tcltest::configure -testdir] main.tcl]
++
++testConstraint testwaylandcursors [llength [info commands testwaylandcursors]]
++
++test waylandCursor-1.1 {each entry has the bytes that its sizes need} -constraints {
++    wayland testwaylandcursors
++} -body {
++    testwaylandcursors
++} -result {}
++
++test waylandCursor-1.2 {the cursors of the font can be set} -constraints {
++    wayland
++} -setup {
++    frame .f -width 50 -height 50
++    pack .f
++    update
++} -body {
++    set r {}
++    foreach c {X_cursor arrow circle xterm watch boat sb_h_double_arrow
++	    top_left_corner umbrella} {
++	.f configure -cursor $c
++	update
++	lappend r [.f cget -cursor]
++    }
++    set r
++} -cleanup {
++    destroy .f
++} -result {X_cursor arrow circle xterm watch boat sb_h_double_arrow\
++	top_left_corner umbrella}
++
++cleanupTests
++return
+diff --git a/wayland/tkWaylandCursor.c b/wayland/tkWaylandCursor.c
+index 38aabf44a..dc433c716 100644
+--- a/wayland/tkWaylandCursor.c
++++ b/wayland/tkWaylandCursor.c
+@@ -50,14 +50,30 @@ typedef struct {
+ 
+ struct BuiltinCursor {
+     const char *name;
+-    const unsigned char *bits;
+-    const unsigned char *mask;
+-    int width;
+-    int height;
+-    int xHot;
+-    int yHot;
++    const unsigned char *bits;	/* Source glyph of the cursor font. */
++    size_t bitsSize;		/* Bytes in bits. */
++    const unsigned char *mask;	/* Mask glyph of the cursor font. */
++    size_t maskSize;		/* Bytes in mask. */
++    int srcWidth, srcHeight;	/* Size of the source glyph. */
++    int srcX, srcY;		/* Place of the source in the cursor. */
++    int maskWidth, maskHeight;	/* Size of the mask glyph. */
++    int maskX, maskY;		/* Place of the mask in the cursor. */
++    int width, height;		/* Size of the cursor. */
++    int xHot, yHot;		/* Hot spot in the cursor. */
+ };
+ 
++/*
++ * The source and the mask of a glyph of the X cursor font have their own
++ * bounding boxes (the BBX lines of x11_cursors.h).  The cursor covers
++ * both boxes, and each glyph has its place in it.  The hot spot is the
++ * origin of the glyphs.
++ */
++
++#define CURSOR(name, sw, sh, sx, sy, mw, mh, mx, my, w, h, xh, yh) \
++    {#name, name##_bits, sizeof(name##_bits), \
++	name##_mask_bits, sizeof(name##_mask_bits), \
++	sw, sh, sx, sy, mw, mh, mx, my, w, h, xh, yh}
++
+ /*
+  * Table mapping Tk cursor names to the standard cursor shapes of the
+  * Wayland client (the shapes of cursor-shape-v1).  Other cursors use
+@@ -153,125 +169,84 @@ static const struct CursorName {
+  */
+ 
+ static const struct BuiltinCursor builtinCursors[] = {
+-    /* mask BBX 16 16 -7  -9  → xHot= 7, yHot= 7 */
+-    {"X_cursor",           X_cursor_bits,           X_cursor_mask_bits,           16, 16,  7,  7},
+-    /* mask BBX 16 16 -14 -15 → xHot=14, yHot= 1 */
+-    {"arrow",              arrow_bits,              arrow_mask_bits,              16, 16, 14,  1},
+-    /* mask BBX 10 12  -4  -2 → xHot= 4, yHot=10 */
+-    {"based_arrow_down",   based_arrow_down_bits,   based_arrow_down_mask_bits,   10, 12,  4, 10},
+-    /* mask BBX 10 12  -4  -2 → xHot= 4, yHot=10 */
+-    {"based_arrow_up",     based_arrow_up_bits,     based_arrow_up_mask_bits,     10, 12,  4, 10},
+-    /* mask BBX 16  9 -14  -5 → xHot=14, yHot= 4 */
+-    {"boat",               boat_bits,               boat_mask_bits,               16,  9, 14,  4},
+-    /* mask BBX 15 16  -7  -9 → xHot= 7, yHot= 7 */
+-    {"bogosity",           bogosity_bits,           bogosity_mask_bits,           15, 16,  7,  7},
+-    /* mask BBX 16 16  -1  -2 → xHot= 1, yHot=14 */
+-    {"bottom_left_corner", bottom_left_corner_bits, bottom_left_corner_mask_bits, 16, 16,  1, 14},
+-    /* mask BBX 16 16 -14  -2 → xHot=14, yHot=14 */
+-    {"bottom_right_corner",bottom_right_corner_bits,bottom_right_corner_mask_bits,16, 16, 14, 14},
+-    /* mask BBX 15 16  -7  -2 → xHot= 7, yHot=14 */
+-    {"bottom_side",        bottom_side_bits,        bottom_side_mask_bits,        15, 16,  7, 14},
+-    /* mask BBX 16 12  -8  -2 → xHot= 8, yHot=10 */
+-    {"bottom_tee",         bottom_tee_bits,         bottom_tee_mask_bits,         16, 12,  8, 10},
+-    /* mask BBX 16 16  -8  -8 → xHot= 8, yHot= 8 */
+-    {"box_spiral",         box_spiral_bits,         box_spiral_mask_bits,         16, 16,  8,  8},
+-    /* mask BBX 12 16  -5 -15 → xHot= 5, yHot= 1 */
+-    {"center_ptr",         center_ptr_bits,         center_ptr_mask_bits,         12, 16,  5,  1},
+-    /* mask BBX 16 16  -8  -8 → xHot= 8, yHot= 8 */
+-    {"circle",             circle_bits,             circle_mask_bits,             16, 16,  8,  8},
+-    /* mask BBX 15 16  -6 -13 → xHot= 6, yHot= 3 */
+-    {"clock",              clock_bits,              clock_mask_bits,              15, 16,  6,  3},
+-    /* mask BBX 16 16  -7  -7 → xHot= 7, yHot= 9 */
+-    {"coffee_mug",         coffee_mug_bits,         coffee_mug_mask_bits,         16, 16,  7,  9},
+-    /* mask BBX 16 16  -7  -9 → xHot= 7, yHot= 7 */
+-    {"cross",              cross_bits,              cross_mask_bits,              16, 16,  7,  7},
+-    /* mask BBX 16 15  -7  -8 → xHot= 7, yHot= 7 */
+-    {"cross_reverse",      cross_reverse_bits,      cross_reverse_mask_bits,      16, 15,  7,  7},
+-    /* mask BBX 16 16  -7  -9 → xHot= 7, yHot= 7 */
+-    {"crosshair",          crosshair_bits,          crosshair_mask_bits,          16, 16,  7,  7},
+-    /* mask BBX 16 16  -7  -9 → xHot= 7, yHot= 7 */
+-    {"diamond_cross",      diamond_cross_bits,      diamond_cross_mask_bits,      16, 16,  7,  7},
+-    /* mask BBX 12 12  -6  -6 → xHot= 6, yHot= 6 */
+-    {"dot",                dot_bits,                dot_mask_bits,                12, 12,  6,  6},
+-    /* mask BBX 14 14  -7  -8 → xHot= 7, yHot= 6 */
+-    {"dotbox",             dotbox_bits,             dotbox_mask_bits,             14, 14,  7,  6},
+-    /* mask BBX 12 16  -6  -8 → xHot= 6, yHot= 8 */
+-    {"double_arrow",       double_arrow_bits,       double_arrow_mask_bits,       12, 16,  6,  8},
+-    /* mask BBX 15 16 -14 -16 → xHot=14, yHot= 0 */
+-    {"draft_large",        draft_large_bits,        draft_large_mask_bits,        15, 16, 14,  0},
+-    /* mask BBX 15 15 -14 -15 → xHot=14, yHot= 0 */
+-    {"draft_small",        draft_small_bits,        draft_small_mask_bits,        15, 15, 14,  0},
+-    /* mask BBX 14 14  -7  -8 → xHot= 7, yHot= 6 */
+-    {"draped_box",         draped_box_bits,         draped_box_mask_bits,         14, 14,  7,  6},
+-    /* mask BBX 16 16  -7  -9 → xHot= 7, yHot= 7 */
+-    {"exchange",           exchange_bits,           exchange_mask_bits,           16, 16,  7,  7},
+-    /* mask BBX 16 16  -8  -8 → xHot= 8, yHot= 8 */
+-    {"fleur",              fleur_bits,              fleur_mask_bits,              16, 16,  8,  8},
+-    /* mask BBX 16 16 -14 -13 → xHot=14, yHot= 3 */
+-    {"gobbler",            gobbler_bits,            gobbler_mask_bits,            16, 16, 14,  3},
+-    /* mask BBX 16 16  -2 -16 → xHot= 2, yHot= 0 */
+-    {"gumby",              gumby_bits,              gumby_mask_bits,              16, 16,  2,  0},
+-    /* mask BBX 13 16 -12 -16 → xHot=12, yHot= 0 */
+-    {"hand1",              hand1_bits,              hand1_mask_bits,              13, 16, 12,  0},
+-    /* mask BBX 16 16   0 -15 → xHot= 0, yHot= 1 */
+-    {"hand2",              hand2_bits,              hand2_mask_bits,              16, 16,  0,  1},
+-    /* mask BBX 15 14  -6  -6 → xHot= 6, yHot= 8 */
+-    {"heart",              heart_bits,              heart_mask_bits,              15, 14,  6,  8},
+-    /* mask BBX 16 16  -8  -8 → xHot= 8, yHot= 8 */
+-    {"icon",               icon_bits,               icon_mask_bits,               16, 16,  8,  8},
+-    /* mask BBX 16 16  -8  -9 → xHot= 8, yHot= 7 */
+-    {"iron_cross",         iron_cross_bits,         iron_cross_mask_bits,         16, 16,  8,  7},
+-    /* mask BBX 10 16  -1 -15 → xHot= 1, yHot= 1 */
+-    {"left_ptr",           left_ptr_bits,           left_ptr_mask_bits,           10, 16,  1,  1},
+-    /* mask BBX 16 15  -1  -8 → xHot= 1, yHot= 7 */
+-    {"left_side",          left_side_bits,          left_side_mask_bits,          16, 15,  1,  7},
+-    /* mask BBX 12 16  -1  -8 → xHot= 1, yHot= 8 */
+-    {"left_tee",           left_tee_bits,           left_tee_mask_bits,           12, 16,  1,  8},
+-    /* mask BBX 15 16  -8  -8 → xHot= 8, yHot= 8 */
+-    {"leftbutton",         leftbutton_bits,         leftbutton_mask_bits,         15, 16,  8,  8},
+-    /* mask BBX 12 12  -1  -2 → xHot= 1, yHot=10 */
+-    {"ll_angle",           ll_angle_bits,           ll_angle_mask_bits,           12, 12,  1, 10},
+-    /* mask BBX 12 12 -10  -2 → xHot=10, yHot=10 */
+-    {"lr_angle",           lr_angle_bits,           lr_angle_mask_bits,           12, 12, 10, 10},
+-    /* mask BBX 16 16 -14 -11 → xHot=14, yHot= 5 */
+-    {"man",                man_bits,                man_mask_bits,                16, 16, 14,  5},
+-    {"middlebutton",       middlebutton_bits,       middlebutton_mask_bits,       13, 14,  6,  7},
+-    {"mouse",              mouse_bits,              mouse_mask_bits,              15, 16,  7,  8},
+-    {"pencil",             pencil_bits,             pencil_mask_bits,             16, 16,  0, 15},
+-    {"pirate",             pirate_bits,             pirate_mask_bits,             16, 16,  3,  3},
+-    {"plus",               plus_bits,               plus_mask_bits,               16, 16,  8,  8},
+-    {"question_arrow",     question_arrow_bits,     question_arrow_mask_bits,     16, 16, 14, 14},
+-    {"right_ptr",          right_ptr_bits,          right_ptr_mask_bits,          10, 16,  8,  1},
+-    {"right_side",         right_side_bits,         right_side_mask_bits,        16, 15, 14,  7},
+-    {"right_tee",          right_tee_bits,          right_tee_mask_bits,         12, 16, 10,  8},
+-    {"rightbutton",        rightbutton_bits,        rightbutton_mask_bits,       14, 14,  7,  7},
+-    {"rtl_logo",           rtl_logo_bits,           rtl_logo_mask_bits,          16, 16,  8,  8},
+-    {"sailboat",           sailboat_bits,           sailboat_mask_bits,          16, 15, 14,  7},
+-    {"sb_down_arrow",      sb_down_arrow_bits,      sb_down_arrow_mask_bits,     16, 16,  8,  8},
+-    {"sb_h_double_arrow",  sb_h_double_arrow_bits,  sb_h_double_arrow_mask_bits, 14, 16,  7,  8},
+-    {"sb_left_arrow",      sb_left_arrow_bits,      sb_left_arrow_mask_bits,     16, 16,  1,  8},
+-    {"sb_right_arrow",     sb_right_arrow_bits,     sb_right_arrow_mask_bits,    16, 16, 14,  8},
+-    {"sb_up_arrow",        sb_up_arrow_bits,        sb_up_arrow_mask_bits,       16, 16,  8,  1},
+-    {"sb_v_double_arrow",  sb_v_double_arrow_bits,  sb_v_double_arrow_mask_bits, 16, 14,  8,  7},
+-    {"shuttle",            shuttle_bits,            shuttle_mask_bits,           16, 16,  8,  8},
+-    {"sizing",             sizing_bits,             sizing_mask_bits,            16, 16,  8,  8},
+-    {"spider",             spider_bits,             spider_mask_bits,            15, 16,  7,  7},
+-    {"spraycan",           spraycan_bits,           spraycan_mask_bits,          15, 16,  3,  3},
+-    {"star",               star_bits,               star_mask_bits,              15, 16,  7,  7},
+-    {"target",             target_bits,             target_mask_bits,            16, 16,  7,  7},
+-    {"tcross",             tcross_bits,             tcross_mask_bits,            16, 16,  8,  8},
+-    {"top_left_arrow",     top_left_arrow_bits,     top_left_arrow_mask_bits,    16, 16,  0,  0},
+-    {"top_left_corner",    top_left_corner_bits,    top_left_corner_mask_bits,   16, 16,  1,  1},
+-    {"top_right_corner",   top_right_corner_bits,   top_right_corner_mask_bits,  16, 16, 14,  1},
+-    {"top_side",           top_side_bits,           top_side_mask_bits,          15, 16,  7,  1},
+-    {"top_tee",            top_tee_bits,            top_tee_mask_bits,           16, 12,  8,  1},
+-    {"trek",               trek_bits,               trek_mask_bits,              16, 16,  8,  8},
+-    {"ul_angle",           ul_angle_bits,           ul_angle_mask_bits,          12, 12,  1,  1},
+-    {"umbrella",           umbrella_bits,           umbrella_mask_bits,          15, 16,  7, 15},
+-    {"ur_angle",           ur_angle_bits,           ur_angle_mask_bits,          12, 12, 10,  1},
+-    {"watch",              watch_bits,              watch_mask_bits,              16, 16, 15,  9},
+-    {"xterm",              xterm_bits,              xterm_mask_bits,               9, 16,  4,  8},
+-    {NULL, NULL, NULL, 0, 0, 0, 0}
++    CURSOR(X_cursor, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 7, 7),
++    CURSOR(arrow, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 14, 1),
++    CURSOR(based_arrow_down, 8, 10, 1, 1, 10, 12, 0, 0, 10, 12, 4, 10),
++    CURSOR(based_arrow_up, 8, 10, 1, 1, 10, 12, 0, 0, 10, 12, 4, 10),
++    CURSOR(boat, 16, 8, 0, 1, 16, 9, 0, 0, 16, 9, 14, 4),
++    CURSOR(bogosity, 13, 14, 1, 1, 15, 16, 0, 0, 15, 16, 7, 7),
++    CURSOR(bottom_left_corner, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 1, 14),
++    CURSOR(bottom_right_corner, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 14, 14),
++    CURSOR(bottom_side, 13, 14, 1, 1, 15, 16, 0, 0, 15, 16, 7, 14),
++    CURSOR(bottom_tee, 14, 10, 1, 1, 16, 12, 0, 0, 16, 12, 8, 10),
++    CURSOR(box_spiral, 15, 16, 0, 0, 16, 16, 0, 0, 16, 16, 8, 8),
++    CURSOR(center_ptr, 10, 14, 1, 1, 12, 16, 0, 0, 12, 16, 5, 1),
++    CURSOR(circle, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 8, 8),
++    CURSOR(clock, 14, 16, 0, 0, 15, 16, 0, 0, 15, 16, 6, 3),
++    CURSOR(coffee_mug, 15, 16, 0, 0, 16, 16, 0, 0, 16, 16, 7, 9),
++    CURSOR(cross, 16, 15, 0, 0, 16, 16, 0, 0, 16, 16, 7, 7),
++    CURSOR(cross_reverse, 16, 15, 0, 0, 16, 15, 0, 0, 16, 15, 7, 7),
++    CURSOR(crosshair, 16, 15, 0, 0, 16, 16, 0, 0, 16, 16, 7, 7),
++    CURSOR(diamond_cross, 15, 15, 0, 0, 16, 16, 0, 0, 16, 16, 7, 7),
++    CURSOR(dot, 10, 10, 1, 1, 12, 12, 0, 0, 12, 12, 6, 6),
++    CURSOR(dotbox, 12, 12, 1, 1, 14, 14, 0, 0, 14, 14, 7, 6),
++    CURSOR(double_arrow, 10, 14, 1, 1, 12, 16, 0, 0, 12, 16, 6, 8),
++    CURSOR(draft_large, 15, 15, 0, 0, 15, 16, 0, 0, 15, 16, 14, 0),
++    CURSOR(draft_small, 15, 15, 0, 0, 15, 15, 0, 0, 15, 15, 14, 0),
++    CURSOR(draped_box, 12, 12, 1, 1, 14, 14, 0, 0, 14, 14, 7, 6),
++    CURSOR(exchange, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 7, 7),
++    CURSOR(fleur, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 8, 8),
++    CURSOR(gobbler, 16, 15, 0, 1, 16, 16, 0, 0, 16, 16, 14, 3),
++    CURSOR(gumby, 16, 16, 0, 0, 16, 16, 0, 0, 16, 16, 2, 0),
++    CURSOR(hand1, 13, 16, 0, 0, 13, 16, 0, 0, 13, 16, 12, 0),
++    CURSOR(hand2, 15, 14, 0, 1, 16, 16, 0, 0, 16, 16, 0, 1),
++    CURSOR(heart, 15, 14, 0, 0, 15, 14, 0, 0, 15, 14, 6, 8),
++    CURSOR(icon, 16, 16, 0, 0, 16, 16, 0, 0, 16, 16, 8, 8),
++    CURSOR(iron_cross, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 8, 7),
++    CURSOR(left_ptr, 8, 14, 1, 1, 10, 16, 0, 0, 10, 16, 1, 1),
++    CURSOR(left_side, 14, 13, 1, 1, 16, 15, 0, 0, 16, 15, 1, 7),
++    CURSOR(left_tee, 10, 14, 1, 1, 12, 16, 0, 0, 12, 16, 1, 8),
++    CURSOR(leftbutton, 16, 16, 0, 0, 15, 16, 0, 0, 16, 16, 8, 8),
++    CURSOR(ll_angle, 10, 10, 1, 1, 12, 12, 0, 0, 12, 12, 1, 10),
++    CURSOR(lr_angle, 10, 10, 1, 1, 12, 12, 0, 0, 12, 12, 10, 10),
++    CURSOR(man, 16, 16, 0, 0, 16, 16, 0, 0, 16, 16, 14, 5),
++    CURSOR(middlebutton, 16, 16, 0, 0, 15, 16, 0, 0, 16, 16, 8, 8),
++    CURSOR(mouse, 15, 14, 0, 0, 16, 16, 0, 0, 16, 16, 4, 1),
++    CURSOR(pencil, 11, 16, 1, 0, 13, 16, 0, 0, 13, 16, 11, 15),
++    CURSOR(pirate, 15, 16, 0, 0, 16, 16, 0, 0, 16, 16, 7, 12),
++    CURSOR(plus, 10, 10, 1, 1, 12, 12, 0, 0, 12, 12, 5, 6),
++    CURSOR(question_arrow, 9, 15, 1, 1, 11, 16, 0, 0, 11, 16, 5, 8),
++    CURSOR(right_ptr, 8, 14, 1, 1, 10, 16, 0, 0, 10, 16, 8, 1),
++    CURSOR(right_side, 14, 13, 1, 1, 16, 15, 0, 0, 16, 15, 14, 7),
++    CURSOR(right_tee, 10, 14, 1, 1, 12, 16, 0, 0, 12, 16, 10, 8),
++    CURSOR(rightbutton, 16, 16, 0, 0, 15, 16, 0, 0, 16, 16, 8, 8),
++    CURSOR(rtl_logo, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 7, 7),
++    CURSOR(sailboat, 12, 13, 2, 1, 16, 16, 0, 0, 16, 16, 8, 0),
++    CURSOR(sb_down_arrow, 7, 15, 1, 0, 9, 16, 0, 0, 9, 16, 4, 15),
++    CURSOR(sb_h_double_arrow, 15, 7, 0, 1, 15, 9, 0, 0, 15, 9, 7, 4),
++    CURSOR(sb_left_arrow, 15, 7, 1, 1, 16, 9, 0, 0, 16, 9, 0, 4),
++    CURSOR(sb_right_arrow, 15, 7, 0, 1, 16, 9, 0, 0, 16, 9, 15, 4),
++    CURSOR(sb_up_arrow, 7, 15, 1, 1, 9, 16, 0, 0, 9, 16, 4, 0),
++    CURSOR(sb_v_double_arrow, 7, 15, 1, 0, 9, 15, 0, 0, 9, 15, 4, 7),
++    CURSOR(shuttle, 15, 16, 1, 0, 16, 16, 0, 0, 16, 16, 11, 0),
++    CURSOR(sizing, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 8, 8),
++    CURSOR(spider, 16, 16, 0, 0, 16, 16, 0, 0, 16, 16, 6, 7),
++    CURSOR(spraycan, 11, 16, 1, 0, 12, 16, 0, 0, 12, 16, 10, 2),
++    CURSOR(star, 15, 16, 0, 0, 16, 16, 0, 0, 16, 16, 7, 7),
++    CURSOR(target, 15, 13, 0, 1, 16, 14, 0, 0, 16, 14, 7, 7),
++    CURSOR(tcross, 13, 13, 1, 1, 15, 15, 0, 0, 15, 15, 7, 7),
++    CURSOR(top_left_arrow, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 1, 1),
++    CURSOR(top_left_corner, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 1, 1),
++    CURSOR(top_right_corner, 14, 14, 1, 1, 16, 16, 0, 0, 16, 16, 14, 1),
++    CURSOR(top_side, 13, 14, 1, 1, 15, 16, 0, 0, 15, 16, 7, 1),
++    CURSOR(top_tee, 14, 10, 1, 1, 16, 12, 0, 0, 16, 12, 8, 1),
++    CURSOR(trek, 7, 16, 1, 0, 9, 16, 0, 0, 9, 16, 4, 0),
++    CURSOR(ul_angle, 10, 10, 1, 1, 12, 12, 0, 0, 12, 12, 1, 1),
++    CURSOR(umbrella, 14, 14, 1, 0, 16, 16, 0, 0, 16, 16, 8, 2),
++    CURSOR(ur_angle, 10, 10, 1, 1, 12, 12, 0, 0, 12, 12, 10, 1),
++    CURSOR(watch, 16, 16, 0, 0, 16, 16, 0, 0, 16, 16, 15, 9),
++    CURSOR(xterm, 7, 14, 1, 1, 9, 16, 0, 0, 9, 16, 4, 8),
++    {NULL, NULL, 0, NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+ };
+ 
+ /*
+@@ -857,6 +832,134 @@ CreateCursorFromBitmapData(
+     return cursor;
+ }
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * BuiltinCursorIsValid --
++ *
++ *	Checks that the source and the mask of a built-in cursor have the
++ *	bytes that their sizes need, and that both are inside the cursor.
++ *
++ * Results:
++ *	1 if the entry is valid, else 0.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++BuiltinCursorIsValid(
++    const struct BuiltinCursor *b)
++{
++    return b->bitsSize >= (size_t)(((b->srcWidth + 7) / 8) * b->srcHeight)
++	    && b->maskSize >= (size_t)(((b->maskWidth + 7) / 8) * b->maskHeight)
++	    && b->srcX >= 0 && b->srcY >= 0
++	    && b->srcX + b->srcWidth <= b->width
++	    && b->srcY + b->srcHeight <= b->height
++	    && b->maskX >= 0 && b->maskY >= 0
++	    && b->maskX + b->maskWidth <= b->width
++	    && b->maskY + b->maskHeight <= b->height;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * CreateBuiltinCursor --
++ *
++ *	Makes a cursor from a glyph of the X cursor font.  PlaceBits
++ *	copies the source and the mask to their places in bitmaps of the
++ *	size of the cursor.
++ *
++ * Results:
++ *	The new cursor, or NULL if the entry is not valid.
++ *
++ * Side effects:
++ *	Allocates the cursor.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static void
++PlaceBits(
++    unsigned char *dst,		/* Bitmap of the cursor. */
++    int stride,			/* Bytes in a row of dst. */
++    const unsigned char *src,	/* Bitmap of a glyph. */
++    int w, int h,		/* Size of the glyph. */
++    int px, int py)		/* Place of the glyph in dst. */
++{
++    int srcStride = (w + 7) / 8;
++    int x, y;
++
++    for (y = 0; y < h; y++) {
++	for (x = 0; x < w; x++) {
++	    if (src[y * srcStride + x / 8] & (0x80 >> (x % 8))) {
++		int cx = x + px, cy = y + py;
++
++		dst[cy * stride + cx / 8] |= (unsigned char)(0x80 >> (cx % 8));
++	    }
++	}
++    }
++}
++
++static TkWlCursor *
++CreateBuiltinCursor(
++    const struct BuiltinCursor *b,
++    unsigned int fgColor,
++    unsigned int bgColor)
++{
++    int stride = (b->width + 7) / 8;
++    unsigned char *source, *mask;
++    TkWlCursor *cursor;
++
++    if (!BuiltinCursorIsValid(b)) {
++	return NULL;
++    }
++    source = (unsigned char *)Tcl_Alloc(2 * stride * b->height);
++    memset(source, 0, 2 * stride * b->height);
++    mask = source + stride * b->height;
++    PlaceBits(source, stride, b->bits, b->srcWidth, b->srcHeight,
++	    b->srcX, b->srcY);
++    PlaceBits(mask, stride, b->mask, b->maskWidth, b->maskHeight,
++	    b->maskX, b->maskY);
++    cursor = CreateCursorFromBitmapData(source, mask, b->width, b->height,
++	    b->xHot, b->yHot, fgColor, bgColor);
++    Tcl_Free(source);
++    return cursor;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlTestCursorTable --
++ *
++ *	For the test suite: the names of the built-in cursors whose entry
++ *	is not valid (see BuiltinCursorIsValid).
++ *
++ * Results:
++ *	A list, empty when every entry is valid.
++ *
++ * Side effects:
++ *	None.
++ *
++ *----------------------------------------------------------------------
++ */
++
++Tcl_Obj *
++TkWlTestCursorTable(void)
++{
++    Tcl_Obj *listObj = Tcl_NewListObj(0, NULL);
++    const struct BuiltinCursor *b;
++
++    for (b = builtinCursors; b->name != NULL; b++) {
++	if (!BuiltinCursorIsValid(b)) {
++	    Tcl_ListObjAppendElement(NULL, listObj, Tcl_NewStringObj(b->name, -1));
++	}
++    }
++    return listObj;
++}
++
+ 
+ /*
+  *----------------------------------------------------------------------
+@@ -1649,14 +1752,7 @@ TkGetCursorByName(
+         wlCursor = TkWlCreateStandardCursor(standardShape);
+ 
+     } else if (builtinPtr != NULL) {
+-        wlCursor = CreateCursorFromBitmapData(builtinPtr->bits,
+-                                                builtinPtr->mask,
+-                                                builtinPtr->width,
+-                                                builtinPtr->height,
+-                                                builtinPtr->xHot,
+-                                                builtinPtr->yHot,
+-                                                fgColor,
+-                                                bgColor);
++        wlCursor = CreateBuiltinCursor(builtinPtr, fgColor, bgColor);
+ 
+     } else {
+         /* Final attempt: try XCursor theme lookup by name (e.g. "left_ptr"
+diff --git a/wayland/tkWaylandGC.c b/wayland/tkWaylandGC.c
+index 8cf211212..35d98be3a 100644
+--- a/wayland/tkWaylandGC.c
++++ b/wayland/tkWaylandGC.c
+@@ -453,6 +453,19 @@ TkWaylandGetScreenSize(
+ 		break;
+ 	    }
+ 	}
++	/*
++	 * Some outputs give no size, or a size that is not physical: the
++	 * headless output of weston gives one millimeter for each pixel.
++	 * Use the physical size only if it gives 48 to 480 logical pixels
++	 * per inch.
++	 */
++	if (mmW > 0 && mmH > 0) {
++	    double dpi = largest->width * 25.4 / mmW;
++
++	    if (dpi < 48.0 || dpi > 480.0) {
++		mmW = mmH = 0;
++	    }
++	}
+ 	if (mmW <= 0 || mmH <= 0) {
+ 	    /* Assume 96 logical pixels per inch. */
+ 	    mmW = (int) (largest->width * 25.4 / 96.0 + 0.5);
+diff --git a/wayland/tkWaylandInt.h b/wayland/tkWaylandInt.h
+index 9751f30eb..92c8322c2 100644
+--- a/wayland/tkWaylandInt.h
++++ b/wayland/tkWaylandInt.h
+@@ -777,6 +777,7 @@ MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
+  */
+ 
+ extern DLLEXPORT int	TkWlTestFdReuse(void);
++extern DLLEXPORT Tcl_Obj *TkWlTestCursorTable(void);
+ extern DLLEXPORT int	TkWlTestKey(Tk_Window tkwin, int code, int mods);
+ extern DLLEXPORT int	TkWlTestScale(Tk_Window tkwin, int scale120);
+ MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);

@@ -1,0 +1,37 @@
+diff --git a/generic/tkTextIndex.c b/generic/tkTextIndex.c
+index b57397b3d..effbabf37 100644
+--- a/generic/tkTextIndex.c
++++ b/generic/tkTextIndex.c
+@@ -635,7 +635,8 @@ TkTextMakeCharIndex(
+ 	}
+ 	if (segPtr->typePtr == &tkTextCharType) {
+ 	    /*
+-	     * Turn character offset into a byte offset.
++	     * Turn character offset into a byte offset. An ASCII byte is one
++	     * character, so it needs no decode.
+ 	     */
+ 
+ 	    start = segPtr->body.chars;
+@@ -646,7 +647,7 @@ TkTextMakeCharIndex(
+ 		    return indexPtr;
+ 		}
+ 		charIndex--;
+-		offset = Tcl_UtfToUniChar(p, &ch);
++		offset = (UCHAR(*p) < 0x80) ? 1 : Tcl_UtfToUniChar(p, &ch);
+ 		index += offset;
+ 	    }
+ 	} else {
+@@ -1773,7 +1774,12 @@ TkTextIndexForwChars(
+ 		if (segPtr->typePtr == &tkTextCharType) {
+ 		    start = segPtr->body.chars + byteOffset;
+ 		    end = segPtr->body.chars + segPtr->size;
+-		    for (p = start; p < end; p += Tcl_UtfToUniChar(p, &ch)) {
++		    /*
++		     * An ASCII byte is one character, so it needs no decode.
++		     */
++
++		    for (p = start; p < end; p += (UCHAR(*p) < 0x80) ? 1
++			    : Tcl_UtfToUniChar(p, &ch)) {
+ 			if (charCount == 0) {
+ 			    dstPtr->byteIndex += (p - start);
+ 			    goto forwardCharDone;

@@ -1,0 +1,96 @@
+diff --git a/generic/tkListbox.c b/generic/tkListbox.c
+index 215d0bf83..90b2c7a57 100644
+--- a/generic/tkListbox.c
++++ b/generic/tkListbox.c
+@@ -392,6 +392,7 @@ enum indices {
+  */
+ 
+ static void		ChangeListboxOffset(Listbox *listPtr, int offset);
++static void		ListboxFreshenMaxWidth(Listbox *listPtr);
+ static void		ChangeListboxView(Listbox *listPtr, int index);
+ static int		ConfigureListbox(Tcl_Interp *interp, Listbox *listPtr,
+ 			    Tcl_Size objc, Tcl_Obj *const objv[]);
+@@ -1266,6 +1267,7 @@ ListboxXviewSubCmd(
+     double fraction;
+     int selBorderWidth;
+ 
++    ListboxFreshenMaxWidth(listPtr);
+ 	Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->selBorderWidthObj, &selBorderWidth);
+     windowWidth = Tk_Width(listPtr->tkwin)
+ 	    - 2 * (listPtr->inset + selBorderWidth);
+@@ -1874,11 +1876,7 @@ DisplayListbox(
+ 	return;
+     }
+ 
+-    if (listPtr->flags & MAXWIDTH_IS_STALE) {
+-	ListboxComputeGeometry(listPtr, 0, 1, 0);
+-	listPtr->flags &= ~MAXWIDTH_IS_STALE;
+-	listPtr->flags |= UPDATE_H_SCROLLBAR;
+-    }
++    ListboxFreshenMaxWidth(listPtr);
+ 
+     Tcl_Preserve(listPtr);
+     if (listPtr->flags & UPDATE_V_SCROLLBAR) {
+@@ -2567,13 +2565,53 @@ ListboxDeleteSubCmd(
+ 	}
+     }
+     listPtr->flags |= UPDATE_V_SCROLLBAR;
+-    ListboxComputeGeometry(listPtr, 0, widthChanged, 0);
++
++    /*
++     * A new max width needs a scan of all the elements. When the requested
++     * width does not depend on the max width, wait to do the scan until the
++     * max width is used. Then many deletes in a row cause only one scan.
++     */
++
+     if (widthChanged) {
+ 	listPtr->flags |= UPDATE_H_SCROLLBAR;
++	if (listPtr->width > 0) {
++	    listPtr->flags |= MAXWIDTH_IS_STALE;
++	    widthChanged = 0;
++	}
+     }
++    ListboxComputeGeometry(listPtr, 0, widthChanged, 0);
+     EventuallyRedrawRange(listPtr, first, listPtr->nElements-1);
+     return TCL_OK;
+ }
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * ListboxFreshenMaxWidth --
++ *
++ *	Computes the max width of the elements again if a change made it
++ *	stale. Call this procedure before a use of the maxWidth field.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	The maxWidth field is current, and the MAXWIDTH_IS_STALE flag is
++ *	clear.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static void
++ListboxFreshenMaxWidth(
++    Listbox *listPtr)		/* Listbox to check. */
++{
++    if (listPtr->flags & MAXWIDTH_IS_STALE) {
++	ListboxComputeGeometry(listPtr, 0, 1, 0);
++	listPtr->flags &= ~MAXWIDTH_IS_STALE;
++	listPtr->flags |= UPDATE_H_SCROLLBAR;
++    }
++}
+ 
+ /*
+  *--------------------------------------------------------------
+@@ -3637,6 +3675,7 @@ static int GetMaxOffset(
+ {
+     int maxOffset, selBorderWidth;
+ 
++    ListboxFreshenMaxWidth(listPtr);
+     Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->selBorderWidthObj, &selBorderWidth);
+     maxOffset = listPtr->maxWidth -
+ 	    (Tk_Width(listPtr->tkwin) - 2 * listPtr->inset -
