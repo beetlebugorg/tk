@@ -964,6 +964,31 @@ static struct {
 } seat;
 
 /*
+ * The touch screen.  Tk has no touch events, so the first finger on an
+ * empty screen is the pointer with button 1, as an X server makes it: a
+ * down is an enter, a motion, and a press; a motion is a motion; an up is
+ * a release and a leave.  The other fingers are ignored.  The events of
+ * the lead finger wait for wl_touch.frame, and go to Tk as one set.
+ */
+
+#define TKWL_TOUCH_DOWN 1
+#define TKWL_TOUCH_MOTION 2
+#define TKWL_TOUCH_UP 4
+
+static struct {
+    struct wl_touch *touch;
+    int fingers;		/* The number of fingers down. */
+    int lead;			/* 1 while the lead finger is down. */
+    int32_t leadId;		/* The id of the lead finger. */
+    TkWlWindow *win;		/* The window of the lead finger, NULL
+				 * when it was destroyed. */
+    int dx, dy;			/* Offset of its surface in the window. */
+    double x, y;		/* Its last place in the window. */
+    unsigned pending;		/* TKWL_TOUCH_* bits of the open frame. */
+    uint32_t time;		/* The time of the down of the frame. */
+} touch;
+
+/*
  * The surfaces of the popups (tkWaylandPopup.c).  An xdg_popup is a
  * surface of its own, but the window code of Tk sees a popup as a part of
  * the window that posted it, in the coordinates of that window.  So the
@@ -1633,10 +1658,254 @@ static const struct wl_pointer_listener pointerListener = {
 /*
  *----------------------------------------------------------------------
  *
+ * Touch listener --
+ *
+ *	Makes the lead finger the pointer (see the struct touch).  A
+ *	cancel ends the lead finger with a release and a leave, so a grab
+ *	of Tk ends.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+TouchDeliver(void)
+{
+    TkWlWindow *win = touch.win;
+    unsigned pending = touch.pending;
+
+    touch.pending = 0;
+    if (win == NULL || win->callbacks == NULL) {
+	return;
+    }
+    if (pending & TKWL_TOUCH_DOWN) {
+	TkWlNoteInput(touch.time, "button");
+	if (seat.pointerWin != win && win->callbacks->cursorEnter) {
+	    win->callbacks->cursorEnter(win, 1);
+	}
+    }
+    if (pending & (TKWL_TOUCH_DOWN | TKWL_TOUCH_MOTION)) {
+	/*
+	 * The press and the release read the place of the cursor of the
+	 * window.
+	 */
+
+	win->cursorX = touch.x;
+	win->cursorY = touch.y;
+	if (win->callbacks->cursorPos) {
+	    win->callbacks->cursorPos(win, touch.x, touch.y);
+	}
+    }
+    if ((pending & TKWL_TOUCH_DOWN) && win->callbacks->mouseButton) {
+	win->callbacks->mouseButton(win, 0, TKWL_PRESS, CurrentMods());
+    }
+    if (pending & TKWL_TOUCH_UP) {
+	if (win->callbacks->mouseButton) {
+	    win->callbacks->mouseButton(win, 0, TKWL_RELEASE, CurrentMods());
+	}
+	if (seat.pointerWin != win && win->callbacks->cursorEnter) {
+	    win->callbacks->cursorEnter(win, 0);
+	}
+	touch.win = NULL;
+    }
+}
+
+static void
+TouchDown(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_touch *),
+    uint32_t serial,
+    uint32_t time,
+    struct wl_surface *surface,
+    int32_t id,
+    wl_fixed_t sx,
+    wl_fixed_t sy)
+{
+    int dx, dy;
+    TkWlWindow *win;
+
+    touch.fingers++;
+    seat.lastSerial = serial;
+    if (touch.lead || touch.fingers > 1) {
+	return;
+    }
+    win = ResolveSurface(surface, &dx, &dy);
+    if (win == NULL) {
+	return;
+    }
+
+    /*
+     * A popup grab and a move of the window can use the serial of a
+     * finger.
+     */
+
+    seat.pressSerial = serial;
+    seat.buttonsDown |= 1;
+    touch.lead = 1;
+    touch.leadId = id;
+    touch.win = win;
+    touch.dx = dx;
+    touch.dy = dy;
+    touch.x = wl_fixed_to_double(sx) + dx;
+    touch.y = wl_fixed_to_double(sy) + dy;
+    touch.time = time;
+    touch.pending |= TKWL_TOUCH_DOWN;
+}
+
+static void
+TouchUp(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_touch *),
+    uint32_t serial,
+    TCL_UNUSED(uint32_t),	/* time */
+    int32_t id)
+{
+    if (touch.fingers > 0) {
+	touch.fingers--;
+    }
+    seat.lastSerial = serial;
+    if (!touch.lead || id != touch.leadId) {
+	return;
+    }
+    touch.lead = 0;
+    seat.buttonsDown &= ~1u;
+    touch.pending |= TKWL_TOUCH_UP;
+}
+
+static void
+TouchMotion(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_touch *),
+    TCL_UNUSED(uint32_t),	/* time */
+    int32_t id,
+    wl_fixed_t sx,
+    wl_fixed_t sy)
+{
+    if (!touch.lead || id != touch.leadId) {
+	return;
+    }
+    touch.x = wl_fixed_to_double(sx) + touch.dx;
+    touch.y = wl_fixed_to_double(sy) + touch.dy;
+    touch.pending |= TKWL_TOUCH_MOTION;
+}
+
+static void
+TouchFrame(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_touch *))
+{
+    TouchDeliver();
+}
+
+static void
+TouchCancel(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_touch *))
+{
+    /*
+     * A cancel comes with no frame: the events of the open frame go to
+     * Tk first, then the end of the lead finger.
+     */
+
+    if (touch.lead) {
+	touch.lead = 0;
+	seat.buttonsDown &= ~1u;
+	touch.pending |= TKWL_TOUCH_UP;
+    }
+    TouchDeliver();
+    touch.fingers = 0;
+}
+
+static void
+TouchShape(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_touch *),
+    TCL_UNUSED(int32_t),
+    TCL_UNUSED(wl_fixed_t),
+    TCL_UNUSED(wl_fixed_t))
+{
+}
+
+static void
+TouchOrientation(
+    TCL_UNUSED(void *),
+    TCL_UNUSED(struct wl_touch *),
+    TCL_UNUSED(int32_t),
+    TCL_UNUSED(wl_fixed_t))
+{
+}
+
+static const struct wl_touch_listener touchListener = {
+    TouchDown,
+    TouchUp,
+    TouchMotion,
+    TouchFrame,
+    TouchCancel,
+    TouchShape,			/* Version 6. */
+    TouchOrientation		/* Version 6. */
+};
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlTestTouch --
+ *
+ *	For the test suite: calls the handler of a touch event as if the
+ *	compositor sent it.  OP is "down" (finger ID at X, Y in the
+ *	toplevel of TKWIN), "motion" (finger ID to X, Y), "up" (finger
+ *	ID), "frame", or "cancel".
+ *
+ * Results:
+ *	TCL_OK, or TCL_ERROR for an unknown OP or a TKWIN with no Wayland
+ *	window.
+ *
+ * Side effects:
+ *	The effects of the event.
+ *
+ *----------------------------------------------------------------------
+ */
+
+int
+TkWlTestTouch(
+    Tk_Window tkwin,
+    const char *op,
+    int id,
+    int x,
+    int y)
+{
+    TkWlWindow *win;
+
+    while (!Tk_IsTopLevel(tkwin) && Tk_Parent(tkwin) != NULL) {
+	tkwin = Tk_Parent(tkwin);
+    }
+    win = TkWaylandGetWlWindow((TkWindow *) tkwin);
+    if (win == NULL) {
+	return TCL_ERROR;
+    }
+    if (strcmp(op, "down") == 0) {
+	TouchDown(NULL, NULL, seat.lastSerial + 1, 0, win->surface, id,
+		wl_fixed_from_int(x), wl_fixed_from_int(y));
+    } else if (strcmp(op, "motion") == 0) {
+	TouchMotion(NULL, NULL, 0, id, wl_fixed_from_int(x),
+		wl_fixed_from_int(y));
+    } else if (strcmp(op, "up") == 0) {
+	TouchUp(NULL, NULL, seat.lastSerial + 1, 0, id);
+    } else if (strcmp(op, "frame") == 0) {
+	TouchFrame(NULL, NULL);
+    } else if (strcmp(op, "cancel") == 0) {
+	TouchCancel(NULL, NULL);
+    } else {
+	return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * Seat listener --
  *
- *	Creates and releases the keyboard and the pointer when the
- *	capabilities of the seat change.
+ *	Creates and releases the keyboard, the pointer, and the touch
+ *	screen when the capabilities of the seat change.
  *
  *----------------------------------------------------------------------
  */
@@ -1668,6 +1937,18 @@ ReleasePointer(void)
 }
 
 static void
+ReleaseTouch(void)
+{
+    TouchCancel(NULL, touch.touch);
+    if (tkWl.seatVersion >= WL_TOUCH_RELEASE_SINCE_VERSION) {
+	wl_touch_release(touch.touch);
+    } else {
+	wl_touch_destroy(touch.touch);
+    }
+    touch.touch = NULL;
+}
+
+static void
 SeatCapabilities(
     TCL_UNUSED(void *),
     struct wl_seat *wlSeat,
@@ -1684,6 +1965,12 @@ SeatCapabilities(
 	wl_pointer_add_listener(seat.pointer, &pointerListener, NULL);
     } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && seat.pointer) {
 	ReleasePointer();
+    }
+    if ((caps & WL_SEAT_CAPABILITY_TOUCH) && touch.touch == NULL) {
+	touch.touch = wl_seat_get_touch(wlSeat);
+	wl_touch_add_listener(touch.touch, &touchListener, NULL);
+    } else if (!(caps & WL_SEAT_CAPABILITY_TOUCH) && touch.touch) {
+	ReleaseTouch();
     }
 }
 
@@ -1714,6 +2001,9 @@ TkWlSeatTerminate(void)
     }
     if (seat.pointer) {
 	ReleasePointer();
+    }
+    if (touch.touch) {
+	ReleaseTouch();
     }
     CursorsTerminate();
 }
@@ -1752,6 +2042,9 @@ TkWlSeatForgetWindow(
     }
     if (seat.pointerLeft == win) {
 	seat.pointerLeft = NULL;
+    }
+    if (touch.win == win) {
+	touch.win = NULL;
     }
 
     /*

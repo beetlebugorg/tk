@@ -59,9 +59,9 @@ the selection is owned by Tk itself via wl_data_device /
 wl_data_source / wl_data_offer (tkWaylandClipboard.c), with no
 wl-clipboard build dependency and no wl-copy / wl-paste helpers.
 The connection to the compositor and the registry are in
-tkWaylandDisplay.c, with the seat (keyboard and pointer), the outputs,
-and the cursors. The toplevels are in tkWaylandSurface.c: a wl_surface
-with the role of an xdg_toplevel, and an EGL context on a
+tkWaylandDisplay.c, with the seat (keyboard, pointer, and touch screen),
+the outputs, and the cursors. The toplevels are in tkWaylandSurface.c: a
+wl_surface with the role of an xdg_toplevel, and an EGL context on a
 wl_egl_window. Keyboard handling uses xkbcommon with the keymap of the
 compositor. Cursors use cursor-shape-v1, or the cursor theme through
 wayland-cursor. The scale uses fractional-scale-v1 with viewporter,
@@ -468,7 +468,8 @@ Wayland-specific test notes (these replace the X11 notes about
     are running, or you may get false violations.
   - The files tests/wayland*.test test the Wayland backend: the
     renderers, damage, frames, popups and menus, the clipboard, the
-    seat, the text input, scaling, transient windows, and the theme.
+    seat, the touch screen, the text input, scaling, transient windows,
+    and the theme.
     They run only on Wayland. tests/waylandStates.test draws each
     widget in each state and checks the contrast of its colors; it
     runs only when the environment has TK_WAYLAND_STATES=1.

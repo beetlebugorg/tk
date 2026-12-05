@@ -193,6 +193,7 @@ static Tcl_ObjCmdProc2 TestwaylandcursorsObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandfdObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandkeyObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandkeyboardObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandtouchObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandmenusObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandscaleObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandtextinputObjCmd;
@@ -304,6 +305,8 @@ Tktest_Init(
 	    TestwaylandmenusObjCmd, NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testwaylandscale", TestwaylandscaleObjCmd,
 	    Tk_MainWindow(interp), NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandtouch",
+	    TestwaylandtouchObjCmd, Tk_MainWindow(interp), NULL);
     Tcl_CreateObjCommand2(interp, "testwaylandtextinput",
 	    TestwaylandtextinputObjCmd, Tk_MainWindow(interp), NULL);
 #endif
@@ -2322,6 +2325,55 @@ TestwaylandkeyboardObjCmd(
 	return TCL_ERROR;
     }
     Tcl_SetObjResult(interp, resultPtr);
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandtouchObjCmd --
+ *
+ *	Usage: testwaylandtouch window op ?id? ?x? ?y?.  Calls the handler
+ *	of a touch event of the Wayland seat as if the compositor sent it:
+ *	"down id x y", "motion id x y", "up id", "frame", and "cancel".
+ *	X and Y are in the toplevel of the window.
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	The effects of the event.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandtouchObjCmd(
+    void *clientData,		/* Main window of the application. */
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+    int id = 0, x = 0, y = 0;
+
+    if (objc < 3 || objc > 6) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window op ?id? ?x? ?y?");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    (Tk_Window) clientData);
+    if (tkwin == NULL
+	    || (objc > 3 && Tcl_GetIntFromObj(interp, objv[3], &id) != TCL_OK)
+	    || (objc > 4 && Tcl_GetIntFromObj(interp, objv[4], &x) != TCL_OK)
+	    || (objc > 5 && Tcl_GetIntFromObj(interp, objv[5], &y) != TCL_OK)) {
+	return TCL_ERROR;
+    }
+    if (TkWlTestTouch(tkwin, Tcl_GetString(objv[2]), id, x, y) != TCL_OK) {
+	Tcl_SetObjResult(interp, Tcl_ObjPrintf("bad op \"%s\": must be "
+		"down, motion, up, frame, or cancel", Tcl_GetString(objv[2])));
+	return TCL_ERROR;
+    }
     return TCL_OK;
 }
 
