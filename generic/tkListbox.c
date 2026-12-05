@@ -1617,6 +1617,9 @@ ConfigureListbox(
 	Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->borderWidthObj, &borderWidth);
 	Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->highlightWidthObj, &highlightWidth);
 	listPtr->inset = highlightWidth + borderWidth;
+	listPtr->inset += TkpWidgetInnerPad(listPtr->tkwin,
+		TK_WIDGET_BORDER_LISTBOX, listPtr->normalBorder,
+		listPtr->relief, listPtr->borderWidthObj, listPtr->inset);
 
 	/*
 	 * Claim the selection if we've suddenly started exporting it and
@@ -2158,22 +2161,27 @@ DisplayListbox(
 
     Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->borderWidthObj, &borderWidth);
     Tk_GetPixelsFromObj(NULL, listPtr->tkwin, listPtr->highlightWidthObj, &highlightWidth);
-    Tk_Draw3DRectangle(tkwin, pixmap, listPtr->normalBorder,
-	    highlightWidth, highlightWidth,
-	    Tk_Width(tkwin) - 2 * highlightWidth,
-	    Tk_Height(tkwin) - 2 * highlightWidth,
-	    borderWidth, listPtr->relief);
-    if (highlightWidth > 0) {
-	GC fgGC, bgGC;
+    if (!TkpDrawWidgetBorder(tkwin, pixmap, TK_WIDGET_BORDER_LISTBOX,
+	    listPtr->normalBorder, listPtr->relief, listPtr->borderWidthObj,
+	    0, 0, Tk_Width(tkwin), Tk_Height(tkwin),
+	    (listPtr->flags & GOT_FOCUS) != 0)) {
+	Tk_Draw3DRectangle(tkwin, pixmap, listPtr->normalBorder,
+		highlightWidth, highlightWidth,
+		Tk_Width(tkwin) - 2 * highlightWidth,
+		Tk_Height(tkwin) - 2 * highlightWidth,
+		borderWidth, listPtr->relief);
+	if (highlightWidth > 0) {
+	    GC fgGC, bgGC;
 
-	bgGC = Tk_GCForColor(listPtr->highlightBgColorPtr, pixmap);
-	if (listPtr->flags & GOT_FOCUS) {
-	    fgGC = Tk_GCForColor(listPtr->highlightColorPtr, pixmap);
-	    Tk_DrawHighlightBorder(tkwin, fgGC, bgGC,
-		    highlightWidth, pixmap);
-	} else {
-	    Tk_DrawHighlightBorder(tkwin, bgGC, bgGC,
-		    highlightWidth, pixmap);
+	    bgGC = Tk_GCForColor(listPtr->highlightBgColorPtr, pixmap);
+	    if (listPtr->flags & GOT_FOCUS) {
+		fgGC = Tk_GCForColor(listPtr->highlightColorPtr, pixmap);
+		Tk_DrawHighlightBorder(tkwin, fgGC, bgGC,
+			highlightWidth, pixmap);
+	    } else {
+		Tk_DrawHighlightBorder(tkwin, bgGC, bgGC,
+			highlightWidth, pixmap);
+	    }
 	}
     }
 #ifndef TK_NO_DOUBLE_BUFFERING

@@ -1,7 +1,7 @@
 /*
  * tkWaylandMenubu.c --
  *
- *	Wayland/GLFW-specific portion of the menubutton widget.
+ *	Wayland-specific portion of the menubutton widget.
  *
  * Copyright © 1996-1997 Sun Microsystems, Inc.
  * Copyright © 2026 Kevin Walzer
@@ -16,8 +16,8 @@
 
 #include "tkInt.h"
 #include "tkMenubutton.h"
+#include "default.h"
 #include "tkWaylandInt.h"
-#include <GLFW/glfw3.h>
 
 MODULE_SCOPE int TkWaylandPopupBeginDraw(TkWaylandPopup *popup);
 MODULE_SCOPE void TkWaylandPopupEndDraw(TkWaylandPopup *popup);
@@ -191,6 +191,112 @@ TkpComputeMenuButtonGeometry(
 /*
  *----------------------------------------------------------------------
  *
+ * ModernLook --
+ *
+ *	Tells if a menubutton with an indicator has the modern look: the
+ *	option modernLook of the option database is 1, and the script did
+ *	not set -borderwidth or -background.  The relief is not checked:
+ *	tk_optionMenu sets -relief raised.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+ModernLook(
+    TkMenuButton *mbPtr)
+{
+    Tk_Window tkwin = mbPtr->tkwin;
+
+    return mbPtr->indicatorOn && TkWlModernLook(tkwin)
+	    && TkWlModernIsDefault(tkwin,
+		    Tcl_GetString(mbPtr->borderWidthObj), "borderWidth",
+		    "BorderWidth", DEF_MENUBUTTON_BORDER_WIDTH)
+	    && TkWlModernIsDefault(tkwin,
+		    Tk_NameOf3DBorder(mbPtr->normalBorder), "background",
+		    "Background", NULL);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * DrawModernFrame --
+ *
+ *	Draws the frame of a menubutton with the modern look: the color
+ *	around it, a round fill in the color of BORDER, an edge of one
+ *	pixel, and the focus ring of 2 pixels when the button has the
+ *	focus.  A menubutton gets the focus only from the keyboard.
+ *
+ *----------------------------------------------------------------------
+ */
+
+#define MODERN_RADIUS 6.0f
+
+static void
+DrawModernFrame(
+    TkMenuButton *mbPtr,
+    Tk_3DBorder border)
+{
+    Tk_Window tkwin = mbPtr->tkwin;
+    TkWlColor fill, edge, ring;
+    int hasEdge, hasRing = 0;
+
+    fill = TkWaylandXColorToColor(Tk_3DBorderColor(border));
+    hasEdge = TkWlModernColor(tkwin, "controlBorderColor",
+	    "ControlBorderColor", &edge);
+    if ((mbPtr->flags & GOT_FOCUS) && mbPtr->highlightColorPtr) {
+	ring = TkWaylandXColorToColor(mbPtr->highlightColorPtr);
+	hasRing = 1;
+    }
+    TkWlModernBox(tkwin, Tk_WindowId(tkwin), 0, 0, Tk_Width(tkwin),
+	    Tk_Height(tkwin), 2, MODERN_RADIUS, 1, &fill,
+	    hasEdge ? &edge : NULL, hasRing ? &ring : NULL);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * DrawModernChevron --
+ *
+ *	Draws the indicator of a menubutton with the modern look: a chevron
+ *	that points down, in the middle of the room of the indicator.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+DrawModernChevron(
+    TkMenuButton *mbPtr)
+{
+    Tk_Window tkwin = mbPtr->tkwin;
+    TkWaylandDrawingContext dc;
+    TkWlColor c;
+    float cx = Tk_Width(tkwin) - mbPtr->inset - mbPtr->indicatorWidth / 2.0f;
+    float cy = Tk_Height(tkwin) / 2.0f;
+
+    if (!TkWlModernColor(tkwin, "chevronColor", "ChevronColor", &c)
+	    || TkWaylandBeginDraw(Tk_WindowId(tkwin), NULL, &dc) != TCL_OK) {
+	return;
+    }
+    if (mbPtr->state == STATE_DISABLED) {
+	c.a *= 0.5f;
+    }
+    TkWlRBeginPath(dc.r);
+    TkWlRMoveTo(dc.r, cx - 4.0f, cy - 2.0f);
+    TkWlRLineTo(dc.r, cx, cy + 2.0f);
+    TkWlRLineTo(dc.r, cx + 4.0f, cy - 2.0f);
+    TkWlRLineCap(dc.r, TKWL_ROUND);
+    TkWlRLineJoin(dc.r, TKWL_ROUND);
+    TkWlRStrokeWidth(dc.r, 1.5f);
+    TkWlRStrokeColor(dc.r, c);
+    TkWlRStroke(dc.r);
+    TkWlRLineCap(dc.r, TKWL_BUTT);
+    TkWlRLineJoin(dc.r, TKWL_MITER);
+    TkWaylandEndDraw(&dc);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * TkpDisplayMenuButton --
  *
  *	Render the menubutton widget. Rendering is identical to the
@@ -223,6 +329,7 @@ TkpDisplayMenuButton(
     int haveImage = 0, haveText = 0;
     int padX, padY;
     int mbPtrBorderWidth, highlightWidth;
+    int modern;
 
     mbPtr->flags &= ~REDRAW_PENDING;
     if ((mbPtr->tkwin == NULL) || !Tk_IsMapped(tkwin)) {
@@ -255,9 +362,14 @@ TkpDisplayMenuButton(
     Tk_GetPixelsFromObj(NULL, mbPtr->tkwin, mbPtr->padXObj, &padX);
     Tk_GetPixelsFromObj(NULL, mbPtr->tkwin, mbPtr->padYObj, &padY);
 
-    TkWaylandDrawingContext dc;
-    Tk_Fill3DRectangle(tkwin, Tk_WindowId(tkwin), border, 0, 0,
-                       Tk_Width(tkwin), Tk_Height(tkwin), 0, TK_RELIEF_FLAT);
+    modern = ModernLook(mbPtr);
+    if (modern) {
+        DrawModernFrame(mbPtr, border);
+    } else {
+        Tk_Fill3DRectangle(tkwin, Tk_WindowId(tkwin), border, 0, 0,
+                           Tk_Width(tkwin), Tk_Height(tkwin), 0,
+                           TK_RELIEF_FLAT);
+    }
 
     imageXOffset = 0;
     imageYOffset = 0;
@@ -370,6 +482,10 @@ TkpDisplayMenuButton(
         }
     }
 
+    if (modern) {
+        DrawModernChevron(mbPtr);
+        return;
+    }
     if (mbPtr->indicatorOn) {
         int borderWidth;
         int mm     = WidthMMOfScreen(Tk_Screen(mbPtr->tkwin));
@@ -416,11 +532,11 @@ TkpDisplayMenuButton(
  *
  * TkpSetupMenuButtonCallbacks --
  *
- *	Register the GLFW cursor-position and mouse-button callbacks that
+ *	Register the cursor-position and mouse-button callbacks that
  *	route input events to TkpMenuButtonPostMenu.
  *
  *	NOTE: On Wayland, mouse events on child widgets arrive via the
- *	parent GLFW window's callbacks.  We do NOT set per-menubutton
+ *	parent Wayland window's callbacks.  We do NOT set per-menubutton
  *	callbacks; instead the main mouse-button callback in TkWaylandInit.c
  *	performs a hit-test and calls TkpMenuButtonMaybePost (below) when
  *	the click lands on a menubutton widget.
@@ -439,7 +555,7 @@ TkpSetupMenuButtonCallbacks(
     TCL_UNUSED(Tk_Window))  /* tkwin - Window to set up callbacks for */
 {
     /*
-     * No-op: the main GLFW mouse-button callback in TkWaylandInit.c handles
+     * No-op: the main mouse-button callback in TkWaylandInit.c handles
      * dispatching to TkpMenuButtonMaybePost.  Nothing to register here.
      */
 }
@@ -449,7 +565,7 @@ TkpSetupMenuButtonCallbacks(
  *
  * TkpMenuButtonMaybePost --
  *
- *	Called from the main GLFW mouse-button callback in TkWaylandInit.c
+ *	Called from the main mouse-button callback in TkWaylandInit.c
  *	when a button-1 press has been hit-tested to a menubutton widget.
  *
  *	The caller must have already called TkWaylandPopupSetSerial()

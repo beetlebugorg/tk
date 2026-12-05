@@ -1,0 +1,112 @@
+# This file is a Tcl script to test the renderer interface of the Wayland
+# port (wayland/tkWaylandRender.h).  Only the renderer files may call
+# NanoVG, OpenGL, or EGL, or include their headers.  The test reads the
+# sources of the port, so it needs the source tree, but no display.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+set waylandDir [file join [file dirname [file dirname \
+	[file normalize [info script]]]] wayland]
+testConstraint waylandSources [file exists \
+	[file join $waylandDir tkWaylandRender.h]]
+
+# The files that may call NanoVG, OpenGL, or EGL: the renderer files and
+# the bundled NanoVG.
+set rendererFiles {
+    nanovg.c tkWaylandRenderNVG.c tkWaylandRenderGL.c tkWaylandRenderCPU.c
+}
+
+# strayCalls --
+#
+#	Returns one item "file:line: name" for each call of NanoVG, OpenGL,
+#	EGL, or fontstash, and for each include of their headers, in the C
+#	files and headers of dir that are not renderer files.  Comments do
+#	not count.
+
+proc strayCalls {dir allowed} {
+    set result {}
+    set pattern {\m(nvg[A-Z]\w*|nvgl\w*|gl[A-Z]\w*|egl[A-Z]\w*|fons[A-Z]\w*)\s*\(}
+    set include {^\s*#\s*include\s*[<"](nanovg[^>"]*|GLES[^>"]*|EGL/[^>"]*|wayland-egl\.h)[>"]}
+    foreach f [lsort [glob -nocomplain -directory $dir tkWayland*.c tkWayland*.h]] {
+	if {[file tail $f] in $allowed} {
+	    continue
+	}
+	set fd [open $f]
+	set n 0
+	set inComment 0
+	while {[gets $fd line] >= 0} {
+	    incr n
+	    # Take out the comments: /* ... */ on one line, the lines of a
+	    # longer comment, and // to the end of the line.
+	    set code ""
+	    while {$line ne ""} {
+		if {$inComment} {
+		    set end [string first "*/" $line]
+		    if {$end < 0} {
+			set line ""
+		    } else {
+			set line [string range $line [expr {$end + 2}] end]
+			set inComment 0
+		    }
+		} else {
+		    set start [string first "/*" $line]
+		    if {$start < 0} {
+			append code $line
+			set line ""
+		    } else {
+			append code [string range $line 0 [expr {$start - 1}]]
+			set line [string range $line [expr {$start + 2}] end]
+			set inComment 1
+		    }
+		}
+	    }
+	    regsub {//.*$} $code {} code
+	    if {[regexp $pattern $code -> name]} {
+		lappend result "[file tail $f]:$n: $name"
+	    }
+	    if {[regexp $include $code -> name]} {
+		lappend result "[file tail $f]:$n: include $name"
+	    }
+	}
+	close $fd
+    }
+    return $result
+}
+
+test waylandRenderer-1.1 {only the renderer files call NanoVG, OpenGL, or EGL} -constraints {
+    waylandSources
+} -body {
+    strayCalls $waylandDir $rendererFiles
+} -result {}
+
+test waylandRenderer-1.2 {the check finds a stray call and skips comments} -setup {
+    set dir [makeDirectory waylandRendererTest]
+    makeFile [join {
+	{/* glClear(0) in a comment */}
+	{/*}
+	{ * nvgFill(vg) in a long comment}
+	{ */}
+	{static void F(void) { glClear(0); } // eglSwapBuffers(d, s)}
+	{#include <GLES3/gl3.h>}
+	{x = nvgRGBA(0, 0, 0, 255);}
+    } \n] tkWaylandStray.c $dir
+} -body {
+    strayCalls $dir {}
+} -cleanup {
+    removeDirectory waylandRendererTest
+} -result {{tkWaylandStray.c:5: glClear} {tkWaylandStray.c:6: include GLES3/gl3.h} {tkWaylandStray.c:7: nvgRGBA}}
+
+rename strayCalls {}
+cleanupTests
+return
+
+# Local Variables:
+# mode: tcl
+# End:

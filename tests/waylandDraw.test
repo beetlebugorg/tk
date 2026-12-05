@@ -1,0 +1,94 @@
+# This file is a Tcl script to test the Xlib drawing calls of the Wayland
+# port with snapshots of the pixels: a filled oval has no seam.  Each test
+# runs a child at the output scales 1, 1.5, and 2 (TK_WAYLAND_DEBUG_SCALE120),
+# with the renderer in use.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint waylandSnapshot [expr {[tk windowingsystem] eq "wayland"
+	&& [llength [info commands testsnapshot]]}]
+
+# Runs BODY in a child with the scale SCALE120 (in 1/120), and returns what
+# it prints after "RESULT ".
+proc drawResult {scale120 body} {
+    set script [makeFile "package require tk\n$body" draw.tcl]
+    try {
+	set out [exec env TK_WAYLAND_DEBUG_SCALE120=$scale120 \
+		DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
+		[interpreter] $script 2>@1]
+    } on error msg {
+	set out $msg
+    } finally {
+	removeFile draw.tcl
+    }
+    if {[regexp {RESULT ([^\n]*)} $out -> res]} {
+	return $res
+    }
+    return "no result: $out"
+}
+
+# The child fills ovals of odd and even sizes, and counts the pixels in
+# the middle of each oval that are not the fill color.  The pie slice of a
+# full ellipse had edges to the center, and they left a dark line from the
+# center to the right edge.
+set ovalBody {
+    canvas .c -width 300 -height 110 -highlightthickness 0 \
+	    -background #1a1814
+    pack .c
+    set boxes {10 10 59 39 70 10 120 60 130 10 181 61 190 10 249 69
+	10 50 60 101}
+    foreach {a b c d} $boxes {
+	.c create oval $a $b $c $d -fill #f59e0b -outline {}
+    }
+    update
+    after 300
+    update
+    image create photo s
+    testsnapshot .c s
+    set f [expr {double([image width s]) / [winfo width .c]}]
+    set out {}
+    foreach {x0 y0 x1 y1} $boxes {
+	set cx [expr {($x0 + $x1) / 2.0 * $f}]
+	set cy [expr {($y0 + $y1) / 2.0 * $f}]
+	set rx [expr {($x1 - $x0) / 2.0 * $f}]
+	set ry [expr {($y1 - $y0) / 2.0 * $f}]
+	set n 0
+	for {set y [expr {int($cy - $ry)}]} {$y <= $cy + $ry} {incr y} {
+	    for {set x [expr {int($cx - $rx)}]} {$x <= $cx + $rx} {incr x} {
+		set dx [expr {($x + 0.5 - $cx) / $rx}]
+		set dy [expr {($y + 0.5 - $cy) / $ry}]
+		if {$dx * $dx + $dy * $dy > 0.6} {
+		    continue
+		}
+		lassign [s get $x $y] r g b
+		if {abs($r - 245) > 6 || abs($g - 158) > 6
+			|| abs($b - 11) > 6} {
+		    incr n
+		}
+	    }
+	}
+	lappend out $n
+    }
+    puts "RESULT $out"
+    exit
+}
+
+foreach scale120 {120 180 240} {
+    test waylandDraw-1.$scale120 "a filled oval has no seam (scale $scale120/120)" -constraints {
+	waylandSnapshot
+    } -body {
+	drawResult $scale120 $ovalBody
+    } -result {0 0 0 0 0}
+}
+
+rename drawResult {}
+unset ovalBody scale120
+cleanupTests
+return

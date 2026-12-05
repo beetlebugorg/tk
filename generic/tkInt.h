@@ -1284,6 +1284,24 @@ MODULE_SCOPE Status TkParseColor (Display * display,
 #   define TkUnionRectWithRegion XUnionRectWithRegion
 #endif
 
+/*
+ * The kinds of border that TkpDrawWidgetBorder draws.  A platform can draw
+ * the border of these widgets in its own look.
+ */
+
+#define TK_WIDGET_BORDER_LISTBOX	0
+#define TK_WIDGET_BORDER_TEXT		1
+#define TK_WIDGET_BORDER_LABELFRAME	2
+#define TK_WIDGET_BORDER_ENTRY		3
+
+MODULE_SCOPE int	TkpDrawWidgetBorder(Tk_Window tkwin, Drawable d,
+			    int kind, Tk_3DBorder border, int relief,
+			    Tcl_Obj *borderWidthObj, int x, int y,
+			    int width, int height, int focus);
+MODULE_SCOPE int	TkpWidgetInnerPad(Tk_Window tkwin, int kind,
+			    Tk_3DBorder border, int relief,
+			    Tcl_Obj *borderWidthObj, int inset);
+
 #if defined(HAVE_XFT) || defined(HAVE_BIDI) || defined(TK_USE_WAYLAND)
 MODULE_SCOPE void	TkUnixSetXftClipRegion(Region clipRegion);
 #endif

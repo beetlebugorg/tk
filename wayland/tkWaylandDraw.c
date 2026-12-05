@@ -2,7 +2,7 @@
  * tkWaylandDraw.c --
  *
  *	This file contains functions that draw to windows using Wayland,
- *	GLFW, and NanoVG. Many of these functions emulate Xlib functions
+ *	Wayland, and NanoVG. Many of these functions emulate Xlib functions
  *      for compatibility with Tk's traditional API.
  *
  * Copyright © 1995-1997 Sun Microsystems, Inc.
@@ -16,8 +16,6 @@
 #include "tkInt.h"
 #include "tkPort.h"
 #include "tkWaylandInt.h"
-#include <GLES3/gl3.h>
-#include "nanovg.h"
 #include <math.h>
 #include <string.h>
 #include <X11/Xutil.h>
@@ -57,9 +55,9 @@ struct _XRegion {
 /*
  *----------------------------------------------------------------------
  *
- * GetNVGFont --
+ * GetFont --
  *
- *	Resolve a GC's font to an NVGcontext font id and pixel size.
+ *	Resolve a GC's font to a renderer font id and pixel size.
  *	Falls back to the "sans" font registered during TkWaylandInitialize.
  *
  * Results:
@@ -73,9 +71,9 @@ struct _XRegion {
  */
 
 static void
-GetNVGFont(NVGcontext *vg, GC gc, int *fontIdOut, float *fontSizeOut)
+GetFont(TkWlRenderer *rd, GC gc, int *fontIdOut, float *fontSizeOut)
 {
-    int   fid   = nvgFindFont(vg, "sans");
+    int   fid   = TkWlRFindFont(rd, "sans");
     float fsize = 12.0f;
 
     if (gc) {
@@ -91,12 +89,12 @@ GetNVGFont(NVGcontext *vg, GC gc, int *fontIdOut, float *fontSizeOut)
                 const char *fname = Tk_NameOfFont(tkfont);
                 if (fname) {
                     if (strstr(fname, "bold") || strstr(fname, "Bold")) {
-                        int bid = nvgFindFont(vg, "sans-bold");
+                        int bid = TkWlRFindFont(rd, "sans-bold");
                         if (bid >= 0) fid = bid;
                     } else if (strstr(fname, "mono")   ||
                                strstr(fname, "Courier") ||
                                strstr(fname, "Fixed")) {
-                        int mid = nvgFindFont(vg, "mono");
+                        int mid = TkWlRFindFont(rd, "mono");
                         if (mid >= 0) fid = mid;
                     }
                 }
@@ -126,11 +124,11 @@ GetNVGFont(NVGcontext *vg, GC gc, int *fontIdOut, float *fontSizeOut)
  *----------------------------------------------------------------------
  */
 
-static NVGcolor
+static TkWlColor
 StippleTextColor(
     GC gc)
 {
-    NVGcolor c = TkWaylandPixelToNVG(((TkWaylandGC *)gc)->foreground);
+    TkWlColor c = TkWaylandPixelToColor(((TkWaylandGC *)gc)->foreground);
 
     c.a *= TkWaylandStippleDensity(gc);
     return c;
@@ -178,16 +176,16 @@ XDrawString(
     memcpy(buf, string, length);
     buf[length] = '\0';
 
-    GetNVGFont(dc.vg, gc, &fontId, &fontSize);
-    nvgFontFaceId(dc.vg, fontId);
-    nvgFontSize(dc.vg, fontSize);
-    nvgTextAlign(dc.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
+    GetFont(dc.r, gc, &fontId, &fontSize);
+    TkWlRFontFace(dc.r, fontId);
+    TkWlRFontSize(dc.r, fontSize);
+    TkWlRTextAlign(dc.r, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
 
     /* Foreground color is already set by TkWaylandBeginDraw via TkWaylandApplyGC. */
     if (TkWaylandStippleDensity(gc) < 1.0f) {
-	nvgFillColor(dc.vg, StippleTextColor(gc));
+	TkWlRFillColor(dc.r, StippleTextColor(gc));
     }
-    nvgText(dc.vg, (float)x, (float)y, buf, NULL);
+    TkWlRText(dc.r, (float)x, (float)y, buf, NULL);
 
     ckfree(buf);
     TkWaylandEndDraw(&dc);
@@ -238,36 +236,36 @@ XDrawImageString(
     memcpy(buf, string, length);
     buf[length] = '\0';
 
-    GetNVGFont(dc.vg, gc, &fontId, &fontSize);
-    nvgFontFaceId(dc.vg, fontId);
-    nvgFontSize(dc.vg, fontSize);
-    nvgTextAlign(dc.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
+    GetFont(dc.r, gc, &fontId, &fontSize);
+    TkWlRFontFace(dc.r, fontId);
+    TkWlRFontSize(dc.r, fontSize);
+    TkWlRTextAlign(dc.r, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
 
     /* Measure text extent so we can fill the background. */
-    nvgTextBounds(dc.vg, (float)x, (float)y, buf, NULL, bounds);
+    TkWlRTextBounds(dc.r, (float)x, (float)y, buf, NULL, bounds);
 
     /* Fill background with GC background color. */
     {
         XGCValues v;
         if (TkWaylandGetGCValues(gc, GCBackground, &v)) {
-            NVGcolor bg = TkWaylandPixelToNVG(v.background);
-            nvgBeginPath(dc.vg);
-            nvgRect(dc.vg, bounds[0], bounds[1],
+            TkWlColor bg = TkWaylandPixelToColor(v.background);
+            TkWlRBeginPath(dc.r);
+            TkWlRRect(dc.r, bounds[0], bounds[1],
                     bounds[2] - bounds[0], bounds[3] - bounds[1]);
-            nvgFillColor(dc.vg, bg);
-            nvgFill(dc.vg);
+            TkWlRFillColor(dc.r, bg);
+            TkWlRFill(dc.r);
         }
     }
 
     /* Draw text in foreground color (restored by ApplyGC). */
-    TkWaylandApplyGC(dc.vg, gc);
-    nvgFontFaceId(dc.vg, fontId);
-    nvgFontSize(dc.vg, fontSize);
-    nvgTextAlign(dc.vg, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE);
+    TkWaylandRApplyGC(dc.r, gc);
+    TkWlRFontFace(dc.r, fontId);
+    TkWlRFontSize(dc.r, fontSize);
+    TkWlRTextAlign(dc.r, TKWL_ALIGN_LEFT | TKWL_ALIGN_BASELINE);
     if (TkWaylandStippleDensity(gc) < 1.0f) {
-	nvgFillColor(dc.vg, StippleTextColor(gc));
+	TkWlRFillColor(dc.r, StippleTextColor(gc));
     }
-    nvgText(dc.vg, (float)x, (float)y, buf, NULL);
+    TkWlRText(dc.r, (float)x, (float)y, buf, NULL);
 
     ckfree(buf);
     TkWaylandEndDraw(&dc);
@@ -296,7 +294,7 @@ XDrawImageString(
 
 static void
 AlignStroke(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC gc)
 {
     XGCValues v;
@@ -306,7 +304,7 @@ AlignStroke(
 	lineWidth = v.line_width;
     }
     if (lineWidth <= 1 || (lineWidth & 1)) {
-	nvgTranslate(vg, 0.5f, 0.5f);
+	TkWlRTranslate(rd, 0.5f, 0.5f);
     }
 }
 
@@ -372,23 +370,22 @@ StrokeBias(
  *	and opaquePtr are filled in), else 0 and the caller draws solid.
  *
  * Side effects:
- *	Fills the caller-supplied NVGpaint, NVGcolor, and int slots.
+ *	Fills the caller-supplied TkWlPattern, TkWlColor, and int slots.
  *
  *----------------------------------------------------------------------
  */
 
 static int
 SetupStipple(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc,
     float       bias,
-    NVGpaint   *paintPtr,
-    NVGcolor   *bgPtr,
+    TkWlPattern *paintPtr,
+    TkWlColor   *bgPtr,
     int        *opaquePtr)
 {
     TkWaylandGC *gcPtr = (TkWaylandGC *)gc;
     TkWaylandPixmap *pm;
-    NVGcolor fg;
     int image;
 
     if (gcPtr == NULL || (gcPtr->fill_style != FillStippled
@@ -398,19 +395,19 @@ SetupStipple(
 	return 0;
     }
     pm = TkWaylandPixmapFromPixmap(gcPtr->stipple);
-    image = TkWaylandGetStippleImage(vg, pm);
+    image = TkWaylandGetStippleImage(rd, pm);
     if (image <= 0) {
 	return 0;
     }
 
-    *paintPtr = nvgImagePattern(vg,
-	    (float)gcPtr->ts_x_origin - bias,
-	    (float)gcPtr->ts_y_origin - bias,
-	    (float)pm->width, (float)pm->height, 0.0f, image, 1.0f);
-    fg = TkWaylandPixelToNVG(gcPtr->foreground);
-    paintPtr->innerColor = fg;	/* Tint the white mask with the foreground. */
-    paintPtr->outerColor = fg;
-    *bgPtr = TkWaylandPixelToNVG(gcPtr->background);
+    paintPtr->x = (float)gcPtr->ts_x_origin - bias;
+    paintPtr->y = (float)gcPtr->ts_y_origin - bias;
+    paintPtr->width = (float)pm->width;
+    paintPtr->height = (float)pm->height;
+    paintPtr->image = image;
+    /* Tint the white mask with the foreground. */
+    paintPtr->color = TkWaylandPixelToColor(gcPtr->foreground);
+    *bgPtr = TkWaylandPixelToColor(gcPtr->background);
     *opaquePtr = (gcPtr->fill_style == FillOpaqueStippled);
     return 1;
 }
@@ -424,7 +421,7 @@ SetupStipple(
  *
  * Results:
  *	1 if the path was painted, 0 if the GC is not stippled (the caller
- *	then does its ordinary nvgFill/nvgStroke).
+ *	then does its ordinary fill or stroke).
  *
  * Side effects:
  *	Paints to the current NanoVG context, saving and restoring the
@@ -436,47 +433,47 @@ SetupStipple(
 
 static int
 StippleFill(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc)
 {
-    NVGpaint paint;
-    NVGcolor bg;
+    TkWlPattern paint;
+    TkWlColor bg;
     int opaque;
 
-    if (!SetupStipple(vg, gc, 0.0f, &paint, &bg, &opaque)) {
+    if (!SetupStipple(rd, gc, 0.0f, &paint, &bg, &opaque)) {
 	return 0;
     }
-    nvgSave(vg);
+    TkWlRSave(rd);
     if (opaque) {
-	nvgFillColor(vg, bg);
-	nvgFill(vg);
+	TkWlRFillColor(rd, bg);
+	TkWlRFill(rd);
     }
-    nvgFillPaint(vg, paint);
-    nvgFill(vg);
-    nvgRestore(vg);
+    TkWlRFillPattern(rd, &paint);
+    TkWlRFill(rd);
+    TkWlRRestore(rd);
     return 1;
 }
 
 static int
 StippleStroke(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc)
 {
-    NVGpaint paint;
-    NVGcolor bg;
+    TkWlPattern paint;
+    TkWlColor bg;
     int opaque;
 
-    if (!SetupStipple(vg, gc, StrokeBias(gc), &paint, &bg, &opaque)) {
+    if (!SetupStipple(rd, gc, StrokeBias(gc), &paint, &bg, &opaque)) {
 	return 0;
     }
-    nvgSave(vg);
+    TkWlRSave(rd);
     if (opaque) {
-	nvgStrokeColor(vg, bg);
-	nvgStroke(vg);
+	TkWlRStrokeColor(rd, bg);
+	TkWlRStroke(rd);
     }
-    nvgStrokePaint(vg, paint);
-    nvgStroke(vg);
-    nvgRestore(vg);
+    TkWlRStrokePattern(rd, &paint);
+    TkWlRStroke(rd);
+    TkWlRRestore(rd);
     return 1;
 }
 
@@ -488,7 +485,7 @@ StippleStroke(
  *	NanoVG strokes only solid paths, so LineOnOffDash and
  *	LineDoubleDash are done on the CPU: the polyline (arcs and
  *	ellipses are sampled first) is walked with the GC's dash pattern
- *	and each "on" run becomes one sub-path of a single nvgStroke, so
+ *	and each "on" run becomes one sub-path of a single stroke, so
  *	caps and joins apply per dash.  LineDoubleDash first strokes the
  *	"off" runs in the GC background.  Stipples still apply, since
  *	StippleStroke only changes the paint.
@@ -607,7 +604,7 @@ GetDashPattern(
 
 static void
 DashRuns(
-    NVGcontext  *vg,
+    TkWlRenderer *rd,
     const float *pts,
     int          n,
     int          closed,
@@ -642,10 +639,10 @@ DashRuns(
 
 	    if (on == wantOn) {
 		if (!open) {
-		    nvgMoveTo(vg, x0 + dx * pos / len, y0 + dy * pos / len);
+		    TkWlRMoveTo(rd, x0 + dx * pos / len, y0 + dy * pos / len);
 		    open = 1;
 		}
-		nvgLineTo(vg, x0 + dx * (pos + step) / len,
+		TkWlRLineTo(rd, x0 + dx * (pos + step) / len,
 			y0 + dy * (pos + step) / len);
 	    } else {
 		open = 0;
@@ -681,7 +678,7 @@ DashRuns(
 
 static int
 StrokeDashed(
-    NVGcontext  *vg,
+    TkWlRenderer *rd,
     GC           gc,
     const float *pts,
     int          n,
@@ -694,17 +691,17 @@ StrokeDashed(
 	return 0;
     }
     if (((TkWaylandGC *)gc)->line_style == LineDoubleDash) {
-	nvgSave(vg);
-	nvgBeginPath(vg);
-	DashRuns(vg, pts, n, closed, pat, npat, phase, 0);
-	nvgStrokeColor(vg, TkWaylandPixelToNVG(((TkWaylandGC *)gc)->background));
-	nvgStroke(vg);
-	nvgRestore(vg);
+	TkWlRSave(rd);
+	TkWlRBeginPath(rd);
+	DashRuns(rd, pts, n, closed, pat, npat, phase, 0);
+	TkWlRStrokeColor(rd, TkWaylandPixelToColor(((TkWaylandGC *)gc)->background));
+	TkWlRStroke(rd);
+	TkWlRRestore(rd);
     }
-    nvgBeginPath(vg);
-    DashRuns(vg, pts, n, closed, pat, npat, phase, 1);
-    if (!StippleStroke(vg, gc)) {
-	nvgStroke(vg);
+    TkWlRBeginPath(rd);
+    DashRuns(rd, pts, n, closed, pat, npat, phase, 1);
+    if (!StippleStroke(rd, gc)) {
+	TkWlRStroke(rd);
     }
     return 1;
 }
@@ -732,7 +729,7 @@ StrokeDashed(
 
 static int
 DashLines(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc,
     XPoint     *points,
     int         npoints,
@@ -754,7 +751,7 @@ DashLines(
 	fp[2 * i] = (float)px;
 	fp[2 * i + 1] = (float)py;
     }
-    rc = StrokeDashed(vg, gc, fp, npoints, 0);
+    rc = StrokeDashed(rd, gc, fp, npoints, 0);
     ckfree(fp);
     return rc;
 }
@@ -782,7 +779,7 @@ DashLines(
 
 static int
 DashRect(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc,
     float       x,
     float       y,
@@ -792,7 +789,7 @@ DashRect(
     /* X11 draws rectangle outlines starting top-left, clockwise. */
     float p[8] = { x, y, x + w, y, x + w, y + h, x, y + h };
 
-    return StrokeDashed(vg, gc, p, 4, 1);
+    return StrokeDashed(rd, gc, p, 4, 1);
 }
 
 /*
@@ -820,7 +817,7 @@ DashRect(
 
 static int
 DashArc(
-    NVGcontext *vg,
+    TkWlRenderer *rd,
     GC          gc,
     float       cx,
     float       cy,
@@ -850,7 +847,7 @@ DashArc(
 	fp[2 * i] = cx + rx * cosf(a);
 	fp[2 * i + 1] = cy + ry * sinf(a);
     }
-    rc = StrokeDashed(vg, gc, fp, steps + 1, 0);
+    rc = StrokeDashed(rd, gc, fp, steps + 1, 0);
     ckfree(fp);
     return rc;
 }
@@ -883,10 +880,10 @@ XDrawPoint(
     int rc = TkWaylandBeginDraw(drawable, gc, &dc);
     if (rc != TCL_OK)
         return BadDrawable;
-    nvgBeginPath(dc.vg);
-    nvgRect(dc.vg, (float)x, (float)y, 1.0f, 1.0f);
-    if (!StippleFill(dc.vg, gc)) {
-        nvgFill(dc.vg);
+    TkWlRBeginPath(dc.r);
+    TkWlRRect(dc.r, (float)x, (float)y, 1.0f, 1.0f);
+    if (!StippleFill(dc.r, gc)) {
+        TkWlRFill(dc.r);
     }
     TkWaylandEndDraw(&dc);
     return Success;
@@ -932,10 +929,10 @@ XDrawPoints(
             px += points[i-1].x;
             py += points[i-1].y;
         }
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg, px, py, 1.0f, 1.0f);
-        if (!StippleFill(dc.vg, gc)) {
-            nvgFill(dc.vg);
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, px, py, 1.0f, 1.0f);
+        if (!StippleFill(dc.r, gc)) {
+            TkWlRFill(dc.r);
         }
     }
 
@@ -976,14 +973,14 @@ XDrawLines(
     if (rc != TCL_OK)
         return BadDrawable;
 
-    AlignStroke(dc.vg, gc);
-    if (IsDashed(gc) && DashLines(dc.vg, gc, points, npoints, mode)) {
+    AlignStroke(dc.r, gc);
+    if (IsDashed(gc) && DashLines(dc.r, gc, points, npoints, mode)) {
         TkWaylandEndDraw(&dc);
         return Success;
     }
-    nvgBeginPath(dc.vg);
+    TkWlRBeginPath(dc.r);
     int px = points[0].x, py = points[0].y;
-    nvgMoveTo(dc.vg, px, py);
+    TkWlRMoveTo(dc.r, px, py);
 
     for (i = 1; i < npoints; i++) {
         if (mode == CoordModeOrigin) {
@@ -994,10 +991,10 @@ XDrawLines(
             px += points[i].x;
             py += points[i].y;
         }
-        nvgLineTo(dc.vg, px, py);
+        TkWlRLineTo(dc.r, px, py);
     }
-    if (!StippleStroke(dc.vg, gc)) {
-        nvgStroke(dc.vg);
+    if (!StippleStroke(dc.r, gc)) {
+        TkWlRStroke(dc.r);
     }
 
     TkWaylandEndDraw(&dc);
@@ -1035,20 +1032,20 @@ XDrawSegments(
     if (rc != TCL_OK)
         return BadDrawable;
 
-    AlignStroke(dc.vg, gc);
+    AlignStroke(dc.r, gc);
     for (i = 0; i < nsegments; i++) {
         if (IsDashed(gc)) {
             float p[4] = { (float)segments[i].x1, (float)segments[i].y1,
                            (float)segments[i].x2, (float)segments[i].y2 };
-            if (StrokeDashed(dc.vg, gc, p, 2, 0)) {
+            if (StrokeDashed(dc.r, gc, p, 2, 0)) {
                 continue;
             }
         }
-        nvgBeginPath(dc.vg);
-        nvgMoveTo(dc.vg, segments[i].x1, segments[i].y1);
-        nvgLineTo(dc.vg, segments[i].x2, segments[i].y2);
-        if (!StippleStroke(dc.vg, gc)) {
-            nvgStroke(dc.vg);
+        TkWlRBeginPath(dc.r);
+        TkWlRMoveTo(dc.r, segments[i].x1, segments[i].y1);
+        TkWlRLineTo(dc.r, segments[i].x2, segments[i].y2);
+        if (!StippleStroke(dc.r, gc)) {
+            TkWlRStroke(dc.r);
         }
     }
 
@@ -1094,27 +1091,27 @@ XFillPolygon(
     if (!TkWaylandGetGCValues(gc, GCFillRule, &gcValues))
         gcValues.fill_rule = WindingRule;
 
-    nvgBeginPath(dc.vg);
-    nvgMoveTo(dc.vg, points[0].x, points[0].y);
+    TkWlRBeginPath(dc.r);
+    TkWlRMoveTo(dc.r, points[0].x, points[0].y);
 
     for (i = 1; i < npoints; i++) {
         if (mode == CoordModeOrigin) {
-            nvgLineTo(dc.vg, points[i].x, points[i].y);
+            TkWlRLineTo(dc.r, points[i].x, points[i].y);
         } else {
-            nvgLineTo(dc.vg,
+            TkWlRLineTo(dc.r,
                       points[i-1].x + points[i].x,
                       points[i-1].y + points[i].y);
         }
     }
-    nvgClosePath(dc.vg);
+    TkWlRClosePath(dc.r);
 
     if (gcValues.fill_rule == EvenOddRule)
-        nvgPathWinding(dc.vg, NVG_HOLE);
+        TkWlRPathWinding(dc.r, TKWL_CW);
     else
-        nvgPathWinding(dc.vg, NVG_SOLID);
+        TkWlRPathWinding(dc.r, TKWL_CCW);
 
-    if (!StippleFill(dc.vg, gc)) {
-        nvgFill(dc.vg);
+    if (!StippleFill(dc.r, gc)) {
+        TkWlRFill(dc.r);
     }
 
     TkWaylandEndDraw(&dc);
@@ -1153,16 +1150,16 @@ XDrawRectangle(
     if (rc != TCL_OK) {
         return BadDrawable;
     }
-    AlignStroke(dc.vg, gc);
-    if (IsDashed(gc) && DashRect(dc.vg, gc, (float)x, (float)y,
+    AlignStroke(dc.r, gc);
+    if (IsDashed(gc) && DashRect(dc.r, gc, (float)x, (float)y,
             (float)width, (float)height)) {
         TkWaylandEndDraw(&dc);
         return Success;
     }
-    nvgBeginPath(dc.vg);
-    nvgRect(dc.vg, x, y, width, height);
-    if (!StippleStroke(dc.vg, gc)) {
-        nvgStroke(dc.vg);
+    TkWlRBeginPath(dc.r);
+    TkWlRRect(dc.r, x, y, width, height);
+    if (!StippleStroke(dc.r, gc)) {
+        TkWlRStroke(dc.r);
     }
 
     TkWaylandEndDraw(&dc);
@@ -1200,18 +1197,18 @@ XDrawRectangles(
     if (rc != TCL_OK)
         return BadDrawable;
 
-    AlignStroke(dc.vg, gc);
+    AlignStroke(dc.r, gc);
     for (i = 0; i < nRects; i++) {
-        if (IsDashed(gc) && DashRect(dc.vg, gc, (float)rectArr[i].x,
+        if (IsDashed(gc) && DashRect(dc.r, gc, (float)rectArr[i].x,
                 (float)rectArr[i].y, (float)rectArr[i].width,
                 (float)rectArr[i].height)) {
             continue;
         }
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg, rectArr[i].x, rectArr[i].y,
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, rectArr[i].x, rectArr[i].y,
                 rectArr[i].width, rectArr[i].height);
-        if (!StippleStroke(dc.vg, gc)) {
-            nvgStroke(dc.vg);
+        if (!StippleStroke(dc.r, gc)) {
+            TkWlRStroke(dc.r);
         }
     }
 
@@ -1245,31 +1242,32 @@ XFillRectangles(
 {
     TkWaylandDrawingContext dc;
     XGCValues v;
-    NVGcolor color;
+    TkWlColor color;
     int i;
 
     if (nrectangles < 1) return Success;
 
     /* Get color. */
     if (TkWaylandGetGCValues(gc, GCForeground, &v)) {
-        color = TkWaylandPixelToNVG(v.foreground);
+        color = TkWaylandPixelToColor(v.foreground);
     } else {
 	DEBUG_LOG("Failed to get color from gc - using white.\n");
-        color = nvgRGB(255, 255, 255);
+        color = TkWlRGB(255, 255, 255);
     }
     if (TkWaylandBeginDraw(drawable, gc, &dc) != TCL_OK) {
         return BadDrawable;
     }
     for (i = 0; i < nrectangles; i++) {
-        nvgBeginPath(dc.vg);
-        nvgRect(dc.vg,
-                (float)rectangles[i].x,
-                (float)rectangles[i].y,
-                (float)rectangles[i].width,
-                (float)rectangles[i].height);
-	nvgFillColor(dc.vg, color);
-	if (!StippleFill(dc.vg, gc)) {
-	    nvgFill(dc.vg);
+        float rx = (float)rectangles[i].x, ry = (float)rectangles[i].y;
+        float rw = (float)rectangles[i].width;
+        float rh = (float)rectangles[i].height;
+
+        TkWaylandSnapRect(&dc, &rx, &ry, &rw, &rh);
+        TkWlRBeginPath(dc.r);
+        TkWlRRect(dc.r, rx, ry, rw, rh);
+	TkWlRFillColor(dc.r, color);
+	if (!StippleFill(dc.r, gc)) {
+	    TkWlRFill(dc.r);
 	}
     }
     TkWaylandEndDraw(&dc);
@@ -1683,7 +1681,7 @@ XDrawArc(
     if (rc != TCL_OK)
         return BadDrawable;
 
-    AlignStroke(dc.vg, gc);
+    AlignStroke(dc.r, gc);
     cx = x + width  / 2.0f;
     cy = y + height / 2.0f;
     rx = width  / 2.0f;
@@ -1691,27 +1689,27 @@ XDrawArc(
     startAngle = -radians(angle1 / 64.0);
     endAngle   = -radians((angle1 + angle2) / 64.0);
 
-    if (IsDashed(gc) && DashArc(dc.vg, gc, cx, cy, rx, ry,
+    if (IsDashed(gc) && DashArc(dc.r, gc, cx, cy, rx, ry,
             startAngle, endAngle)) {
         TkWaylandEndDraw(&dc);
         return Success;
     }
 
-    nvgBeginPath(dc.vg);
+    TkWlRBeginPath(dc.r);
     if (width == height) {
-        nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (angle2 > 0) ? NVG_CCW : NVG_CW);
+        TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (angle2 > 0) ? TKWL_CCW : TKWL_CW);
     } else {
-        nvgSave(dc.vg);
-        nvgTranslate(dc.vg, cx, cy);
-        nvgScale(dc.vg, 1.0f, ry / rx);
-        nvgTranslate(dc.vg, -cx, -cy);
-        nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (angle2 > 0) ? NVG_CCW : NVG_CW);
-        nvgRestore(dc.vg);
+        TkWlRSave(dc.r);
+        TkWlRTranslate(dc.r, cx, cy);
+        TkWlRScale(dc.r, 1.0f, ry / rx);
+        TkWlRTranslate(dc.r, -cx, -cy);
+        TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (angle2 > 0) ? TKWL_CCW : TKWL_CW);
+        TkWlRRestore(dc.r);
     }
-    if (!StippleStroke(dc.vg, gc)) {
-        nvgStroke(dc.vg);
+    if (!StippleStroke(dc.r, gc)) {
+        TkWlRStroke(dc.r);
     }
 
     TkWaylandEndDraw(&dc);
@@ -1749,7 +1747,7 @@ XDrawArcs(
     if (rc != TCL_OK)
         return BadDrawable;
 
-    AlignStroke(dc.vg, gc);
+    AlignStroke(dc.r, gc);
     for (i = 0; i < nArcs; i++) {
         float cx, cy, rx, ry, startAngle, endAngle;
 
@@ -1763,32 +1761,39 @@ XDrawArcs(
         startAngle = -radians(arcArr[i].angle1 / 64.0);
         endAngle   = -radians((arcArr[i].angle1 + arcArr[i].angle2) / 64.0);
 
-        if (IsDashed(gc) && DashArc(dc.vg, gc, cx, cy, rx, ry,
+        if (IsDashed(gc) && DashArc(dc.r, gc, cx, cy, rx, ry,
                 startAngle, endAngle)) {
             continue;
         }
 
-        nvgBeginPath(dc.vg);
+        TkWlRBeginPath(dc.r);
         if (arcArr[i].width == arcArr[i].height) {
-            nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (arcArr[i].angle2 > 0) ? NVG_CCW : NVG_CW);
+            TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (arcArr[i].angle2 > 0) ? TKWL_CCW : TKWL_CW);
         } else {
-            nvgSave(dc.vg);
-            nvgTranslate(dc.vg, cx, cy);
-            nvgScale(dc.vg, 1.0f, ry / rx);
-            nvgTranslate(dc.vg, -cx, -cy);
-            nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (arcArr[i].angle2 > 0) ? NVG_CCW : NVG_CW);
-            nvgRestore(dc.vg);
+            TkWlRSave(dc.r);
+            TkWlRTranslate(dc.r, cx, cy);
+            TkWlRScale(dc.r, 1.0f, ry / rx);
+            TkWlRTranslate(dc.r, -cx, -cy);
+            TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (arcArr[i].angle2 > 0) ? TKWL_CCW : TKWL_CW);
+            TkWlRRestore(dc.r);
         }
-        if (!StippleStroke(dc.vg, gc)) {
-            nvgStroke(dc.vg);
+        if (!StippleStroke(dc.r, gc)) {
+            TkWlRStroke(dc.r);
         }
     }
 
     TkWaylandEndDraw(&dc);
     return Success;
 }
+
+/*
+ * An arc of 360 degrees or more (X11 angles are in 1/64 degree) is a full
+ * ellipse.
+ */
+
+#define FullArc(angle2) ((angle2) >= 360 * 64 || (angle2) <= -360 * 64)
 
 /*
  *----------------------------------------------------------------------
@@ -1820,6 +1825,7 @@ XFillArc(
     TkWaylandDrawingContext dc;
     XGCValues gcValues;
     float cx, cy, rx, ry, startAngle, endAngle;
+    int pie;
 
     if (width == 0 || height == 0 || angle2 == 0) return BadValue;
     int rc = TkWaylandBeginDraw(drawable, gc, &dc);
@@ -1836,29 +1842,35 @@ XFillArc(
     startAngle = -radians(angle1 / 64.0);
     endAngle   = -radians((angle1 + angle2) / 64.0);
 
-    nvgBeginPath(dc.vg);
-    if (gcValues.arc_mode == ArcPieSlice)
-        nvgMoveTo(dc.vg, cx, cy);
+    /*
+     * A pie slice has edges to the center.  A full ellipse has none: the
+     * two edges of the center would leave a seam from the center to the
+     * start of the arc, since each edge gets its own antialiasing.
+     */
+    pie = (gcValues.arc_mode == ArcPieSlice) && !FullArc(angle2);
+    TkWlRBeginPath(dc.r);
+    if (pie)
+        TkWlRMoveTo(dc.r, cx, cy);
 
     if (width == height) {
-        nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (angle2 > 0) ? NVG_CCW : NVG_CW);
+        TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (angle2 > 0) ? TKWL_CCW : TKWL_CW);
     } else {
-        nvgSave(dc.vg);
-        nvgTranslate(dc.vg, cx, cy);
-        nvgScale(dc.vg, 1.0f, ry / rx);
-        nvgTranslate(dc.vg, -cx, -cy);
-        nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (angle2 > 0) ? NVG_CCW : NVG_CW);
-        nvgRestore(dc.vg);
+        TkWlRSave(dc.r);
+        TkWlRTranslate(dc.r, cx, cy);
+        TkWlRScale(dc.r, 1.0f, ry / rx);
+        TkWlRTranslate(dc.r, -cx, -cy);
+        TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (angle2 > 0) ? TKWL_CCW : TKWL_CW);
+        TkWlRRestore(dc.r);
     }
 
-    if (gcValues.arc_mode == ArcPieSlice)
-        nvgLineTo(dc.vg, cx, cy);
+    if (pie)
+        TkWlRLineTo(dc.r, cx, cy);
 
-    nvgClosePath(dc.vg);
-    if (!StippleFill(dc.vg, gc)) {
-        nvgFill(dc.vg);
+    TkWlRClosePath(dc.r);
+    if (!StippleFill(dc.r, gc)) {
+        TkWlRFill(dc.r);
     }
 
     TkWaylandEndDraw(&dc);
@@ -1902,6 +1914,7 @@ XFillArcs(
 
     for (i = 0; i < nArcs; i++) {
         float cx, cy, rx, ry, startAngle, endAngle;
+        int pie;
 
         if (arcArr[i].width == 0 || arcArr[i].height == 0 ||
             arcArr[i].angle2 == 0) continue;
@@ -1913,29 +1926,31 @@ XFillArcs(
         startAngle = -radians(arcArr[i].angle1 / 64.0);
         endAngle   = -radians((arcArr[i].angle1 + arcArr[i].angle2) / 64.0);
 
-        nvgBeginPath(dc.vg);
-        if (gcValues.arc_mode == ArcPieSlice)
-            nvgMoveTo(dc.vg, cx, cy);
+        pie = (gcValues.arc_mode == ArcPieSlice)
+                && !FullArc(arcArr[i].angle2);
+        TkWlRBeginPath(dc.r);
+        if (pie)
+            TkWlRMoveTo(dc.r, cx, cy);
 
         if (arcArr[i].width == arcArr[i].height) {
-            nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (arcArr[i].angle2 > 0) ? NVG_CCW : NVG_CW);
+            TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (arcArr[i].angle2 > 0) ? TKWL_CCW : TKWL_CW);
         } else {
-            nvgSave(dc.vg);
-            nvgTranslate(dc.vg, cx, cy);
-            nvgScale(dc.vg, 1.0f, ry / rx);
-            nvgTranslate(dc.vg, -cx, -cy);
-            nvgArc(dc.vg, cx, cy, rx, startAngle, endAngle,
-                (arcArr[i].angle2 > 0) ? NVG_CCW : NVG_CW);
-            nvgRestore(dc.vg);
+            TkWlRSave(dc.r);
+            TkWlRTranslate(dc.r, cx, cy);
+            TkWlRScale(dc.r, 1.0f, ry / rx);
+            TkWlRTranslate(dc.r, -cx, -cy);
+            TkWlRArc(dc.r, cx, cy, rx, startAngle, endAngle,
+                (arcArr[i].angle2 > 0) ? TKWL_CCW : TKWL_CW);
+            TkWlRRestore(dc.r);
         }
 
-        if (gcValues.arc_mode == ArcPieSlice)
-            nvgLineTo(dc.vg, cx, cy);
+        if (pie)
+            TkWlRLineTo(dc.r, cx, cy);
 
-        nvgClosePath(dc.vg);
-        if (!StippleFill(dc.vg, gc)) {
-            nvgFill(dc.vg);
+        TkWlRClosePath(dc.r);
+        if (!StippleFill(dc.r, gc)) {
+            TkWlRFill(dc.r);
         }
     }
 
@@ -2018,7 +2033,7 @@ TkpDrawFrameEx(
  *
  *	Helper for ScrollAddObscuredDamage.  obsPtr is a mapped window that
  *	lies above the scrolled window in the stacking order.  The blit in
- *	TkScrollWindow moves whatever is in the backing FBO, including
+ *	TkScrollWindow moves whatever is in the backing store, including
  *	obsPtr's pixels, so (1) the source area hidden under obsPtr has no
  *	valid content to move and its destination must be redrawn (what
  *	GraphicsExpose reports on X11), and (2) the destination area under
@@ -2141,7 +2156,7 @@ ScrollAddObscuredDamage(
  * TkScrollWindow --
  *
  *	Scroll a rectangular area of a window by copying the pixel
- *	content within the drawable's toplevel backing FBO, then
+ *	content within the drawable's toplevel backing store, then
  *	reporting the newly-revealed strip as the damage region so Tk's
  *	generic display code redraws only that area.
  *
@@ -2159,6 +2174,57 @@ ScrollAddObscuredDamage(
  *----------------------------------------------------------------------
  */
 
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWaylandSnapRect --
+ *
+ *	Moves the edges of a rectangle in the logical pixels of a widget so
+ *	that they fall on whole pixels of the framebuffer.  At a scale such
+ *	as 1.5, a rectangle with an odd edge covers a framebuffer pixel in
+ *	part.  Two rectangles that share that pixel, such as the backgrounds
+ *	of two lines of a text, then each cover it in part, and the result
+ *	depends on the order of the draws.  The clip rectangles snap to the
+ *	same pixels (SnapClip in tkWaylandSubwindows.c).  At a whole scale
+ *	the edges are already whole pixels, and nothing changes.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWaylandSnapRect(
+    TkWaylandDrawingContext *dcPtr,
+    float *x, float *y, float *w, float *h)
+{
+    float s = dcPtr->scale;
+    float x0, y0, x1, y1;
+
+    if (s <= 0.0f || s == floorf(s)) {
+	return;
+    }
+    x0 = roundf((dcPtr->originX + *x) * s) / s - dcPtr->originX;
+    y0 = roundf((dcPtr->originY + *y) * s) / s - dcPtr->originY;
+    x1 = roundf((dcPtr->originX + *x + *w) * s) / s - dcPtr->originX;
+    y1 = roundf((dcPtr->originY + *y + *h) * s) / s - dcPtr->originY;
+    *x = x0;
+    *y = y0;
+    *w = x1 - x0;
+    *h = y1 - y0;
+}
+
+/*
+ * OnPixel --
+ *
+ *	Tells if a coordinate of the backing store is a whole pixel.
+ */
+
+static inline int
+OnPixel(
+    float v)
+{
+    return fabsf(v - roundf(v)) < 0.001f;
+}
+
 bool
 TkScrollWindow(
     Tk_Window tkwin,
@@ -2173,12 +2239,10 @@ TkScrollWindow(
     float      offX = 0, offY = 0;
     XRectangle srcRect, dstRect;
     Region   coveredRgn;
-    GLFWwindow *glfwWindow;
-    NVGLUframebuffer *fb;
-    GLuint scratchFbo = 0, scratchTex = 0;
+    TkWlWindow *wlWindow;
+    TkWlInfo *infoPtr;
+    TkWlTarget *target;
     int fbX0, fbY0, fbX1, fbY1, fbW, fbH, fbDx, fbDy;
-    int winFbWidth, winFbHeight;
-    int srcGLY0, srcGLY1, dstGLY0, dstGLY1;
     float scale;
 
     if (width <= 0 || height <= 0 || (dx == 0 && dy == 0)) {
@@ -2195,22 +2259,47 @@ TkScrollWindow(
         winPtr = winPtr->parentPtr;
     }
 
-    if (!winPtr->privatePtr || !winPtr->privatePtr->fb) {
+    if (!winPtr->privatePtr || !winPtr->privatePtr->target) {
         return 0;               /* no backing store yet -- let caller redraw */
     }
 
-    glfwWindow = winPtr->privatePtr->glfwWindow;
-    fb         = winPtr->privatePtr->fb;
-
-    glfwMakeContextCurrent(glfwWindow);
-    glfwGetWindowContentScale(glfwWindow, &scale, NULL);
-    glfwGetFramebufferSize(glfwWindow, &winFbWidth, &winFbHeight);
+    wlWindow = winPtr->privatePtr->wlWindow;
+    target   = winPtr->privatePtr->target;
+    infoPtr  = TkWlGetWindowUserPointer(wlWindow);
+    if (!infoPtr || !infoPtr->r) {
+        return 0;
+    }
+    TkWlGetWindowContentScale(wlWindow, &scale, NULL);
 
     /*
      * Convert widget-local logical coords to backing-store pixels,
      * computing each edge independently so rounding can't open a
-     * seam between the blit rect and its own width/height.
+     * seam between the copy rect and its own width/height.
      */
+    /*
+     * The copy is exact only when the edges of the rectangle and the
+     * shift fall on whole pixels of the backing store.  At a scale such
+     * as 1.5 they often do not: the copy then puts the lines half a pixel
+     * from where a fresh draw puts them, and a row of pixels at an edge
+     * holds a part of the line next to the rectangle.  The pieces stay on
+     * the screen as small stale marks.  So in that case copy nothing, and
+     * report the source and the destination as damage: the caller draws
+     * those lines again.
+     */
+    if (!OnPixel((offX + x) * scale) || !OnPixel((offY + y) * scale)
+	    || !OnPixel(width * scale) || !OnPixel(height * scale)
+	    || !OnPixel(dx * scale) || !OnPixel(dy * scale)) {
+	srcRect.x = (short)x;
+	srcRect.y = (short)y;
+	srcRect.width = (unsigned short)width;
+	srcRect.height = (unsigned short)height;
+	XUnionRectWithRegion(&srcRect, damageRgn, damageRgn);
+	srcRect.x = (short)(x + dx);
+	srcRect.y = (short)(y + dy);
+	XUnionRectWithRegion(&srcRect, damageRgn, damageRgn);
+	return 1;
+    }
+
     fbX0 = (int)lroundf((offX + x) * scale);
     fbY0 = (int)lroundf((offY + y) * scale);
     fbX1 = (int)lroundf((offX + x + width)  * scale);
@@ -2221,85 +2310,26 @@ TkScrollWindow(
     fbDy = (int)lroundf((offY + y + dy) * scale) - fbY0;
 
     /*
-     * Move the pixels within the toplevel's backing FBO. A direct
-     * FBO->FBO blit with overlapping src/dst rects is undefined by the
-     * GL spec (and for a scroll they normally do overlap), so
-     * round-trip through a same-size scratch texture -- same
-     * read-FBO/draw-FBO blit renderFBO() already uses, just targeting
-     * an offscreen FBO instead of the default framebuffer.
+     * Move the pixels within the toplevel's backing store.  The source
+     * and the destination normally overlap; the device handles that.
      */
-    {
-        TkWindow *topPtr = winPtr;
-        while (!Tk_IsTopLevel(topPtr)) topPtr = topPtr->parentPtr;
-        if (topPtr->privatePtr->scrollScratchFBO == 0 ||
-            topPtr->privatePtr->scrollScratchW < fbW ||
-            topPtr->privatePtr->scrollScratchH < fbH) {
-            if (topPtr->privatePtr->scrollScratchFBO) {
-                glDeleteFramebuffers(1, &topPtr->privatePtr->scrollScratchFBO);
-                glDeleteTextures(1, &topPtr->privatePtr->scrollScratchTex);
-            }
-            glGenTextures(1, &topPtr->privatePtr->scrollScratchTex);
-            glBindTexture(GL_TEXTURE_2D, topPtr->privatePtr->scrollScratchTex);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, fbW, fbH, 0,
-                         GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glGenFramebuffers(1, &topPtr->privatePtr->scrollScratchFBO);
-            topPtr->privatePtr->scrollScratchW = fbW;
-            topPtr->privatePtr->scrollScratchH = fbH;
-        } else {
-            glBindTexture(GL_TEXTURE_2D, topPtr->privatePtr->scrollScratchTex);
-        }
-        scratchTex = topPtr->privatePtr->scrollScratchTex;
-        scratchFbo = topPtr->privatePtr->scrollScratchFBO;
-    }
-    glBindFramebuffer(GL_FRAMEBUFFER, scratchFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                           GL_TEXTURE_2D, scratchTex, 0);
-
-    /*
-     * NanoVG's own draw calls flip Tk's top-down (y=0 at top)
-     * coordinates into GL's native bottom-up framebuffer space
-     * internally, via the projection matrix set up in nvgBeginFrame --
-     * see the same flip called out for the clip-rect vertex shader in
-     * tkWaylandSubwindows.c's addClipRect(). glBlitFramebuffer is raw
-     * GL and gets none of that, so do it by hand for the two touches
-     * to the real backing store (the scratch texture has no such
-     * convention to preserve, so it's left alone).
-     */
-    srcGLY0 = winFbHeight - fbY1;
-    srcGLY1 = winFbHeight - fbY0;
-    dstGLY0 = winFbHeight - (fbY1 + fbDy);
-    dstGLY1 = winFbHeight - (fbY0 + fbDy);
-
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->fbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, scratchFbo);
-    glBlitFramebuffer(fbX0, srcGLY0, fbX1, srcGLY1,
-                       0, 0, fbW, fbH,
-                       GL_COLOR_BUFFER_BIT, GL_NEAREST);
-
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, scratchFbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb->fbo);
-    glBlitFramebuffer(0, 0, fbW, fbH,
-                       fbX0 + fbDx, dstGLY0, fbX1 + fbDx, dstGLY1,
-                       GL_COLOR_BUFFER_BIT, GL_NEAREST);
-
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    /* Keep scratch FBO cached on toplevel - do not delete. */
+    TkWlRCopyTarget(infoPtr->r, target, fbX0, fbY0, fbW, fbH,
+            target, fbX0 + fbDx, fbY0 + fbDy);
 
     /*
      * This changes the backing store outside the normal
      * BeginDraw/EndDraw display-proc path, so nothing will otherwise
      * mark the toplevel dirty -- do that ourselves or the scrolled
      * content won't reach the screen until something else happens to
-     * trigger a present.
+     * trigger a present.  The damage is the source and the destination
+     * of the copy.
      */
     {
-        glfwTkInfo *infoPtr = glfwGetWindowUserPointer(glfwWindow);
         if (infoPtr) {
             infoPtr->flags |= TKWL_NEEDS_DISPLAY;
+            TkWaylandAddDamage(infoPtr, (int)offX + x + (dx < 0 ? dx : 0),
+                    (int)offY + y + (dy < 0 ? dy : 0),
+                    width + abs(dx), height + abs(dy));
         }
     }
 
