@@ -1,0 +1,684 @@
+# This file tests the look of each widget class of the Wayland port in
+# each of its states, in the light, dark, and high contrast sets of the
+# "modern" theme.  One window holds a grid: a row for each class, a
+# column for each state.  Each test checks the cells of one class:
+#
+#   C  the best contrast in the cell, against its main color, is under
+#      the target (text 4.5:1, 7:1 in high contrast; graphics 3:1).
+#   D  the cell has dotted or dashed pixels, or the classic drawing (the
+#      same pixels as the widget with "modernLook 0").
+#   X  the widget is smaller than its requested size: its text is cut.
+#   R  a corner of a round widget does not show the color of its parent.
+#
+# A test gives the list of the failed cells as "set state codes".  The
+# array ::statesFail keeps them, for a contact sheet of the grid.
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint wayland [expr {[tk windowingsystem] eq "wayland"}]
+testConstraint testsnapshot [llength [info commands testsnapshot]]
+# The tests are slow (each widget in each state and set), and a failed
+# cell is a defect of the look, not of the function: they run only when
+# the environment has TK_WAYLAND_STATES.
+testConstraint states [expr {[testConstraint wayland]
+	&& [testConstraint testsnapshot]
+	&& [info exists ::env(TK_WAYLAND_STATES)]}]
+
+namespace eval ::states {
+    # The columns of the grid.
+    variable columns {normal hover pressed focus selected disabled
+	readonly invalid alternate open}
+    # The color of the parent of each cell: the corners of a round
+    # widget show it.
+    variable parentBg #e0f0ff
+    # The sets of the theme: name, scheme, contrast.
+    variable sets {light light normal dark dark normal hc light high}
+    # The rows: name, kind, create script, and a dict of state -> script.
+    # %W is the widget.  Kind: text, graphic, or skip (no contrast
+    # check); a "round" in the kind asks for the check of the corners.
+    variable rows {}
+}
+
+# The usual state scripts of each family of widget.
+set ::states::classicButton {
+    normal {}
+    hover {%W configure -state active}
+    focus {focus -force %W}
+    disabled {%W configure -state disabled}
+}
+set ::states::ttkButton {
+    normal {}
+    hover {%W state active}
+    pressed {%W state pressed}
+    focus {focus -force %W; event generate %W <<TraverseIn>>}
+    disabled {%W state disabled}
+}
+set ::states::ttkField {
+    normal {}
+    hover {%W state hover}
+    focus {focus -force %W; event generate %W <<TraverseIn>>}
+    selected {%W selection range 0 end}
+    disabled {%W state disabled}
+    readonly {%W state readonly}
+    invalid {%W state invalid}
+}
+
+proc ::states::row {name kind create states} {
+    variable rows
+    lappend rows $name $kind $create $states
+}
+
+# The classic widgets.
+::states::row button {text round} {button %W -text Button} [dict merge \
+	$::states::classicButton {pressed {set ::tk::Priv(buttonWindow) %W
+	    set ::tk::Priv(relief) raised
+	    %W configure -relief sunken -state active}}]
+::states::row checkbutton text {checkbutton %W -text Check -variable ::states::v(%W); set ::states::v(%W) 0} \
+	[dict merge $::states::classicButton {selected {%W select}}]
+::states::row radiobutton text {radiobutton %W -text Radio -value 1 -variable ::states::v(%W); set ::states::v(%W) 0} \
+	[dict merge $::states::classicButton {selected {%W select}}]
+::states::row segment {text round} {radiobutton %W -text Radio -value 1 -indicatoron 0 -variable ::states::v(%W); set ::states::v(%W) 0} \
+	[dict merge $::states::classicButton {selected {%W select}}]
+::states::row menubutton {text round} {menubutton %W -text Menu -indicatoron 1} \
+	$::states::classicButton
+::states::row optionmenu {text round} {tk_optionMenu %W ::states::v(%W) Left Right} \
+	$::states::classicButton
+::states::row label text {label %W -text Label} \
+	{normal {} disabled {%W configure -state disabled}}
+::states::row labelframe {text round} {labelframe %W -text Frame -width 100 -height 30} \
+	{normal {}}
+::states::row frame skip {frame %W -width 60 -height 20} {normal {}}
+::states::row message text {message %W -text "A message" -width 120} {normal {}}
+::states::row entry {text round} {entry %W -width 10; %W insert 0 Text} {
+    normal {}
+    focus {focus -force %W}
+    selected {%W selection range 0 end}
+    disabled {%W configure -state disabled}
+    readonly {%W configure -state readonly}
+}
+::states::row spinbox {text round} {spinbox %W -width 8 -from 0 -to 9} {
+    normal {}
+    hover {%W configure -state normal}
+    focus {focus -force %W}
+    selected {%W selection range 0 end}
+    disabled {%W configure -state disabled}
+    readonly {%W configure -state readonly}
+}
+::states::row listbox {text round} {listbox %W -height 2 -width 10; %W insert end One Two} {
+    normal {}
+    focus {focus -force %W}
+    selected {%W selection set 0}
+    disabled {%W configure -state disabled}
+}
+::states::row text {text round} {text %W -height 2 -width 12; %W insert end "Some text"} {
+    normal {}
+    focus {focus -force %W}
+    selected {%W tag add sel 1.0 1.4}
+    disabled {%W configure -state disabled}
+}
+::states::row canvas skip {canvas %W -width 120 -height 34
+    %W create rectangle 4 4 30 30
+    %W create text 36 6 -text Text -anchor nw
+    %W create window 70 4 -anchor nw -window [entry %W.e -width 4]} {normal {}}
+::states::row scale {text round} {scale %W -orient horizontal -length 120 -label Opacity -showvalue 1 -variable ::states::v(%W)} {
+    normal {}
+    hover {%W configure -state active}
+    pressed {lassign [%W coords] x y; tk::ScaleButtonDown %W $x $y}
+    focus {focus -force %W}
+    disabled {%W configure -state disabled}
+}
+::states::row hscrollbar {graphic round} {scrollbar %W -orient horizontal; %W set 0.2 0.6} {
+    normal {}
+    hover {%W activate slider}
+    pressed {%W activate slider; %W configure -activerelief sunken}
+}
+::states::row vscrollbar {graphic round} {scrollbar %W -orient vertical; %W set 0.2 0.6} {
+    normal {}
+    hover {%W activate slider}
+}
+::states::row panedwindow skip {panedwindow %W -width 120 -height 30
+    %W add [frame %W.a -width 50] [frame %W.b -width 50]} {normal {}}
+::states::row menu text {menu %W -tearoff 1
+    %W add command -label Command -accelerator Ctrl+N
+    %W add checkbutton -label Check -variable ::states::v(%W.c)
+    %W add radiobutton -label Radio -value 1 -variable ::states::v(%W.r)
+    %W add separator
+    %W add cascade -label Cascade -menu [menu %W.m -tearoff 0]
+    %W add command -label Disabled -state disabled
+    set ::states::v(%W.c) 1
+    set ::states::v(%W.r) 1} {
+    open {}
+}
+::states::row menubar text {menu %W -tearoff 0
+    %W add cascade -label File -menu [menu %W.f -tearoff 0]
+    %W add cascade -label Edit -menu [menu %W.e -tearoff 0]
+    %W add command -label Help -state disabled} {
+    normal {}
+}
+::states::row tooltip text {label %W -text "A tip"} {open {}}
+
+# The ttk widgets.
+::states::row TButton {text round} {ttk::button %W -text Button} $::states::ttkButton
+::states::row Derived.TButton {text round} {ttk::button %W -text Apply -style States.TButton} \
+	$::states::ttkButton
+::states::row Toolbutton {text round} {ttk::checkbutton %W -text Tool -style Toolbutton -variable ::states::v(%W)} \
+	[dict merge $::states::ttkButton {selected {%W state selected}}]
+::states::row TCheckbutton text {ttk::checkbutton %W -text Check -variable ::states::v(%W)} \
+	[dict merge $::states::ttkButton {selected {%W state selected}
+	    alternate {%W state alternate}}]
+::states::row Switch {text round} {ttk::checkbutton %W -text Switch -style Switch.TCheckbutton -variable ::states::v(%W)} \
+	[dict merge $::states::ttkButton {selected {%W state selected}}]
+::states::row TRadiobutton text {ttk::radiobutton %W -text Radio -value 1 -variable ::states::v(%W)} \
+	[dict merge $::states::ttkButton {selected {%W state selected}
+	    alternate {%W state alternate}}]
+::states::row TMenubutton {text round} {ttk::menubutton %W -text Menu} \
+	$::states::ttkButton
+::states::row TLabel text {ttk::label %W -text Label} \
+	{normal {} disabled {%W state disabled}}
+::states::row TLabelframe {text round} {ttk::labelframe %W -text Frame -width 100 -height 30} \
+	{normal {}}
+::states::row TFrame skip {ttk::frame %W -width 60 -height 20} {normal {}}
+::states::row TEntry {text round} {ttk::entry %W -width 10; %W insert 0 Text} \
+	$::states::ttkField
+::states::row TCombobox {text round} {ttk::combobox %W -width 8 -values {One Two}; %W set One} \
+	[dict merge $::states::ttkField {open {}}]
+::states::row TSpinbox {text round} {ttk::spinbox %W -width 6 -from 0 -to 9; %W set 4} \
+	$::states::ttkField
+::states::row TScale graphic {ttk::scale %W -length 120 -from 0 -to 100 -value 40} {
+    normal {}
+    hover {%W state active}
+    pressed {%W state pressed}
+    focus {focus -force %W; event generate %W <<TraverseIn>>}
+    disabled {%W state disabled}
+}
+::states::row TScrollbar {graphic round} {ttk::scrollbar %W -orient horizontal; %W set 0.2 0.6} {
+    normal {}
+    hover {%W state {active hover}}
+    pressed {%W state pressed}
+}
+::states::row TProgressbar {graphic round} {ttk::progressbar %W -length 120 -value 40} {
+    normal {}
+    alternate {%W configure -mode indeterminate; %W step 30}
+}
+::states::row TNotebook text {ttk::notebook %W -width 120 -height 16
+    %W add [ttk::frame %W.a] -text One
+    %W add [ttk::frame %W.b] -text Two} {
+    normal {}
+    hover {%W tab 1 -state normal; %W state hover}
+    focus {focus -force %W; event generate %W <<TraverseIn>>}
+    disabled {%W tab 1 -state disabled}
+}
+::states::row TPanedwindow skip {ttk::panedwindow %W -orient horizontal -width 120 -height 30
+    %W add [ttk::frame %W.a -width 50]
+    %W add [ttk::frame %W.b -width 50]} {normal {}}
+::states::row Treeview {text round} {ttk::treeview %W -height 2 -columns a
+    %W column #0 -width 60
+    %W column a -width 50
+    %W heading #0 -text Name
+    %W heading a -text Size
+    %W insert {} end -id r1 -text One -values 1
+    %W insert {} end -id r2 -text Two -values 2} {
+    normal {}
+    focus {focus -force %W; event generate %W <<TraverseIn>>}
+    selected {%W selection set r1}
+    disabled {%W state disabled}
+}
+::states::row TSeparator graphic {ttk::separator %W -orient horizontal; pack configure %W -fill x -ipadx 40} {normal {}}
+::states::row TSizegrip graphic {ttk::sizegrip %W} {normal {}}
+
+# ::states::setSet NAME --
+#	Switches the theme to the set NAME (light, dark, or hc).
+
+proc ::states::setSet {name} {
+    variable sets
+    foreach {n scheme contrast} $sets {
+	if {$n eq $name} {
+	    ttk::theme::modern::setContrast $contrast
+	    tk::colorscheme $scheme
+	}
+    }
+    update
+}
+
+# ::states::contrast A B --
+#	The contrast ratio of two colors "#rrggbb".
+
+proc ::states::lum {c} {
+    scan $c "#%2x%2x%2x" r g b
+    set sum 0.0
+    foreach v [list $r $g $b] w {0.2126 0.7152 0.0722} {
+	set v [expr {$v / 255.0}]
+	set v [expr {$v <= 0.03928 ? $v / 12.92
+		: pow(($v + 0.055) / 1.055, 2.4)}]
+	set sum [expr {$sum + $w * $v}]
+    }
+    return $sum
+}
+proc ::states::contrast {a b} {
+    set la [lum $a]
+    set lb [lum $b]
+    if {$la < $lb} {
+	lassign [list $lb $la] la lb
+    }
+    expr {($la + 0.05) / ($lb + 0.05)}
+}
+
+# ::states::near A B ?TOL? --
+#	Tells if two colors "#rrggbb" differ by TOL or less in each channel.
+
+proc ::states::near {a b {tol 10}} {
+    scan $a "#%2x%2x%2x" r1 g1 b1
+    scan $b "#%2x%2x%2x" r2 g2 b2
+    expr {abs($r1 - $r2) <= $tol && abs($g1 - $g2) <= $tol
+	    && abs($b1 - $b2) <= $tol}
+}
+
+# ::states::dotted DATA --
+#	Tells if the rows or the columns of the pixels DATA (the list of
+#	rows of "image data") have a run of 8 pixels that alternate between
+#	two colors far apart: a dotted or a dashed line.
+
+proc ::states::dottedLine {line} {
+    set start 0
+    while {[regexp -start $start -indices \
+	    {(#\w{6}) (#\w{6}) \1 \2 \1 \2 \1 \2 \1} $line all a]} {
+	set c1 [string range $line {*}$a]
+	set c2 [string range $line [expr {[lindex $a 1] + 2}] \
+		[expr {[lindex $a 1] + 8}]]
+	if {![near $c1 $c2 48]} {
+	    return 1
+	}
+	set start [expr {[lindex $all 0] + 8}]
+    }
+    return 0
+}
+proc ::states::dotted {data} {
+    foreach line $data {
+	if {[dottedLine $line]} {
+	    return 1
+	}
+    }
+    set h [llength $data]
+    set w [llength [lindex $data 0]]
+    for {set x 0} {$x < $w} {incr x} {
+	set col {}
+	foreach line $data {
+	    lappend col [lindex $line $x]
+	}
+	if {[dottedLine $col]} {
+	    return 1
+	}
+    }
+    return 0
+}
+
+# ::states::shoot W --
+#	The pixels of the window W, as the list of rows of "image data".
+
+proc ::states::shoot {w} {
+    image create photo ::states::shot
+    testsnapshot $w ::states::shot
+    set data [::states::shot data]
+    image delete ::states::shot
+    return $data
+}
+
+# ::states::build --
+#	Makes the window of the grid, once: the frame ::states::grid in the
+#	toplevel ::states::top (.states, or . for a contact sheet), with the
+#	cell of each
+#	row and state, and a twin of each classic cell with "modernLook 0".
+
+proc ::states::build {} {
+    variable rows
+    variable columns
+    variable parentBg
+    variable cell
+    variable kinds
+    variable top
+    variable grid
+    if {[winfo exists $grid]} {
+	return
+    }
+    ttk::style configure States.TButton -background #2563eb \
+	    -foreground white
+    if {![winfo exists $top]} {
+	toplevel $top
+	wm geometry $top +0+0
+    }
+    set g [frame $grid]
+    pack $g
+    label $g.corner -text ""
+    grid $g.corner -row 0 -column 0
+    set j 1
+    foreach s $columns {
+	label $g.h$j -text $s
+	grid $g.h$j -row 0 -column $j
+	incr j
+    }
+    toplevel .statesTwins
+    option add *statesTwins*modernLook 0 interactive
+    set i 1
+    foreach {name kind create states} $rows {
+	set kinds($name) $kind
+	label $g.n$i -text $name -anchor w
+	grid $g.n$i -row $i -column 0 -sticky w
+	set j 1
+	foreach s $columns {
+	    set f $g.r${i}c$j
+	    if {![dict exists $states $s]} {
+		canvas $f -width 40 -height 20 -background #c8c8c8 \
+			-highlightthickness 0
+		for {set x -20} {$x < 60} {incr x 6} {
+		    $f create line $x 20 [expr {$x + 20}] 0 -fill #b4b4b4
+		}
+		grid $f -row $i -column $j -padx 1 -pady 1 -sticky nswe
+		incr j
+		continue
+	    }
+	    frame $f -background $parentBg -padx 6 -pady 6 \
+		    -highlightthickness 2 -highlightbackground $parentBg
+	    grid $f -row $i -column $j -padx 1 -pady 1 -sticky nswe
+	    set cell($name,$s) [MakeCell $f $name $create \
+		    [dict get $states $s] $s]
+	    if {$s eq "normal" && ![string match {[A-Z]*} $name]
+		    && $name ni {menu menubar tooltip canvas frame
+			panedwindow label message}} {
+		set t .statesTwins.r$i
+		frame $t
+		pack $t
+		set cell($name,twin) [MakeCell $t $name $create {} normal]
+	    }
+	    incr j
+	}
+	incr i
+    }
+    update
+}
+
+# ::states::MakeCell F NAME CREATE SCRIPT STATE --
+#	Makes the widget of one cell in the frame F and puts it in STATE.
+#	Returns the window to check.  A menu, a menu bar, a tooltip, and an
+#	open popdown are other toplevels: the cell shows their pixels in a
+#	label.
+
+proc ::states::MakeCell {f name create script state} {
+    set w $f.w
+    switch -- $name {
+	menu - menubar - tooltip {
+	    set t .statesP[string map {. _} $f]
+	    switch -- $name {
+		menu {
+		    uplevel #0 [string map [list %W $t] $create]
+		}
+		menubar {
+		    toplevel $t
+		    uplevel #0 [string map [list %W $t.mb] $create]
+		    $t configure -menu $t.mb -width 160 -height 4
+		}
+		tooltip {
+		    toplevel $t -background black
+		    wm overrideredirect $t 1
+		    uplevel #0 [string map [list %W $t.l] $create]
+		    pack $t.l
+		}
+	    }
+	    label $w -text "" -background [$f cget -background]
+	    pack $w
+	    return [list popup $w $t]
+	}
+    }
+    uplevel #0 [string map [list %W $w] $create]
+    if {[winfo manager $w] eq ""} {
+	pack $w
+    }
+    if {$name eq "TCombobox" && $state eq "open"} {
+	label $f.img -text "" -background [$f cget -background]
+	pack $f.img
+	return [list popdown $w $f.img]
+    }
+    if {$state eq "focus"} {
+	# One window has the focus at a time: it moves to the cell just
+	# before its check.
+	set ::states::focus($w) [string map [list %W $w] $script]
+    } elseif {$script ne ""} {
+	lappend ::states::after [string map [list %W $w] $script]
+    }
+    return [list widget $w]
+}
+
+# ::states::show NAME STATE --
+#	The pixels of the cell of row NAME in STATE.  A popup is posted
+#	first, and its pixels go into the label of the cell.
+
+proc ::states::show {name state} {
+    variable cell
+    lassign $cell($name,$state) type w t
+    switch -- $type {
+	widget {
+	    if {[info exists ::states::focus($w)]} {
+		uplevel #0 $::states::focus($w)
+		update
+		after 50
+		update
+	    }
+	    return [shoot $w]
+	}
+	popup {
+	    if {[winfo class $t] eq "Menu"} {
+		$t post [winfo rootx $w] [winfo rooty $w]
+		update
+		after 100
+		update
+		if {$state eq "open"} {
+		    $t activate 1
+		    update
+		}
+	    } else {
+		wm deiconify $t
+		update
+		after 100
+		update
+	    }
+	    # A popup can map late: wait for it, at most one second.
+	    for {set n 0} {$n < 20 && ![winfo ismapped $t]} {incr n} {
+		after 50
+		update
+	    }
+	    set data [expr {[winfo ismapped $t] ? [shoot $t] : {}}]
+	    if {[winfo class $t] eq "Menu"} {
+		$t unpost
+	    } else {
+		wm withdraw $t
+	    }
+	    update
+	    Picture $w $data
+	    return $data
+	}
+	popdown {
+	    ttk::combobox::Post $w
+	    update
+	    after 100
+	    update
+	    set data [shoot [ttk::combobox::PopdownWindow $w]]
+	    ttk::combobox::Unpost $w
+	    update
+	    Picture $t $data
+	    return $data
+	}
+    }
+}
+
+proc ::states::Picture {label data} {
+    if {$data eq ""} {
+	return
+    }
+    set img [$label cget -image]
+    if {$img eq ""} {
+	set img [image create photo]
+	$label configure -image $img
+    }
+    $img blank
+    $img put $data
+}
+
+# ::states::check NAME SET --
+#	Checks the cells of the row NAME in the set SET.  Returns a list of
+#	the failed cells: "set state codes".
+
+proc ::states::check {name set} {
+    variable rows
+    variable columns
+    variable cell
+    variable kinds
+    variable parentBg
+    set out {}
+    set hc [expr {$set eq "hc"}]
+    foreach s $columns {
+	if {![info exists cell($name,$s)]} {
+	    continue
+	}
+	set codes {}
+	set data [show $name $s]
+	set h [llength $data]
+	set w [llength [lindex $data 0]]
+	if {$h == 0 || $w == 0} {
+	    lappend out "$set $s X"
+	    continue
+	}
+	# The main color: the most frequent one.
+	array unset count
+	foreach line $data {
+	    foreach c $line {
+		incr count($c)
+	    }
+	}
+	set main {}
+	set best 0
+	foreach {c n} [array get count] {
+	    if {$n > $best} {
+		set best $n
+		set main $c
+	    }
+	}
+	set kind $kinds($name)
+	if {"skip" ni $kind} {
+	    set need [expr {"graphic" in $kind ? 3.0 : ($hc ? 7.0 : 4.5)}]
+	    set top 0
+	    foreach {c n} [array get count] {
+		if {$n >= 3} {
+		    set r [contrast $c $main]
+		    if {$r > $top} {
+			set top $r
+		    }
+		}
+	    }
+	    if {$top < $need} {
+		lappend codes C
+	    }
+	}
+	if {[dotted $data]} {
+	    lappend codes D
+	} elseif {$s eq "normal" && [info exists cell($name,twin)]
+		&& $data eq [shoot [lindex $cell($name,twin) 1]]} {
+	    lappend codes D
+	}
+	set win [lindex $cell($name,$s) 1]
+	if {[lindex $cell($name,$s) 0] eq "widget"
+		&& ([winfo reqwidth $win] > [winfo width $win]
+		|| [winfo reqheight $win] > [winfo height $win])} {
+	    lappend codes X
+	}
+	if {"round" in $kind && [lindex $cell($name,$s) 0] eq "widget"} {
+	    foreach {x y} [list 0 0 [expr {$w - 1}] 0 0 [expr {$h - 1}] \
+		    [expr {$w - 1}] [expr {$h - 1}]] {
+		if {![near [lindex $data $y $x] $parentBg]} {
+		    lappend codes R
+		    break
+		}
+	    }
+	}
+	if {[llength $codes]} {
+	    lappend out "$set $s [join $codes {}]"
+	}
+    }
+    set ::statesFail($name,$set) $out
+    return $out
+}
+
+# ::states::run NAME --
+#	Builds the grid, puts each cell in its state, and checks all the
+#	rows in each set, once: a switch of the set restyles each widget of
+#	the grid.  Gives the failed cells of the row NAME.
+
+proc ::states::run {name} {
+    variable sets
+    variable rows
+    build
+    if {![info exists ::states::done]} {
+	set ::states::done 1
+	foreach a $::states::after {
+	    catch {uplevel #0 $a}
+	}
+	update
+	after 300
+	update
+	foreach {set scheme contrast} $sets {
+	    setSet $set
+	    foreach {n kind create states} $rows {
+		if {[catch {check $n $set} msg]} {
+		    set ::statesFail($n,$set) [list "$set error $msg"]
+		}
+	    }
+	}
+    }
+    set out {}
+    foreach {set scheme contrast} $sets {
+	lappend out {*}$::statesFail($name,$set)
+    }
+    return $out
+}
+
+set ::states::after {}
+set ::states::top [expr {[info exists ::statesTop] ? $::statesTop : ".states"}]
+set ::states::grid [string trimright $::states::top .].statesGrid
+set ::states::saved [list [tk::colorscheme] [ttk::theme::modern::setContrast]]
+
+foreach {name kind create states} $::states::rows {
+    test waylandStates-$name "the look of $name in each state and set" \
+	    -constraints states -body [list ::states::run $name] -result {}
+}
+
+test waylandStates-heights {a button, an entry, a combobox, and a spin box of one font have one height} -constraints {
+    states
+} -body {
+    ::states::build
+    set out {}
+    foreach {set scheme contrast} $::states::sets {
+	::states::setSet $set
+	set hs {}
+	foreach name {button entry spinbox TButton TEntry TCombobox TSpinbox} {
+	    lappend hs $name [winfo height [lindex $::states::cell($name,normal) 1]]
+	}
+	if {[llength [lsort -unique [dict values $hs]]] > 1} {
+	    lappend out "$set $hs"
+	}
+    }
+    set out
+} -result {}
+
+if {![info exists ::statesKeep]} {
+    destroy .states .statesTwins {*}[lsearch -all -inline [winfo children .] .statesP*]
+    lassign $::states::saved s c
+    ttk::theme::modern::setContrast $c
+    tk::colorscheme $s
+    cleanupTests
+}
+return

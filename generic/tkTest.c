@@ -189,9 +189,13 @@ static Tcl_ObjCmdProc2 TestwrapperObjCmd;
 static Tcl_ObjCmdProc2 TestxfocusObjCmd;
 #endif
 #if defined(TK_USE_WAYLAND)
+static Tcl_ObjCmdProc2 TestwaylandcursorsObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandfdObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandkeyObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandkeyboardObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandmenusObjCmd;
 static Tcl_ObjCmdProc2 TestwaylandscaleObjCmd;
+static Tcl_ObjCmdProc2 TestwaylandtextinputObjCmd;
 #endif
 static void		TrivialCmdDeletedProc(void *clientData);
 static Tcl_ObjCmdProc2 TrivialConfigObjCmd;
@@ -288,12 +292,20 @@ Tktest_Init(
     Tcl_CreateObjCommand2(interp, "testxfocus", TestxfocusObjCmd,
 	    Tk_MainWindow(interp), NULL);
 #else
+    Tcl_CreateObjCommand2(interp, "testwaylandcursors",
+	    TestwaylandcursorsObjCmd, NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testwaylandfd", TestwaylandfdObjCmd,
 	    NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testwaylandkey", TestwaylandkeyObjCmd,
 	    Tk_MainWindow(interp), NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandkeyboard",
+	    TestwaylandkeyboardObjCmd, Tk_MainWindow(interp), NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandmenus",
+	    TestwaylandmenusObjCmd, NULL, NULL);
     Tcl_CreateObjCommand2(interp, "testwaylandscale", TestwaylandscaleObjCmd,
 	    Tk_MainWindow(interp), NULL);
+    Tcl_CreateObjCommand2(interp, "testwaylandtextinput",
+	    TestwaylandtextinputObjCmd, Tk_MainWindow(interp), NULL);
 #endif
 #endif /* _WIN32 */
 
@@ -2103,6 +2115,39 @@ TestwrapperObjCmd(
 /*
  *----------------------------------------------------------------------
  *
+ * TestwaylandcursorsObjCmd --
+ *
+ *	Usage: testwaylandcursors.  Checks the table of the built-in
+ *	cursors of the Wayland port against the sizes of their bitmaps.
+ *
+ * Results:
+ *	The names of the entries that are not valid: an empty list when
+ *	the table is right.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandcursorsObjCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    if (objc != 1) {
+	Tcl_WrongNumArgs(interp, 1, objv, NULL);
+	return TCL_ERROR;
+    }
+    Tcl_SetObjResult(interp, TkWlTestCursorTable());
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
  * TestwaylandfdObjCmd --
  *
  *	Usage: testwaylandfd reuse.  Closes a descriptor that the Tcl
@@ -2177,6 +2222,158 @@ TestwaylandkeyObjCmd(
 		"the window has no Wayland window", TCL_INDEX_NONE));
 	return TCL_ERROR;
     }
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandtextinputObjCmd --
+ *
+ *	Usage: testwaylandtextinput window op ?string?.  Calls the handler
+ *	of a text-input event of the Wayland port as if the compositor sent
+ *	it: "focus" and "unfocus" (the toplevel of window), "preedit string",
+ *	"commit string", "done", and "leave".
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	The effects of the event.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandtextinputObjCmd(
+    void *clientData,		/* Main window of the application. */
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+
+    if (objc != 3 && objc != 4) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window op ?string?");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    (Tk_Window) clientData);
+    if (tkwin == NULL) {
+	return TCL_ERROR;
+    }
+    if (!TkWlTestTextInput(tkwin, Tcl_GetString(objv[2]),
+	    objc == 4 ? Tcl_GetString(objv[3]) : NULL)) {
+	Tcl_SetObjResult(interp, Tcl_ObjPrintf("bad op \"%s\": must be "
+		"commit, done, focus, leave, preedit, or unfocus",
+		Tcl_GetString(objv[2])));
+	return TCL_ERROR;
+    }
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandkeyboardObjCmd --
+ *
+ *	Usage: testwaylandkeyboard window op ?a? ?b?.  Calls the handler of
+ *	a keyboard event of the Wayland seat as if the compositor sent it:
+ *	"enter", "leave", "press code", "release code", "repeat rate delay"
+ *	(gives the old rate and delay), and "state" (gives 1 when a key
+ *	repeats, and the number of keys down).
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	The effects of the event.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandkeyboardObjCmd(
+    void *clientData,		/* Main window of the application. */
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    Tk_Window tkwin;
+    int a = 0, b = 0;
+    Tcl_Obj *resultPtr;
+
+    if (objc < 3 || objc > 5) {
+	Tcl_WrongNumArgs(interp, 1, objv, "window op ?a? ?b?");
+	return TCL_ERROR;
+    }
+    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
+	    (Tk_Window) clientData);
+    if (tkwin == NULL
+	    || (objc > 3 && Tcl_GetIntFromObj(interp, objv[3], &a) != TCL_OK)
+	    || (objc > 4 && Tcl_GetIntFromObj(interp, objv[4], &b) != TCL_OK)) {
+	return TCL_ERROR;
+    }
+    resultPtr = TkWlTestKeyboard(tkwin, Tcl_GetString(objv[2]), a, b);
+    if (resultPtr == NULL) {
+	Tcl_SetObjResult(interp, Tcl_ObjPrintf("bad op \"%s\": must be "
+		"enter, leave, press, release, repeat, or state",
+		Tcl_GetString(objv[2])));
+	return TCL_ERROR;
+    }
+    Tcl_SetObjResult(interp, resultPtr);
+    return TCL_OK;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TestwaylandmenusObjCmd --
+ *
+ *	Usage: testwaylandmenus ?done?.  Gives the posted menus of the
+ *	Wayland port: a list of {path x y xdg}, from the bottom of the stack
+ *	up.  "done" first acts as if the compositor closed the menu popups.
+ *	Usage: testwaylandmenus menubar window click|motion x y.  Acts as if
+ *	the pointer pressed button 1 or moved at x y in the menubar of the
+ *	toplevel of window, and gives the number of menus posted so far.
+ *
+ * Results:
+ *	A standard Tcl result.
+ *
+ * Side effects:
+ *	With "done", the menus are unposted at idle time.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static int
+TestwaylandmenusObjCmd(
+    TCL_UNUSED(void *),
+    Tcl_Interp *interp,
+    Tcl_Size objc,
+    Tcl_Obj *const objv[])
+{
+    if (objc == 6 && strcmp(Tcl_GetString(objv[1]), "menubar") == 0) {
+	Tk_Window tkwin;
+	int x, y;
+
+	tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[2]),
+		Tk_MainWindow(interp));
+	if (tkwin == NULL || Tcl_GetIntFromObj(interp, objv[4], &x) != TCL_OK
+		|| Tcl_GetIntFromObj(interp, objv[5], &y) != TCL_OK) {
+	    return TCL_ERROR;
+	}
+	Tcl_SetObjResult(interp, Tcl_NewWideIntObj(TkWlTestMenubar(tkwin,
+		Tcl_GetString(objv[3]), x, y)));
+	return TCL_OK;
+    }
+    if (objc > 2 || (objc == 2
+	    && strcmp(Tcl_GetString(objv[1]), "done") != 0)) {
+	Tcl_WrongNumArgs(interp, 1, objv,
+		"?done? | menubar window click|motion x y");
+	return TCL_ERROR;
+    }
+    Tcl_SetObjResult(interp, TkWlTestMenus(objc == 2));
     return TCL_OK;
 }
 
