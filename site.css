@@ -278,6 +278,23 @@ details.long > summary { cursor: pointer; font-weight: 600; margin: .4rem 0; }
 }
 .wstep { scroll-margin-top: 5.5rem; }
 
+/* walkthrough: more of the step above the fold */
+main:has(> .tl) { padding-top: 0; }
+.tl { padding: .45rem 0 .25rem; }
+.tlkey { margin: .3rem 0 .4rem; font-size: .8rem; }
+.tlk { display: inline-flex; flex-wrap: wrap; gap: .3rem .5rem; align-items: center; }
+.tli { margin-left: auto; }
+.wstep { padding: .2rem 0 1rem; }
+.wstep .eyebrow { margin: .3rem 0 0; }
+.wstep h2 { font-size: 2rem; margin: 0 0 .3rem; }
+.wstep .tipline { margin: 0 0 .4rem; }
+.wstep .user { margin: .2rem 0 .6rem; font-size: 1.15rem; }
+.wstep .scr h3 { margin: .6rem 0 .3rem; }
+.wstep .sktab th, .wstep .sktab td { padding: 8px 10px; }
+.wstep .user { font-size: 1.1rem; }
+#step-today .user, #step-done .user { font-size: 1.0625rem; }
+.wstep h2:focus-visible { outline: none; }
+
 /* Diagrams: the shared rules of the slides, scoped */
 .deck {
   --ink: #161B22;
@@ -411,12 +428,19 @@ details.long > summary { cursor: pointer; font-weight: 600; margin: .4rem 0; }
 @media (prefers-reduced-motion: reduce) { .deck *, .hl, .zoom { animation: none !important; } }
 
 html[data-theme="light"] { color-scheme: light; } html[data-theme="dark"] { color-scheme: dark; }
-.theme { display: none; border: 0; margin: 0 0 0 .5rem; padding: 0; }
-html.js .theme { display: inline-flex; align-items: center; gap: 0; }
-.theme legend { float: left; font-size: .85rem; color: var(--mu); margin-right: .4rem; padding: 0; }
-.theme label { display: inline-flex; align-items: center; gap: .2rem; padding: .15rem .55rem; border: 1px solid var(--line); font-size: .85rem; cursor: pointer; background: var(--card); }
-.theme label:first-of-type { border-radius: 6px 0 0 6px; } .theme label:last-of-type { border-radius: 0 6px 6px 0; }
-.theme label + label { border-left: 0; }
-.theme input { accent-color: var(--acc); margin: 0; }
-.theme label:has(input:checked) { background: var(--acc); color: #1B2129; font-weight: 700; }
-.theme label:has(input:focus-visible) { outline: 3px solid var(--acc); outline-offset: 2px; }
+.top { flex-wrap: nowrap; }
+#sitenav { flex: 1; display: flex; justify-content: flex-end; }
+.top ul { flex-wrap: nowrap; gap: .25rem .85rem; } .top li { font-size: .9rem; white-space: nowrap; }
+.menubtn, .themebtn { display: none; }
+html.js .themebtn { display: inline-flex; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; flex: none; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--tx); cursor: pointer; padding: 0; }
+.themebtn svg { width: 1.2rem; height: 1.2rem; display: none; }
+.themebtn[data-t="auto"] .i-auto, .themebtn[data-t="light"] .i-light, .themebtn[data-t="dark"] .i-dark { display: block; }
+.themebtn:hover, .menubtn:hover { border-color: var(--acc); }
+@media (max-width: 1199px) {
+  .top { flex-wrap: wrap; }
+  html.js .menubtn { display: inline-block; margin-left: auto; padding: .35rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--tx); font: 600 .95rem var(--sans); cursor: pointer; }
+  html.js #sitenav { display: none; order: 9; flex-basis: 100%; }
+  html.js.navopen #sitenav { display: block; }
+  .top ul { flex-wrap: wrap; } html.js .top ul { flex-direction: column; gap: .4rem; padding: .4rem 0; }
+  html:not(.js) .top ul { flex-wrap: wrap; }
+}

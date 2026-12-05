@@ -16,8 +16,9 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
-<fieldset class="theme"><legend>Theme</legend><label><input type="radio" name="theme" value="light"> Light</label><label><input type="radio" name="theme" value="dark"> Dark</label><label><input type="radio" name="theme" value="auto"> Auto</label></fieldset>
+<nav aria-label="Site" id="sitenav"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
+<button type="button" class="menubtn" aria-expanded="false" aria-controls="sitenav">Menu</button>
+<button type="button" class="themebtn" aria-label="Theme: Auto" title="Theme: Auto. Click to change."><svg class="i-auto" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><svg class="i-light" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg><svg class="i-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg></button>
 </header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr4.html">← Previous: #4 Off-screen copies</a><a rel="next" href="pr11.html">Next: #11 Redraw less →</a></nav>
@@ -99,9 +100,10 @@ enable · set_cursor_rectangle · commit
 <footer class="foot">
 <p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 </footer>
-<script>(function(){var d=document.documentElement,t='auto';try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}
-document.querySelectorAll('.theme input').forEach(function(r){r.checked=r.value===t;r.addEventListener('change',function(){
-if(r.value==='auto')d.removeAttribute('data-theme');else d.setAttribute('data-theme',r.value);
-try{localStorage.setItem('tk-theme',r.value)}catch(e){}})})})()</script>
+<script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
+try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}
+function set(v){t=v;if(v==='auto')d.removeAttribute('data-theme');else d.setAttribute('data-theme',v);b.dataset.t=v;b.setAttribute('aria-label','Theme: '+N[v]);b.title='Theme: '+N[v]+'. Click to change.';}
+set(t);b.addEventListener('click',function(){var v={auto:'light',light:'dark',dark:'auto'}[t];set(v);try{localStorage.setItem('tk-theme',v)}catch(e){}});
+m.addEventListener('click',function(){var o=m.getAttribute('aria-expanded')!=='true';m.setAttribute('aria-expanded',o);d.classList.toggle('navopen',o)});})()</script>
 </body>
 </html>
