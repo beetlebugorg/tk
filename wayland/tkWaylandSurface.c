@@ -55,6 +55,7 @@ static TkWlWindow *currentWindow = NULL;
 
 static void	CreateShellObjects(TkWlWindow *win);
 static void	DestroyShellObjects(TkWlWindow *win);
+static void	ApplyParent(TkWlWindow *win);
 static void	ResizeWindow(TkWlWindow *win, int width, int height);
 static void	ResizeFramebuffer(TkWlWindow *win);
 static void	SetOpaqueRegion(TkWlWindow *win);
@@ -650,6 +651,9 @@ CreateShellObjects(
 		libdecor_frame_set_app_id(win->frame, win->appId);
 	    }
 	    UpdateSizeLimits(win);
+	    if (win->parent) {
+		ApplyParent(win);
+	    }
 	    SetDecorationMode(win);
 	    if (win->monitor) {
 		libdecor_frame_set_fullscreen(win->frame,
@@ -670,6 +674,9 @@ CreateShellObjects(
     }
     if (win->appId) {
 	xdg_toplevel_set_app_id(win->xdgToplevel, win->appId);
+    }
+    if (win->parent) {
+	ApplyParent(win);
     }
     if (win->monitor) {
 	xdg_toplevel_set_fullscreen(win->xdgToplevel,
@@ -854,6 +861,15 @@ TkWlDestroyWindow(
 	if (*linkPtr == win) {
 	    *linkPtr = win->nextPtr;
 	    break;
+	}
+    }
+    {
+	TkWlWindow *child;
+
+	for (child = windowList; child; child = child->nextPtr) {
+	    if (child->parent == win) {
+		TkWlSetWindowParent(child, NULL);
+	    }
 	}
     }
     win->callbacks = NULL;
@@ -1127,6 +1143,62 @@ ReplaceString(
 	*strPtr = (char *) Tcl_Alloc(strlen(value) + 1);
 	strcpy(*strPtr, value);
     }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWlSetWindowParent, ApplyParent --
+ *
+ *	The parent of a toplevel, from "wm transient": the compositor keeps
+ *	a dialog above its parent, and a tiling compositor floats it.  The
+ *	parent is set again when the window gets its role, and cleared when
+ *	the parent is destroyed.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sends set_parent for the xdg_toplevel of the window, if it has one.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static struct xdg_toplevel *
+ToplevelOf(
+    TkWlWindow *win)
+{
+    if (win == NULL) {
+	return NULL;
+    }
+    if (win->frame) {
+	return libdecor_frame_get_xdg_toplevel(win->frame);
+    }
+    return win->xdgToplevel;
+}
+
+static void
+ApplyParent(
+    TkWlWindow *win)
+{
+    if (win->frame) {
+	libdecor_frame_set_parent(win->frame,
+		win->parent ? win->parent->frame : NULL);
+    } else if (win->xdgToplevel) {
+	xdg_toplevel_set_parent(win->xdgToplevel, ToplevelOf(win->parent));
+    }
+}
+
+void
+TkWlSetWindowParent(
+    TkWlWindow *win,
+    TkWlWindow *parent)
+{
+    if (parent == win) {
+	parent = NULL;
+    }
+    win->parent = parent;
+    ApplyParent(win);
 }
 
 void

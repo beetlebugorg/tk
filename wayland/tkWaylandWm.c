@@ -324,6 +324,7 @@ static int		WmWithdrawCmd(Tk_Window tkwin, TkWindow *winPtr,
 static void             WmWaitMapProc(void *clientData, XEvent *eventPtr);
 static void             SendUnmapNotify(TkWindow *winPtr);
 static void             RaiseTransients(TkWindow *winPtr);
+static void		UpdateParent(TkWindow *winPtr);
 
 /* Wayland window helpers. */
 static void InitializeWlWindow(TkWindow *winPtr);
@@ -1729,6 +1730,7 @@ TkWmMapWindow(TkWindow *winPtr)
             ApplyPendingGeometry(winPtr);
         }
         UpdateGeometryInfo(winPtr);
+        UpdateParent(winPtr);
         DEBUG_LOG("TkWmMapWindow: Showing %s", Tk_PathName(winPtr));
         TkWlShowWindow(wlWindow);
 
@@ -2908,6 +2910,40 @@ TkWmRestackToplevel(
     if (aboveBelow == Above) {
 	RaiseOverridePopup(winPtr);
     }
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * UpdateParent --
+ *
+ *	Gives the Wayland window of a toplevel the window of its container
+ *	("wm transient") as its parent, or no parent.
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Sets the parent of the Wayland window.
+ *
+ *----------------------------------------------------------------------
+ */
+
+static void
+UpdateParent(
+    TkWindow *winPtr)
+{
+    WmInfo *wmPtr = (WmInfo *)winPtr->wmInfoPtr;
+    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
+    TkWlWindow *parent = NULL;
+
+    if (wlWindow == NULL || wmPtr == NULL) {
+	return;
+    }
+    if (wmPtr->containerPtr != NULL) {
+	parent = TkWaylandGetWlWindow(wmPtr->containerPtr);
+    }
+    TkWlSetWindowParent(wlWindow, parent);
 }
 
 /*
@@ -5559,6 +5595,7 @@ WmTransientCmd(
 		    WmWaitMapProc, winPtr);
 	}
 	wmPtr->containerPtr = NULL;
+	UpdateParent(winPtr);
 	return TCL_OK;
     }
     if (TkGetWindowFromObj(interp, tkwin, objv[0], &container) != TCL_OK) {
@@ -5608,6 +5645,7 @@ WmTransientCmd(
 	Tk_CreateEventHandler((Tk_Window)containerPtr, StructureNotifyMask,
 		WmWaitMapProc, winPtr);
 	wmPtr->containerPtr = containerPtr;
+	UpdateParent(winPtr);
     }
     /*
      * As on X11, only a transient that was already mapped is withdrawn with
