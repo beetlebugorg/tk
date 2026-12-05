@@ -54,6 +54,7 @@ struct TkWlWindow {
 				 * or 0 before the compositor sent one. */
     char *title;
     char *appId;
+    struct TkWlWindow *parent;	/* The window of "wm transient", or NULL. */
     int minWidth, minHeight;	/* Size limits, or TKWL_DONT_CARE. */
     int maxWidth, maxHeight;
     int aspectNumer, aspectDenom;
@@ -293,6 +294,8 @@ MODULE_SCOPE void	TkWlSetWindowMonitor(TkWlWindow *window,
 MODULE_SCOPE TkWlOutput *TkWlGetWindowMonitor(TkWlWindow *window);
 MODULE_SCOPE int	TkWlTestSetWindowScale(TkWlWindow *window,
 			    int scale120);
+MODULE_SCOPE void	TkWlSetWindowParent(TkWlWindow *window,
+			    TkWlWindow *parent);
 MODULE_SCOPE void	TkWlSetWindowTitle(TkWlWindow *window,
 			    const char *title);
 MODULE_SCOPE void	TkWlSetWindowAppId(TkWlWindow *window,

@@ -1,0 +1,95 @@
+# This file is a Tcl script to test the parent of a transient toplevel on
+# Wayland: "wm transient" gives the xdg_toplevel of the window a parent, so
+# that the compositor keeps it above its parent.  The tests read the
+# requests of a child process in its protocol log (WAYLAND_DEBUG).
+#
+# Copyright © 2026 Jeremy Collins
+#
+# See the file "license.terms" for information on usage and redistribution
+# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
+
+package require tcltest 2.2
+namespace import -force tcltest::*
+tcltest::loadTestedCommands
+
+testConstraint wayland [expr {[tk windowingsystem] eq "wayland"}]
+
+# Runs BODY in a child with the protocol log on, and gives the arguments of
+# its set_parent requests: "toplevel" for a parent, "nil" for no parent.
+proc parentLog {body} {
+    set script [makeFile "update; after 200; update\n$body\nexit" child.tcl]
+    try {
+	set out [exec -ignorestderr env WAYLAND_DEBUG=client \
+		[interpreter] $script 2>@1]
+    } on error msg {
+	set out $msg
+    } finally {
+	removeFile child.tcl
+    }
+    set res {}
+    foreach {- arg} [regexp -all -inline \
+	    {xdg_toplevel#\d+\.set_parent\(([^)]*)\)} $out] {
+	lappend res [expr {$arg eq "nil" ? "nil" : "toplevel"}]
+    }
+    return $res
+}
+
+test waylandTransient-1.1 {wm transient gives the window a parent} -constraints {
+    wayland
+} -body {
+    parentLog {
+	toplevel .t
+	wm transient .t .
+	update; after 200; update
+    }
+} -result {toplevel}
+
+test waylandTransient-1.2 {wm transient with no container clears the parent} -constraints {
+    wayland
+} -body {
+    parentLog {
+	toplevel .t
+	wm transient .t .
+	update; after 200; update
+	wm transient .t {}
+	update
+    }
+} -result {toplevel nil}
+
+test waylandTransient-1.3 {a toplevel with no wm transient has no parent} -constraints {
+    wayland
+} -body {
+    parentLog {
+	toplevel .t
+	update; after 200; update
+    }
+} -result {}
+
+test waylandTransient-1.4 {a torn-off menu is a transient of its toplevel} -constraints {
+    wayland
+} -body {
+    parentLog {
+	menu .m -tearoff 1
+	.m add command -label One
+	tk::TearOffMenu .m 40 40
+	update; after 200; update
+    }
+} -result {toplevel}
+
+test waylandTransient-1.5 {the parent is destroyed before its transient} -constraints {
+    wayland
+} -body {
+    parentLog {
+	toplevel .p
+	toplevel .t
+	update; after 200; update
+	wm transient .t .p
+	update; after 200; update
+	destroy .p
+	update; after 200; update
+    }
+} -result {toplevel nil}
+
+rename parentLog {}
+cleanupTests
+return
