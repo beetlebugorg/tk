@@ -76,6 +76,7 @@
 <ul><li>10 px of space at each side of a label and 6 px above and below.</li><li>A round accent fill on the active entry, and a bottom line in the border color.</li><li>Underlines show while the keyboard moves in the menus (F10 or Alt); Left and Right keep that session.</li></ul>
 <h3>Tests</h3>
 <p>Classic 10007 tests, 9024 passed; ttk unchanged; the same set of failures. <span class="mono">waylandPopup.test</span> passes.</p>
+<p>New <span class="mono">tests/waylandMenubar.test</span>: 3 tests. 1.1 checks that the modern menubar is 8 pixels taller than the classic one. 2.1 and 2.2 run an exit and a destroy of the toplevel while the keyboard drives the menubar.</p>
 </div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
@@ -88,12 +89,17 @@
 </ul><h3 class="fg">Build &amp; tests <span class="muted">+112 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/29/files"><code>tests/waylandMenubar.test</code></a> <span class="num">+112 −0</span></li>
 </ul></div></div>
-
-<h3>More detail</h3><p>An explicit -background on a menubar entry, or the classic look, keeps the old drawing. The change is in wayland/tkWaylandMenu.c alone. Not tested: a menubar on a second output with another scale.</p><p>png, test windows only.</p></details>
+<h3>Fixes after the review: tests</h3>
+<ul>
+<li><code>waylandMenubar.test</code> adds the options of the theme again at its start (see <a href="pr25.html">#25</a>).</li>
+<li>Test 1.1 expects the new height (+8). Tests 2.1 and 2.2: <code>exit</code> and <code>destroy</code> while the keyboard drives the menubar.</li>
+</ul>
+<h3>More detail</h3><p>An explicit -background on a menubar entry, or the classic look, keeps the old drawing. The code change is in wayland/tkWaylandMenu.c alone. Not tested: a menubar on a second output with another scale.</p><p>png, test windows only.</p></details>
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr28.html">← Previous: #28 Menu keys</a><a rel="next" href="pr30.html">Next: #30 Whole text at scale →</a></nav>
 </main>
 <footer class="foot">
 <p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
+<p class="lic">Text <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="license">CC BY-NC-SA 4.0</a> · Patches under <a href="https://github.com/tcltk/tk/blob/main/license.terms">the Tk license</a></p>
 </footer>
 <script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
 try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}

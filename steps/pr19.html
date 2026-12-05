@@ -88,9 +88,10 @@ TK_WAYLAND_DEBUG_LATENCY=1 <span class="cm"># key or button to commit</span></co
 <h3>Why</h3>
 <p>A window should appear fast and redraw fast on both devices. This PR measures each phase and makes the slow parts faster.</p>
 <h3>What the PR does</h3>
-<ul><li>Accessibility reads <span class="mono">/proc/PID/comm</span> in place of <span class="mono">pgrep</span>: 28 ms to about 2 ms.</li><li>GL: EGL starts in a thread. The stencil is cleared before each draw, which adds strokes on NVIDIA.</li><li>CPU: a clip mask of rectangles, spans from edges, one shade per flat triangle, and a present of the changed parts.</li></ul>
+<ul><li>The check for a screen reader reads the property <span class="mono">ScreenReaderEnabled</span> over sd-bus in place of <span class="mono">pgrep</span>: 28 ms to 1.4–3.8 ms.</li><li>GL: EGL starts in a thread of <span class="mono">Tcl_CreateThread</span>. The stencil is cleared before each draw, which adds strokes on NVIDIA.</li><li>CPU: a clip mask of rectangles, spans from edges, one shade per flat triangle, and a present of the changed parts.</li></ul>
 <h3>Tests</h3>
 <p>Measured on Hyprland at scale 1.5 with an RTX 4070 and the ztk gallery (about 200 widgets): the CPU start goes from 1488 ms to 255–265 ms to the last buffer.</p>
+<p><span class="mono">tests/waylandScale.test</span>: its 2 tests now also draw a blue line of width 3 and check a pixel of it, on CPU and on GL. <span class="mono">tests/waylandShm.test</span>: a frame is now also bad when the <span class="mono">wl_shm</span> buffer differs from the frame.</p>
 </div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
@@ -121,6 +122,8 @@ TK_WAYLAND_DEBUG_LATENCY=1 <span class="cm"># key or button to commit</span></co
 <p>These fixes are part of this PR now.</p>
 <ul>
 <li>The start time is computed only when sysconf(_SC_CLK_TCK) is positive.</li>
+<li>The start of EGL in the background uses <span class="mono">Tcl_CreateThread</span> and <span class="mono">Tcl_JoinThread</span> in place of pthread. The thread calls no function of Tcl.</li>
+<li><span class="mono">::tk::accessible::check_screenreader</span> no longer reads <span class="mono">/proc/PID/comm</span> of each process. It reads the property <span class="mono">ScreenReaderEnabled</span> of <span class="mono">org.a11y.Status</span> on <span class="mono">/org/a11y/bus</span> over sd-bus, and <span class="mono">IsEnabled</span> when the AT-SPI has no <span class="mono">ScreenReaderEnabled</span>. The call waits at most 1 s. Not tested with Orca.</li>
 </ul>
 <p>With all PRs up to (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
 <h3>More detail</h3><p>With NVIDIA, the GL device drew no strokes: no check marks, no canvas lines, no arrows, and wrong concave fills; Mesa did not show this, so the CI did not see it. The clear of the stencil fixes it. CPU frames of the start went from 100–240 ms of draw plus up to 890 ms of mask to 2–26 ms of draw and no mask; the change of one label from 49 ms draw plus 93 ms mask to 5 ms. Key latency with wtype: the commit with the change comes 0.9–1.4 ms after the receipt of the key. Open: the GL start of the gallery is 315–342 ms, over a 300 ms goal; a lazy bootstrap renderer could move the EGL wait after tk.tcl.</p><p>The phases of the start for one label with TK_WAYLAND_DEBUG_TIME: connect and two roundtrips 17–21 ms; TkpInit starts at 28–30 ms; on GL, EGL is ready in its thread at 103–161 ms and the first make current at 162–189 ms; TkpInit is done at 195 ms (GL) or 34 ms (CPU); the first frame comes at 269 ms (GL) or 86 ms (CPU). Before the change, the GL frames of the gallery had no check marks, canvas lines, or arrows on NVIDIA; after it they do. A roundtrip is still in the event path when a menu opens, and wp_presentation is not used, so the numbers stop at the commit.</p></details>
@@ -128,6 +131,7 @@ TK_WAYLAND_DEBUG_LATENCY=1 <span class="cm"># key or button to commit</span></co
 </main>
 <footer class="foot">
 <p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
+<p class="lic">Text <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="license">CC BY-NC-SA 4.0</a> · Patches under <a href="https://github.com/tcltk/tk/blob/main/license.terms">the Tk license</a></p>
 </footer>
 <script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
 try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}

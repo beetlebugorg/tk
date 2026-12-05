@@ -58,7 +58,7 @@
 <p class="smeta"><span class="badge b-wait" title="It needs #22, and #22 waits for a TIP. So this PR waits too.">Waits for a TIP</span><a href="https://github.com/beetlebugorg/tk/pull/30/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/368c640ab515c20c625f956ca15272effd633b64...758d8fe7d85c6276ad51e136377857d4ddd309ed" title="Only the commits of #30, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></a><a href="../patches/line/23-pr30-wl-text-measure.patch" download>Patch <span class="sz">(11 KB)</span></a></p><p class="metawhy">It needs #22, and #22 waits for a TIP. So this PR waits too.</p>
 <p class="tag">Accessibility: Text at scale</p>
 <h2>What changes for a user</h2>
-<p class="user">At a scale such as 1.5, labels show their whole text.</p>
+<p class="user">At a scale such as 1.5, labels show their whole text. Tooltips are sharp at 1.5 and 2. In a ttk entry, the insert cursor no longer sits on the last character.</p>
 <h2>For scripts</h2><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>testwaylandscale</code></td><td data-l="What it does">A test command for the scale of a window.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/758d8fe7d85c6276ad51e136377857d4ddd309ed/generic/tkTest.c#L296" title="generic/tkTest.c, line 296, at the commit of this PR">tkTest.c:296</a><span class="wdir">generic/</span></span></td></tr></tbody></table></div><h3>Syntax</h3><h4>API: a test command</h4><pre class="code"><code>testwaylandscale WINDOW SCALE120
 <span class="cm"># as if the compositor sent a new fractional scale;</span>
 <span class="cm"># a test command of tktest, 120 to 480</span></code></pre><h2>For C code</h2><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr></tbody></table></div>
@@ -81,9 +81,9 @@
 <h3>Why</h3>
 <p>The font engine rounds each glyph advance to whole device pixels, so text width depends on the scale. Tk measured at scale 1 and drew at 1.5, so labels were narrower than their text.</p>
 <h3>What the PR does</h3>
-<ul><li>Tk measures text at the scale of the last window that it drew (<span class="mono">CheckMeasureScale</span>).</li><li>When that scale changes, every widget of every app computes its geometry again, as after a font change.</li><li>A widget that measured its text before the first frame gets a new layout when the first frame has another scale. This fixes cut labels on GL at 1.5.</li></ul>
+<ul><li>Tk measures text at the scale of the main window (<span class="mono">CheckMeasureScale</span>). When “.” is withdrawn, the scale of a shown toplevel counts.</li><li>When the compositor changes that scale, every widget of every app computes its geometry again, as after a font change. This happens once, in the next idle time. A draw never starts it.</li><li>A widget that measured its text before the first frame gets a new layout when the first frame has another scale. This fixes cut labels on GL at 1.5.</li><li>The hidden window of an override-redirect toplevel or a menu takes the scale of the window of its popup, and follows each change (<span class="mono">TkWlSetWindowScaleParent</span>).</li><li>A ttk entry measures its text again before it places it (<span class="mono">EntryDoLayout</span> in <span class="mono">generic/ttk/ttkEntry.c</span>).</li></ul>
 <h3>Tests</h3>
-<p>New <span class="mono">waylandScale-4.1</span>: a label at scale 1 gets scale 1.5 and must be as wide as its text. It fails without the fix. On Hyprland: measure 269 vs ink 281 before, 283 vs 281 after. New waylandScale-4.2 checks the label case.</p>
+<p>New <span class="mono">waylandScale-4.1</span>: a label at scale 1 gets scale 1.5 and must be as wide as its text. It fails without the fix. On Hyprland: measure 269 vs ink 281 before, 283 vs 281 after. New waylandScale-4.2 checks the label case. New 4.3 (two toplevels at two scales), 4.4 (a tooltip at 1.5), and 4.5 (a withdrawn “.” and a toplevel at 1.5) check that nothing draws while idle. New <span class="mono">entry-14.1</span> in <span class="mono">tests/ttk/entry.test</span>: after a change of a named font, an entry has the character boxes of a new entry. It fails without the fix.</p>
 </div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly on">Tk core <span class="vh">(changed)</span></li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly">Xlib &amp; widgets</li></ul>
@@ -116,11 +116,24 @@
 <li>A widget that measured its text before the first frame kept the width of scale 1 when the first frame had scale 1.5: the first scale did not start a new layout. On Hyprland at 1.5 this cut the end of short labels with the GL device ("Option on" showed as "Option or"), by up to 8 px on a long text. Tk now notes the scale of each measure outside a frame. The first frame at another scale also computes the geometry of each widget again. The new test <code>waylandScale-4.2</code> measures a label in a withdrawn window and then shows it at scale 1.5. It fails without the fix and passes with it.</li>
 <li>Measured on Hyprland at 1.5 with 16 short texts in <code>label</code> and <code>ttk::label</code>: before, 16 cut on GL and 0 on CPU; after, 0 on both.</li>
 </ul>
-<h3>More detail</h3><p>The measure scale is set in TkWaylandBeginDraw; see the frame path diagram, step 2. This closes item 11 of the QA list in #25 and the short accelerator gap of #27. Open: windows on two outputs with different scales, because Tk measures at one scale.</p><p>png, test windows only.</p></details>
+<h3>Fixes after the review: the insert cursor on the last character</h3>
+<ul>
+<li>The ttk entry measured its text only when the text or an option changed. On Wayland the scale of the window arrives after the first measure, so the layout kept the old width, and the cursor sat on the last character. <code>EntryDoLayout</code> now measures the text again before it places it.</li>
+<li>The test <code>entry-14.1</code> changes the size of a named font and compares the character boxes with those of a new entry. It fails without the fix.</li>
+</ul>
+<h3>Fixes after the review: jitter at a fractional scale</h3>
+<ul>
+<li>Each draw compared the scale of its window with one global measure scale. A tooltip, a menu, or a second toplevel at another scale made a loop of about 1000 layouts per second. On Hyprland at 1.5 the app jittered and locked up when a tooltip showed.</li>
+<li>A draw no longer starts a layout. Only a new scale of the main window does, once in the next idle time.</li>
+<li>The hidden window of an override-redirect toplevel or a menu takes the scale of its parent window. Tooltips are sharp at 1.5 and 2.</li>
+<li>Tests <code>waylandScale-4.3</code>, 4.4, and 4.5. Headless weston at 1.5 with a tooltip shown: 620 commits per second before, 0 after.</li>
+</ul>
+<h3>More detail</h3><p>The measure scale changes in TkWaylandWindowScaleChanged, which the framebuffer size callback calls. A draw does not change it. This closes item 11 of the QA list in #25 and the short accelerator gap of #27. Open: toplevels on two outputs with different scales each draw at their own scale, but Tk measures text at the scale of the main window.</p><p>png, test windows only.</p></details>
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr29.html">← Previous: #29 Menu bar look</a><a rel="next" href="pr31.html">Next: #31 Readable menu entries →</a></nav>
 </main>
 <footer class="foot">
 <p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
+<p class="lic">Text <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="license">CC BY-NC-SA 4.0</a> · Patches under <a href="https://github.com/tcltk/tk/blob/main/license.terms">the Tk license</a></p>
 </footer>
 <script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
 try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}

@@ -75,7 +75,7 @@
 <h3>What the PR does</h3>
 <ul><li>An entry with its own background and no <span class="mono">-foreground</span> gets dark text (<span class="mono">#1f1f1f</span>) on a light background, or white on a dark one, when the menu color does not show on it.</li><li>An entry with its own <span class="mono">-foreground</span> keeps it.</li></ul>
 <h3>Tests</h3>
-<p>New <span class="mono">waylandTheme-7.1</span>: a torn-off dark menu with a yellow and a navy entry; the text must be darker on yellow and lighter on navy. <span class="mono">light light</span> before, <span class="mono">dark light</span> after.</p>
+<p>This PR adds no test. The test of this fix, <span class="mono">waylandTheme-7.1</span>, is in the patch of <a href="pr27.html">#27</a> now: a torn-off dark menu with a yellow and a navy entry; the text must be darker on yellow and lighter on navy. <span class="mono">light light</span> before, <span class="mono">dark light</span> after.</p>
 </div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
@@ -87,11 +87,12 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/31/files"><code>wayland/tkWaylandMenu.c</code></a> <span class="num">+25 −0</span></li>
 </ul></div></div>
 
-<h3>More detail</h3><p>This takes item 10 of the QA list in #25. The active entry keeps the accent fill and its own colors. The change is 25 lines in wayland/tkWaylandMenu.c. Suites: classic 9026 passed, ttk unchanged.</p></details>
+<h3>More detail</h3><p>This takes item 10 of the QA list in #25. The active entry keeps the accent fill and its own colors. The change is 25 lines in wayland/tkWaylandMenu.c. Suites: classic and ttk have the same failed tests as the base.</p></details>
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr30.html">← Previous: #30 Whole text at scale</a><a rel="next" href="pr32.html">Next: #32 Font size and cursors →</a></nav>
 </main>
 <footer class="foot">
 <p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
+<p class="lic">Text <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="license">CC BY-NC-SA 4.0</a> · Patches under <a href="https://github.com/tcltk/tk/blob/main/license.terms">the Tk license</a></p>
 </footer>
 <script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
 try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}

@@ -77,7 +77,7 @@ xdg_popup.popup_done → <span class="cm">unpost at idle time</span></code></pre
 <h3>What the PR does</h3>
 <ul><li>Menus, combobox lists, and tooltips become <span class="mono">xdg_popup</span>s, placed by an <span class="mono">xdg_positioner</span> that flips and slides them.</li><li>A cascade is a child popup of its menu. A menu posted with a press takes a grab; <span class="mono">popup_done</span> unposts the menus.</li><li>Input on a popup goes to the window that posted it, so the menu code sees one window.</li></ul>
 <h3>Tests</h3>
-<p>New <span class="mono">waylandPopup.test</span> checks the place of the popups. The same suite totals as the code before this PR.</p>
+<p>New <span class="mono">waylandPopup.test</span>: 1 test of the place of the popups. The same suite totals as the code before this PR.</p>
 </div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
@@ -103,6 +103,7 @@ xdg_popup.popup_done → <span class="cm">unpost at idle time</span></code></pre
 <ul>
 <li>The wait for the first configure of a popup is bounded to 3 roundtrips. With no configure after that, the popup falls back to a subsurface.</li>
 <li>The input refs of the popups of a destroyed window are removed.</li>
+<li>A root menu of a toplevel that is not mapped stays unposted when its popup cannot be made. The post then returns with no error. <span class="mono">waylandMenuPopup-1.5</span> in <a href="pr32.html">#32</a> checks this case.</li>
 </ul>
 <p>With all PRs up to (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
 <h3>More detail</h3><p>This is step 3 of the plan of the port. Placement: a posted menu goes below its anchor or above it when there is no room (FLIP_Y, SLIDE_X, SLIDE_Y); the menus of a menubar anchor on their entry; a cascade anchors on its entry row and flips left (FLIP_X); an override-redirect toplevel only slides. A menu that a script posts takes no grab, because the compositor needs a press. The xdg objects of popups are on a queue of their own, so a new popup waits for its first configure with no dispatch of window input. The menubar stays a subsurface, as does a popup on an unmapped window. Not tested in CI: the grab (no real input), the flip of cascades, keyboard focus in a grabbed popup, and a scale above 1. See the menus diagram for the whole tree.</p></details>
@@ -110,6 +111,7 @@ xdg_popup.popup_done → <span class="cm">unpost at idle time</span></code></pre
 </main>
 <footer class="foot">
 <p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
+<p class="lic">Text <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="license">CC BY-NC-SA 4.0</a> · Patches under <a href="https://github.com/tcltk/tk/blob/main/license.terms">the Tk license</a></p>
 </footer>
 <script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
 try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}

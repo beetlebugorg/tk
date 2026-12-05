@@ -128,9 +128,9 @@ exit code of wish: 0</code></pre>
 <h3>Why</h3>
 <p>When IBus closes its socket, the number can go to a regular file, and epoll refuses to delete a handler for it. A copy of each watched descriptor keeps the number for the life of the handler.</p>
 <h3>What the PR does</h3>
-<ul><li>The notifier gives Tcl a copy (<span class="mono">F_DUPFD_CLOEXEC</span>) of the display, IBus, and AT-SPI descriptors.</li><li>The copy closes when the handler goes.</li><li>The CPU device no longer needs its flush after each new buffer.</li></ul>
+<ul><li>The notifier gives Tcl a copy (<span class="mono">F_DUPFD_CLOEXEC</span>) of the display, IBus, and AT-SPI descriptors.</li><li>The copy closes when the handler goes.</li><li>The CPU device of #17 makes its buffers with no flush of the display. This fix makes a flush unneeded.</li></ul>
 <h3>Tests</h3>
-<p>New <span class="mono">waylandNotify.test</span>: close a watched socket, open a file on the same number, remove the watch, and run the loop. Local: <span class="mono">font.test</span> 271 passed with GL and with CPU.</p>
+<p>New <span class="mono">waylandNotify.test</span>: 2 tests. One closes a watched socket, opens a file on the same number, removes the watch, and runs the loop. The other checks the usage of <span class="mono">testwaylandfd</span>. Local: <span class="mono">font.test</span> 271 passed with GL and with CPU, with no flush.</p>
 </div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly">Xlib &amp; widgets</li></ul>
@@ -152,6 +152,7 @@ exit code of wish: 0</code></pre>
 </main>
 <footer class="foot">
 <p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
+<p class="lic">Text <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="license">CC BY-NC-SA 4.0</a> · Patches under <a href="https://github.com/tcltk/tk/blob/main/license.terms">the Tk license</a></p>
 </footer>
 <script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
 try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}

@@ -73,9 +73,9 @@
 <h3>Why</h3>
 <p>The QA sweep found four menubar key items. This PR makes the menubar work from the keyboard as users expect.</p>
 <h3>What the PR does</h3>
-<ul><li>Alt and a letter post the menu of that entry through <span class="mono">::tk::wayland::menubarkey</span>, as F10 does.</li><li>Escape closes one level; a submenu goes back to its parent.</li><li>The menubar highlight clears when the last menu closes.</li><li>A menubar set before the map waits up to 5 s with a timer.</li></ul>
+<ul><li>Alt and a letter post the menu of that entry through <span class="mono">::tk::wayland::menubarkey</span>, as F10 does.</li><li>Escape closes one level; a submenu goes back to its parent.</li><li>The menubar highlight clears when the last menu closes.</li><li>A menubar set before the map is made at idle time after the map of the toplevel.</li><li>A menu that the pointer or a key opens from the menubar grabs with the serial of the press that opened the menus of the menubar.</li><li>When the pointer moves to another entry of the menubar, the menubar keeps its active entry while the old menu closes. So the next motion over the same entry does not post the menu again.</li><li>The menubar does not draw while its toplevel is destroyed, for example at the exit.</li></ul>
 <h3>Tests</h3>
-<p>New <span class="mono">waylandPopup-3.1</span> sends Alt+E, Escape, F10, arrows, and Escape keys through the Wayland key path and checks the active entry after each one. Classic: 9024 passed.</p>
+<p>New <span class="mono">waylandPopup-3.1</span> sends Alt+E, Escape, F10, arrows, and Escape keys through the Wayland key path and checks the active entry after each one. <span class="mono">waylandPopup-3.2</span> to <span class="mono">3.4</span> and <span class="mono">5.1</span> destroy toplevels, menubars, and menus while menus are posted. Classic: 9024 passed.</p>
 </div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly on">Tk core <span class="vh">(changed)</span></li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
@@ -106,11 +106,12 @@
 <li>New tests: waylandPopup-3.2 (destroy of one toplevel with a menubar), 3.3 (Escape after the destroy of a toplevel with a posted menubar), 3.4 (a menubar is replaced and removed), and 5.1 (a cascade is posted again and destroyed, and a menu stays posted at exit).</li>
 </ul>
 <p>With all PRs up to (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
-<h3>More detail</h3><p>Before, ::tk::TraverseToMenu left Alt+letter to a native menubar, and the menubar setup waited with idle callbacks, which one update can run before the compositor maps the window. The expected sequence of the test is: Edit - File Edit - File File File File -. The test command is testwaylandkey in tktest. The review found two items in this PR: one timer token is shared by all toplevels, and a destroyed toplevel can leave a entry in the list of posted menus; both are fixed now (see the fixes after the review).</p><p>png, test windows only. menu.tcl calls menubarkey from ::tk::TraverseToMenu on Wayland. testkey sends a key through the same path as the keys of the compositor: F10, Alt, and the keys of an open menu.</p></details>
+<h3>More detail</h3><p>Before, ::tk::TraverseToMenu left Alt+letter to a native menubar, and the menubar setup waited with idle callbacks, which one update can run before the compositor maps the window. The expected sequence of the test is: Edit - File Edit - File File File File -. The test command is testwaylandkey in tktest. The review found two items in this PR: one timer token is shared by all toplevels, and a destroyed toplevel can leave a entry in the list of posted menus; both are fixed now (see the fixes after the review).</p><p>menu.tcl calls menubarkey from ::tk::TraverseToMenu on Wayland. testwaylandkey sends a key through the same path as the keys of the compositor: F10, Alt, and the keys of an open menu.</p></details>
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr27.html">← Previous: #27 Segmented buttons</a><a rel="next" href="pr29.html">Next: #29 Menu bar look →</a></nav>
 </main>
 <footer class="foot">
 <p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
+<p class="lic">Text <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="license">CC BY-NC-SA 4.0</a> · Patches under <a href="https://github.com/tcltk/tk/blob/main/license.terms">the Tk license</a></p>
 </footer>
 <script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
 try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}

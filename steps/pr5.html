@@ -75,9 +75,9 @@ enable · set_cursor_rectangle · commit
 <h3>Why</h3>
 <p>Most compositors (GNOME, KDE, Sway, and others) run the input method themselves and offer text-input-v3. A client that uses it gets the input method of the session, whatever it is.</p>
 <h3>What the PR does</h3>
-<ul><li>Tk binds <span class="mono">zwp_text_input_manager_v3</span>, enables the text input on <span class="mono">enter</span>, and sends the cursor rectangle.</li><li>Preedit and commit strings apply on <span class="mono">done</span>, with the IME virtual events and key events of the IBus code.</li><li>IBus over D-Bus stays the fallback for a compositor without the protocol.</li></ul>
+<ul><li>Tk binds <span class="mono">zwp_text_input_manager_v3</span>, enables the text input on <span class="mono">enter</span>, and sends the cursor rectangle.</li><li>Preedit and commit strings apply on <span class="mono">done</span>, with the IME virtual events and key events of the IBus code.</li><li>IBus over D-Bus stays the fallback for a compositor without the protocol.</li><li>A committed string goes in its key event (<span class="mono">charValuePtr</span>), and <span class="mono">TkpGetString</span> reads it from there. Before, the string went into a store on the toplevel, and a second event could read the wrong string.</li></ul>
 <h3>Tests</h3>
-<p>Suites with the same totals as the code before this PR on a headless gnome-shell, which has text-input-v3. A check with a real input method (fcitx5, ibus) is still to do.</p>
+<p>Suites with the same totals as the code before this PR on a headless gnome-shell, which has text-input-v3. A check with a real input method (fcitx5, ibus) is still to do. The tests of the text input are in <a href="pr32.html">#32</a>: <span class="mono">tests/waylandTextInput.test</span> (7 tests) and <span class="mono">tests/waylandSeat.test</span> (6 tests).</p>
 </div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly">Xlib &amp; widgets</li></ul>
@@ -101,6 +101,7 @@ enable · set_cursor_rectangle · commit
 </main>
 <footer class="foot">
 <p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
+<p class="lic">Text <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="license">CC BY-NC-SA 4.0</a> · Patches under <a href="https://github.com/tcltk/tk/blob/main/license.terms">the Tk license</a></p>
 </footer>
 <script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
 try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}
