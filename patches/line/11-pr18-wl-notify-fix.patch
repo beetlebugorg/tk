@@ -148,7 +148,11 @@ index 9ab300513..7b2107e2a 100644
 +		keep = 1;
 +		break;
 +	    }
-+	}
+ 	}
+-    }
+-    for (int i = 0; i < nNew; i++) {
+-	if (!AtkFdInList(atk_watched_fds, atk_n_watched, newFds[i])) {
+-	    Tcl_CreateFileHandler(newFds[i], TCL_READABLE, AtkFdProc, NULL);
 +	if (keep) {
 +	    atk_watched[kept++] = atk_watched[i];
 +	} else {
@@ -157,8 +161,7 @@ index 9ab300513..7b2107e2a 100644
      }
 +    atk_n_watched = kept;
      for (int i = 0; i < nNew; i++) {
--	if (!AtkFdInList(atk_watched_fds, atk_n_watched, newFds[i])) {
--	    Tcl_CreateFileHandler(newFds[i], TCL_READABLE, AtkFdProc, NULL);
+-	atk_watched_fds[i] = newFds[i];
 +	int have = 0;
 +
 +	for (int j = 0; j < atk_n_watched; j++) {
@@ -175,11 +178,8 @@ index 9ab300513..7b2107e2a 100644
 +	    if (w->fd >= 0) {
 +		atk_n_watched++;
 +	    }
- 	}
++	}
      }
--    for (int i = 0; i < nNew; i++) {
--	atk_watched_fds[i] = newFds[i];
--    }
 -    atk_n_watched = nNew;
      return timeout;
  }
@@ -316,20 +316,15 @@ index 62bf2d285..03a754506 100644
 +
 +    if (fd >= 0 && TkWlFdWatchIs(watch, fd)) {
 +	return;
-     }
--    if (*slot >= 0) {
--        Tcl_DeleteFileHandler(*slot);
++    }
 +    if (watch->fd >= 0) {
 +	Tcl_DeleteFileHandler(watch->fd);
 +	close(watch->fd);
-     }
--    if (fd >= 0) {
--        Tcl_CreateFileHandler(fd, TCL_READABLE, TkWaylandFdProc, NULL);
++    }
 +    watch->fd = watch->src = -1;
 +    if (fd < 0 || fstat(fd, &st) != 0) {
 +	return;
-     }
--    *slot = fd;
++    }
 +    copy = fcntl(fd, F_DUPFD_CLOEXEC, 0);
 +    if (copy < 0) {
 +	return;
@@ -373,13 +368,18 @@ index 62bf2d285..03a754506 100644
 +    TkWlWatchFd(&watch, -1, NULL, NULL);
 +    for (i = 0; i < 3; i++) {
 +	Tcl_DoOneEvent(TCL_ALL_EVENTS | TCL_DONT_WAIT);
-+    }
+     }
+-    if (*slot >= 0) {
+-        Tcl_DeleteFileHandler(*slot);
 +    if (file >= 0 && file != sv[0]) {
 +	close(file);
-+    }
+     }
+-    if (fd >= 0) {
+-        Tcl_CreateFileHandler(fd, TCL_READABLE, TkWaylandFdProc, NULL);
 +    if (ok) {
 +	close(sv[0]);
-+    }
+     }
+-    *slot = fd;
 +    close(sv[1]);
 +    return ok;
  }
@@ -409,23 +409,4 @@ index 62bf2d285..03a754506 100644
 +    TkWlWatchFd(&watchedIBus, -1, NULL, NULL);
  
      tsdPtr->initialized = false;
- 
-diff --git a/wayland/tkWaylandRenderCPU.c b/wayland/tkWaylandRenderCPU.c
-index 834442dae..4e27a27dd 100644
---- a/wayland/tkWaylandRenderCPU.c
-+++ b/wayland/tkWaylandRenderCPU.c
-@@ -1501,14 +1501,6 @@ MakeBuffer(
- 	return 0;
-     }
-     wl_buffer_add_listener(b->buffer, &bufferListener, b);
--
--    /*
--     * libwayland keeps a copy of the descriptor of the pool until it
--     * sends the request.  Send it now: the Tcl notifier can still watch
--     * the number of a closed descriptor (for example the one of IBus),
--     * and epoll refuses a regular file.
--     */
--    wl_display_flush(tkWl.display);
-     return 1;
- }
  

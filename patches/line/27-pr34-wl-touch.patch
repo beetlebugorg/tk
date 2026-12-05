@@ -1,0 +1,613 @@
+diff --git a/generic/tkTest.c b/generic/tkTest.c
+index 44b1f42f4..3f03c0bff 100644
+--- a/generic/tkTest.c
++++ b/generic/tkTest.c
+@@ -193,6 +193,7 @@ static Tcl_ObjCmdProc2 TestwaylandcursorsObjCmd;
+ static Tcl_ObjCmdProc2 TestwaylandfdObjCmd;
+ static Tcl_ObjCmdProc2 TestwaylandkeyObjCmd;
+ static Tcl_ObjCmdProc2 TestwaylandkeyboardObjCmd;
++static Tcl_ObjCmdProc2 TestwaylandtouchObjCmd;
+ static Tcl_ObjCmdProc2 TestwaylandmenusObjCmd;
+ static Tcl_ObjCmdProc2 TestwaylandscaleObjCmd;
+ static Tcl_ObjCmdProc2 TestwaylandtextinputObjCmd;
+@@ -304,6 +305,8 @@ Tktest_Init(
+ 	    TestwaylandmenusObjCmd, NULL, NULL);
+     Tcl_CreateObjCommand2(interp, "testwaylandscale", TestwaylandscaleObjCmd,
+ 	    Tk_MainWindow(interp), NULL);
++    Tcl_CreateObjCommand2(interp, "testwaylandtouch",
++	    TestwaylandtouchObjCmd, Tk_MainWindow(interp), NULL);
+     Tcl_CreateObjCommand2(interp, "testwaylandtextinput",
+ 	    TestwaylandtextinputObjCmd, Tk_MainWindow(interp), NULL);
+ #endif
+@@ -2325,6 +2328,55 @@ TestwaylandkeyboardObjCmd(
+     return TCL_OK;
+ }
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * TestwaylandtouchObjCmd --
++ *
++ *	Usage: testwaylandtouch window op ?id? ?x? ?y?.  Calls the handler
++ *	of a touch event of the Wayland seat as if the compositor sent it:
++ *	"down id x y", "motion id x y", "up id", "frame", and "cancel".
++ *	X and Y are in the toplevel of the window.
++ *
++ * Results:
++ *	A standard Tcl result.
++ *
++ * Side effects:
++ *	The effects of the event.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++TestwaylandtouchObjCmd(
++    void *clientData,		/* Main window of the application. */
++    Tcl_Interp *interp,
++    Tcl_Size objc,
++    Tcl_Obj *const objv[])
++{
++    Tk_Window tkwin;
++    int id = 0, x = 0, y = 0;
++
++    if (objc < 3 || objc > 6) {
++	Tcl_WrongNumArgs(interp, 1, objv, "window op ?id? ?x? ?y?");
++	return TCL_ERROR;
++    }
++    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
++	    (Tk_Window) clientData);
++    if (tkwin == NULL
++	    || (objc > 3 && Tcl_GetIntFromObj(interp, objv[3], &id) != TCL_OK)
++	    || (objc > 4 && Tcl_GetIntFromObj(interp, objv[4], &x) != TCL_OK)
++	    || (objc > 5 && Tcl_GetIntFromObj(interp, objv[5], &y) != TCL_OK)) {
++	return TCL_ERROR;
++    }
++    if (TkWlTestTouch(tkwin, Tcl_GetString(objv[2]), id, x, y) != TCL_OK) {
++	Tcl_SetObjResult(interp, Tcl_ObjPrintf("bad op \"%s\": must be "
++		"down, motion, up, frame, or cancel", Tcl_GetString(objv[2])));
++	return TCL_ERROR;
++    }
++    return TCL_OK;
++}
++
+ /*
+  *----------------------------------------------------------------------
+  *
+diff --git a/tests/waylandTouch.test b/tests/waylandTouch.test
+new file mode 100644
+index 000000000..5bb736daa
+--- /dev/null
++++ b/tests/waylandTouch.test
+@@ -0,0 +1,124 @@
++# This file is a Tcl script to test the touch screen of the Wayland seat:
++# the lead finger is the pointer with button 1, the events of a frame go
++# to Tk at wl_touch.frame, and a cancel ends the press.  The test command
++# testwaylandtouch calls the handlers of the touch events as if the
++# compositor sent them.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2
++namespace import -force tcltest::*
++tcltest::loadTestedCommands
++
++testConstraint touch [llength [info commands testwaylandtouch]]
++
++# Makes a toplevel with a frame that fills it, and records the pointer
++# events of the frame in ::log.  The frame has its crossings from the
++# place of the pointer, as with a mouse.
++proc setupTouch {} {
++    set ::log {}
++    toplevel .t
++    frame .t.f -width 200 -height 150
++    pack .t.f
++    wm geometry .t +0+0
++    update
++    foreach {ev fmt} {
++	<Enter> {enter}
++	<Leave> {leave}
++	<ButtonPress> {press %b %x %y}
++	<ButtonRelease> {release %b %x %y}
++	<B1-Motion> {motion %x %y}
++    } {
++	bind .t.f $ev [list lappend ::log $fmt]
++    }
++}
++
++proc cleanupTouch {} {
++    destroy .t
++    update
++}
++
++test waylandTouch-1.1 {a tap is an enter, a press, a release, and a leave} -constraints touch -setup setupTouch -body {
++    testwaylandtouch .t down 0 50 60
++    testwaylandtouch .t frame
++    testwaylandtouch .t up 0
++    testwaylandtouch .t frame
++    update
++    set ::log
++} -cleanup cleanupTouch -result {enter {press 1 50 60} {release 1 50 60} leave}
++
++test waylandTouch-1.2 {the events of a frame wait for wl_touch.frame} -constraints touch -setup setupTouch -body {
++    testwaylandtouch .t down 0 50 60
++    update
++    set before $::log
++    testwaylandtouch .t frame
++    update
++    testwaylandtouch .t up 0
++    testwaylandtouch .t frame
++    update
++    list $before [llength $::log]
++} -cleanup cleanupTouch -result {{} 4}
++
++test waylandTouch-1.3 {a move of the lead finger is a drag of button 1} -constraints touch -setup setupTouch -body {
++    testwaylandtouch .t down 0 50 60
++    testwaylandtouch .t frame
++    testwaylandtouch .t motion 0 70 90
++    testwaylandtouch .t frame
++    testwaylandtouch .t up 0
++    testwaylandtouch .t frame
++    update
++    set ::log
++} -cleanup cleanupTouch -result {enter {press 1 50 60} {motion 70 90} {release 1 70 90} leave}
++
++test waylandTouch-1.4 {a second finger is no pointer} -constraints touch -setup setupTouch -body {
++    testwaylandtouch .t down 0 50 60
++    testwaylandtouch .t down 1 120 30
++    testwaylandtouch .t frame
++    testwaylandtouch .t motion 1 130 40
++    testwaylandtouch .t frame
++    testwaylandtouch .t up 1
++    testwaylandtouch .t up 0
++    testwaylandtouch .t frame
++    update
++    set ::log
++} -cleanup cleanupTouch -result {enter {press 1 50 60} {release 1 50 60} leave}
++
++test waylandTouch-1.5 {a cancel ends the press} -constraints touch -setup setupTouch -body {
++    testwaylandtouch .t down 0 50 60
++    testwaylandtouch .t frame
++    testwaylandtouch .t motion 0 55 65
++    testwaylandtouch .t cancel
++    update
++    set ::log
++} -cleanup cleanupTouch -result {enter {press 1 50 60} {motion 55 65} {release 1 55 65} leave}
++
++test waylandTouch-1.6 {a finger after a cancel is the pointer again} -constraints touch -setup setupTouch -body {
++    testwaylandtouch .t down 0 50 60
++    testwaylandtouch .t down 1 80 60
++    testwaylandtouch .t frame
++    testwaylandtouch .t cancel
++    testwaylandtouch .t down 2 20 30
++    testwaylandtouch .t frame
++    testwaylandtouch .t up 2
++    testwaylandtouch .t frame
++    update
++    lrange $::log 4 end
++} -cleanup cleanupTouch -result {enter {press 1 20 30} {release 1 20 30} leave}
++
++test waylandTouch-1.7 {the enter has the place of the finger} -constraints touch -setup setupTouch -body {
++    bind .t.f <Enter> {lappend ::log "enter %x %y"}
++    testwaylandtouch .t down 0 50 60
++    testwaylandtouch .t frame
++    update
++    lindex $::log 0
++} -cleanup cleanupTouch -result {enter 50 60}
++
++test waylandTouch-1.8 {a bad op} -constraints touch -body {
++    testwaylandtouch . swipe
++} -returnCodes error -result {bad op "swipe": must be down, motion, up, frame, or cancel}
++
++cleanupTests
++return
+diff --git a/wayland/README b/wayland/README
+index 356ea9a32..982a64c13 100644
+--- a/wayland/README
++++ b/wayland/README
+@@ -59,9 +59,9 @@ the selection is owned by Tk itself via wl_data_device /
+ wl_data_source / wl_data_offer (tkWaylandClipboard.c), with no
+ wl-clipboard build dependency and no wl-copy / wl-paste helpers.
+ The connection to the compositor and the registry are in
+-tkWaylandDisplay.c, with the seat (keyboard and pointer), the outputs,
+-and the cursors. The toplevels are in tkWaylandSurface.c: a wl_surface
+-with the role of an xdg_toplevel, and an EGL context on a
++tkWaylandDisplay.c, with the seat (keyboard, pointer, and touch screen),
++the outputs, and the cursors. The toplevels are in tkWaylandSurface.c: a
++wl_surface with the role of an xdg_toplevel, and an EGL context on a
+ wl_egl_window. Keyboard handling uses xkbcommon with the keymap of the
+ compositor. Cursors use cursor-shape-v1, or the cursor theme through
+ wayland-cursor. The scale uses fractional-scale-v1 with viewporter,
+@@ -468,7 +468,8 @@ Wayland-specific test notes (these replace the X11 notes about
+     are running, or you may get false violations.
+   - The files tests/wayland*.test test the Wayland backend: the
+     renderers, damage, frames, popups and menus, the clipboard, the
+-    seat, the text input, scaling, transient windows, and the theme.
++    seat, the touch screen, the text input, scaling, transient windows,
++    and the theme.
+     They run only on Wayland. tests/waylandStates.test draws each
+     widget in each state and checks the contrast of its colors; it
+     runs only when the environment has TK_WAYLAND_STATES=1.
+diff --git a/wayland/tkWaylandDisplay.c b/wayland/tkWaylandDisplay.c
+index 01bd5584e..dd6605d1a 100644
+--- a/wayland/tkWaylandDisplay.c
++++ b/wayland/tkWaylandDisplay.c
+@@ -963,6 +963,34 @@ static struct {
+     int hasAxis, hasAxis120;
+ } seat;
+ 
++/*
++ * The touch screen.  Tk has no touch events, so the first finger on an
++ * empty screen is the pointer with button 1, as an X server makes it: a
++ * down is an enter, a motion, and a press; a motion is a motion; an up is
++ * a release and a leave.  The other fingers are ignored.  The events of
++ * the lead finger wait for wl_touch.frame, and go to Tk as one set.
++ */
++
++#define TKWL_TOUCH_DOWN 1
++#define TKWL_TOUCH_MOTION 2
++#define TKWL_TOUCH_UP 4
++
++static struct {
++    struct wl_touch *touch;
++    int fingers;		/* The number of fingers down. */
++    int lead;			/* 1 while the lead finger is down. */
++    int holdsButton;		/* 1 when the lead finger set the bit of
++				 * button 1 in seat.buttonsDown: a mouse
++				 * did not hold that button already. */
++    int32_t leadId;		/* The id of the lead finger. */
++    TkWlWindow *win;		/* The window of the lead finger, NULL
++				 * when it was destroyed. */
++    int dx, dy;			/* Offset of its surface in the window. */
++    double x, y;		/* Its last place in the window. */
++    unsigned pending;		/* TKWL_TOUCH_* bits of the open frame. */
++    uint32_t time;		/* The time of the down of the frame. */
++} touch;
++
+ /*
+  * The surfaces of the popups (tkWaylandPopup.c).  An xdg_popup is a
+  * surface of its own, but the window code of Tk sees a popup as a part of
+@@ -1630,13 +1658,272 @@ static const struct wl_pointer_listener pointerListener = {
+     NULL			/* axis_relative_direction: version 9. */
+ };
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * Touch listener --
++ *
++ *	Makes the lead finger the pointer (see the struct touch).  A
++ *	cancel ends the lead finger with a release and a leave, so a grab
++ *	of Tk ends.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static void
++TouchDeliver(void)
++{
++    TkWlWindow *win = touch.win;
++    unsigned pending = touch.pending;
++
++    touch.pending = 0;
++    if (win == NULL || win->callbacks == NULL) {
++	return;
++    }
++    if (pending & (TKWL_TOUCH_DOWN | TKWL_TOUCH_MOTION)) {
++	/*
++	 * The enter, the press, and the release read the place of the
++	 * cursor of the window.
++	 */
++
++	win->cursorX = touch.x;
++	win->cursorY = touch.y;
++    }
++    if (pending & TKWL_TOUCH_DOWN) {
++	TkWlNoteInput(touch.time, "button");
++	if (seat.pointerWin != win && win->callbacks->cursorEnter) {
++	    win->callbacks->cursorEnter(win, 1);
++	}
++    }
++    if (pending & (TKWL_TOUCH_DOWN | TKWL_TOUCH_MOTION)) {
++	if (win->callbacks->cursorPos) {
++	    win->callbacks->cursorPos(win, touch.x, touch.y);
++	}
++    }
++    if ((pending & TKWL_TOUCH_DOWN) && win->callbacks->mouseButton) {
++	win->callbacks->mouseButton(win, 0, TKWL_PRESS, CurrentMods());
++    }
++    if (pending & TKWL_TOUCH_UP) {
++	if (win->callbacks->mouseButton) {
++	    win->callbacks->mouseButton(win, 0, TKWL_RELEASE, CurrentMods());
++	}
++	if (seat.pointerWin != win && win->callbacks->cursorEnter) {
++	    win->callbacks->cursorEnter(win, 0);
++	}
++	touch.win = NULL;
++    }
++}
++
++/*
++ * The end of the lead finger.  It clears the bit of button 1 only when
++ * it set it, so a mouse that holds button 1 keeps it.
++ */
++
++static void
++TouchEndLead(void)
++{
++    touch.lead = 0;
++    if (touch.holdsButton) {
++	seat.buttonsDown &= ~1u;
++	touch.holdsButton = 0;
++    }
++    touch.pending |= TKWL_TOUCH_UP;
++}
++
++static void
++TouchDown(
++    TCL_UNUSED(void *),
++    TCL_UNUSED(struct wl_touch *),
++    uint32_t serial,
++    uint32_t time,
++    struct wl_surface *surface,
++    int32_t id,
++    wl_fixed_t sx,
++    wl_fixed_t sy)
++{
++    int dx, dy;
++    TkWlWindow *win;
++
++    touch.fingers++;
++    seat.lastSerial = serial;
++    if (touch.lead || touch.fingers > 1) {
++	return;
++    }
++    win = ResolveSurface(surface, &dx, &dy);
++    if (win == NULL) {
++	return;
++    }
++
++    /*
++     * A popup grab and a move of the window can use the serial of a
++     * finger.
++     */
++
++    seat.pressSerial = serial;
++    touch.holdsButton = !(seat.buttonsDown & 1);
++    seat.buttonsDown |= 1;
++    touch.lead = 1;
++    touch.leadId = id;
++    touch.win = win;
++    touch.dx = dx;
++    touch.dy = dy;
++    touch.x = wl_fixed_to_double(sx) + dx;
++    touch.y = wl_fixed_to_double(sy) + dy;
++    touch.time = time;
++    touch.pending |= TKWL_TOUCH_DOWN;
++}
++
++static void
++TouchUp(
++    TCL_UNUSED(void *),
++    TCL_UNUSED(struct wl_touch *),
++    uint32_t serial,
++    TCL_UNUSED(uint32_t),	/* time */
++    int32_t id)
++{
++    if (touch.fingers > 0) {
++	touch.fingers--;
++    }
++    seat.lastSerial = serial;
++    if (!touch.lead || id != touch.leadId) {
++	return;
++    }
++    TouchEndLead();
++}
++
++static void
++TouchMotion(
++    TCL_UNUSED(void *),
++    TCL_UNUSED(struct wl_touch *),
++    TCL_UNUSED(uint32_t),	/* time */
++    int32_t id,
++    wl_fixed_t sx,
++    wl_fixed_t sy)
++{
++    if (!touch.lead || id != touch.leadId) {
++	return;
++    }
++    touch.x = wl_fixed_to_double(sx) + touch.dx;
++    touch.y = wl_fixed_to_double(sy) + touch.dy;
++    touch.pending |= TKWL_TOUCH_MOTION;
++}
++
++static void
++TouchFrame(
++    TCL_UNUSED(void *),
++    TCL_UNUSED(struct wl_touch *))
++{
++    TouchDeliver();
++}
++
++static void
++TouchCancel(
++    TCL_UNUSED(void *),
++    TCL_UNUSED(struct wl_touch *))
++{
++    /*
++     * A cancel comes with no frame: the events of the open frame go to
++     * Tk first, then the end of the lead finger.
++     */
++
++    if (touch.lead) {
++	TouchEndLead();
++    }
++    TouchDeliver();
++    touch.fingers = 0;
++}
++
++static void
++TouchShape(
++    TCL_UNUSED(void *),
++    TCL_UNUSED(struct wl_touch *),
++    TCL_UNUSED(int32_t),
++    TCL_UNUSED(wl_fixed_t),
++    TCL_UNUSED(wl_fixed_t))
++{
++}
++
++static void
++TouchOrientation(
++    TCL_UNUSED(void *),
++    TCL_UNUSED(struct wl_touch *),
++    TCL_UNUSED(int32_t),
++    TCL_UNUSED(wl_fixed_t))
++{
++}
++
++static const struct wl_touch_listener touchListener = {
++    TouchDown,
++    TouchUp,
++    TouchMotion,
++    TouchFrame,
++    TouchCancel,
++    TouchShape,			/* Version 6. */
++    TouchOrientation		/* Version 6. */
++};
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlTestTouch --
++ *
++ *	For the test suite: calls the handler of a touch event as if the
++ *	compositor sent it.  OP is "down" (finger ID at X, Y in the
++ *	toplevel of TKWIN), "motion" (finger ID to X, Y), "up" (finger
++ *	ID), "frame", or "cancel".
++ *
++ * Results:
++ *	TCL_OK, or TCL_ERROR for an unknown OP or a TKWIN with no Wayland
++ *	window.
++ *
++ * Side effects:
++ *	The effects of the event.
++ *
++ *----------------------------------------------------------------------
++ */
++
++int
++TkWlTestTouch(
++    Tk_Window tkwin,
++    const char *op,
++    int id,
++    int x,
++    int y)
++{
++    TkWlWindow *win;
++
++    while (!Tk_IsTopLevel(tkwin) && Tk_Parent(tkwin) != NULL) {
++	tkwin = Tk_Parent(tkwin);
++    }
++    win = TkWaylandGetWlWindow((TkWindow *) tkwin);
++    if (win == NULL) {
++	return TCL_ERROR;
++    }
++    if (strcmp(op, "down") == 0) {
++	TouchDown(NULL, NULL, seat.lastSerial + 1, 0, win->surface, id,
++		wl_fixed_from_int(x), wl_fixed_from_int(y));
++    } else if (strcmp(op, "motion") == 0) {
++	TouchMotion(NULL, NULL, 0, id, wl_fixed_from_int(x),
++		wl_fixed_from_int(y));
++    } else if (strcmp(op, "up") == 0) {
++	TouchUp(NULL, NULL, seat.lastSerial + 1, 0, id);
++    } else if (strcmp(op, "frame") == 0) {
++	TouchFrame(NULL, NULL);
++    } else if (strcmp(op, "cancel") == 0) {
++	TouchCancel(NULL, NULL);
++    } else {
++	return TCL_ERROR;
++    }
++    return TCL_OK;
++}
++
+ /*
+  *----------------------------------------------------------------------
+  *
+  * Seat listener --
+  *
+- *	Creates and releases the keyboard and the pointer when the
+- *	capabilities of the seat change.
++ *	Creates and releases the keyboard, the pointer, and the touch
++ *	screen when the capabilities of the seat change.
+  *
+  *----------------------------------------------------------------------
+  */
+@@ -1667,6 +1954,18 @@ ReleasePointer(void)
+     seat.pointer = NULL;
+ }
+ 
++static void
++ReleaseTouch(void)
++{
++    TouchCancel(NULL, touch.touch);
++    if (tkWl.seatVersion >= WL_TOUCH_RELEASE_SINCE_VERSION) {
++	wl_touch_release(touch.touch);
++    } else {
++	wl_touch_destroy(touch.touch);
++    }
++    touch.touch = NULL;
++}
++
+ static void
+ SeatCapabilities(
+     TCL_UNUSED(void *),
+@@ -1685,6 +1984,12 @@ SeatCapabilities(
+     } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && seat.pointer) {
+ 	ReleasePointer();
+     }
++    if ((caps & WL_SEAT_CAPABILITY_TOUCH) && touch.touch == NULL) {
++	touch.touch = wl_seat_get_touch(wlSeat);
++	wl_touch_add_listener(touch.touch, &touchListener, NULL);
++    } else if (!(caps & WL_SEAT_CAPABILITY_TOUCH) && touch.touch) {
++	ReleaseTouch();
++    }
+ }
+ 
+ static void
+@@ -1715,6 +2020,9 @@ TkWlSeatTerminate(void)
+     if (seat.pointer) {
+ 	ReleasePointer();
+     }
++    if (touch.touch) {
++	ReleaseTouch();
++    }
+     CursorsTerminate();
+ }
+ 
+@@ -1753,6 +2061,9 @@ TkWlSeatForgetWindow(
+     if (seat.pointerLeft == win) {
+ 	seat.pointerLeft = NULL;
+     }
++    if (touch.win == win) {
++	touch.win = NULL;
++    }
+ 
+     /*
+      * The input on the popups of the window has no window to go to.
+diff --git a/wayland/tkWaylandInt.h b/wayland/tkWaylandInt.h
+index 07c32985a..3cdee0e14 100644
+--- a/wayland/tkWaylandInt.h
++++ b/wayland/tkWaylandInt.h
+@@ -785,6 +785,8 @@ MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
+ MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
+ extern DLLEXPORT Tcl_Obj *TkWlTestKeyboard(Tk_Window tkwin, const char *op,
+ 			    int a, int b);
++extern DLLEXPORT int	TkWlTestTouch(Tk_Window tkwin, const char *op,
++			    int id, int x, int y);
+ extern DLLEXPORT Tcl_Obj *TkWlTestMenus(int done);
+ extern DLLEXPORT int	TkWlTestMenubar(Tk_Window tkwin, const char *op,
+ 			    int x, int y);

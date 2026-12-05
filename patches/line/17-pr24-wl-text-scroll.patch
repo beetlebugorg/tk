@@ -1,5 +1,5 @@
 diff --git a/doc/colorscheme.n b/doc/colorscheme.n
-index 59e79e60a..e3fb9d5ae 100644
+index 7e7d91a97..ac2d2c17a 100644
 --- a/doc/colorscheme.n
 +++ b/doc/colorscheme.n
 @@ -125,6 +125,12 @@ the window after it.
@@ -270,8 +270,28 @@ index eecbd0222..0795a4450 100644
          TkWlRFillColor(dc.r, currentColor);
          TkWlRFill(dc.r);
  
+diff --git a/wayland/tkWaylandDisplay.h b/wayland/tkWaylandDisplay.h
+index 0be2c1e22..3b3164a58 100644
+--- a/wayland/tkWaylandDisplay.h
++++ b/wayland/tkWaylandDisplay.h
+@@ -48,6 +48,7 @@ struct TkWlWindow {
+     int width, height;		/* Size in surface coordinates. */
+     int fbWidth, fbHeight;	/* Size of the framebuffer in pixels. */
+     int bufferScale;		/* Integer scale of the buffer. */
++    int bufferScaleSent;	/* The buffer scale that the surface has. */
+     struct wp_viewport *viewport;
+     struct wp_fractional_scale_v1 *fractionalScale;
+     int scale120;		/* Preferred fractional scale times 120,
+@@ -291,6 +292,7 @@ MODULE_SCOPE void	TkWlSetWindowMonitor(TkWlWindow *window,
+ 			    TkWlOutput *output, int x, int y, int width,
+ 			    int height, int refreshRate);
+ MODULE_SCOPE TkWlOutput *TkWlGetWindowMonitor(TkWlWindow *window);
++MODULE_SCOPE void	TkWlApplyBufferScale(TkWlWindow *window);
+ MODULE_SCOPE void	TkWlSetWindowTitle(TkWlWindow *window,
+ 			    const char *title);
+ MODULE_SCOPE void	TkWlSetWindowAppId(TkWlWindow *window,
 diff --git a/wayland/tkWaylandDraw.c b/wayland/tkWaylandDraw.c
-index 795694537..0db3ccdc1 100644
+index 88629daf9..1b3a9d391 100644
 --- a/wayland/tkWaylandDraw.c
 +++ b/wayland/tkWaylandDraw.c
 @@ -1258,12 +1258,13 @@ XFillRectangles(
@@ -293,7 +313,7 @@ index 795694537..0db3ccdc1 100644
  	TkWlRFillColor(dc.r, color);
  	if (!StippleFill(dc.r, gc)) {
  	    TkWlRFill(dc.r);
-@@ -2156,6 +2157,57 @@ ScrollAddObscuredDamage(
+@@ -2173,6 +2174,57 @@ ScrollAddObscuredDamage(
   *----------------------------------------------------------------------
   */
  
@@ -351,7 +371,7 @@ index 795694537..0db3ccdc1 100644
  bool
  TkScrollWindow(
      Tk_Window tkwin,
-@@ -2207,6 +2259,30 @@ TkScrollWindow(
+@@ -2224,6 +2276,30 @@ TkScrollWindow(
       * computing each edge independently so rounding can't open a
       * seam between the copy rect and its own width/height.
       */
@@ -406,7 +426,7 @@ index f39d40596..c406dc2e1 100644
      return TCL_OK;
  }
 diff --git a/wayland/tkWaylandInt.h b/wayland/tkWaylandInt.h
-index 6606c0164..5c39f69d8 100644
+index 40b08dda0..c718ef4e2 100644
 --- a/wayland/tkWaylandInt.h
 +++ b/wayland/tkWaylandInt.h
 @@ -319,6 +319,9 @@ typedef struct {
@@ -425,9 +445,21 @@ index 6606c0164..5c39f69d8 100644
  MODULE_SCOPE TkWlColor TkWaylandXColorToColor(XColor *xcolor);
 +MODULE_SCOPE void	TkWaylandSnapRect(TkWaylandDrawingContext *dcPtr,
 +			    float *x, float *y, float *w, float *h);
- MODULE_SCOPE void TkWaylandRApplyGC(TkWlRenderer *r, GC gc);
  
- /*
+ /* tkWaylandModern.c: the modern look of the classic widgets. */
+ MODULE_SCOPE int	TkWlModernLook(Tk_Window tkwin);
+diff --git a/wayland/tkWaylandRenderCPU.c b/wayland/tkWaylandRenderCPU.c
+index 75af340c4..8b1b462f9 100644
+--- a/wayland/tkWaylandRenderCPU.c
++++ b/wayland/tkWaylandRenderCPU.c
+@@ -2490,6 +2490,7 @@ CPUPresent(
+ 	    fprintf(stderr, "\n");
+ 	}
+     }
++    TkWlApplyBufferScale(win);
+     wl_surface_attach(win->surface, b->buffer, 0, 0);
+     for (i = 0; i < n; i++) {
+ 	if (rects[i][2] > rects[i][0] && rects[i][3] > rects[i][1]) {
 diff --git a/wayland/tkWaylandSubwindows.c b/wayland/tkWaylandSubwindows.c
 index ee50dc2e9..07472034e 100644
 --- a/wayland/tkWaylandSubwindows.c
@@ -496,7 +528,7 @@ index ee50dc2e9..07472034e 100644
      }
  
 diff --git a/wayland/tkWaylandSurface.c b/wayland/tkWaylandSurface.c
-index bb6c59c85..4a5422eff 100644
+index bb6c59c85..bd1183492 100644
 --- a/wayland/tkWaylandSurface.c
 +++ b/wayland/tkWaylandSurface.c
 @@ -24,6 +24,9 @@
@@ -518,7 +550,26 @@ index bb6c59c85..4a5422eff 100644
  	return;
      }
      for (i = 0; i < win->numOutputs; i++) {
-@@ -250,7 +253,7 @@ static void
+@@ -142,11 +145,14 @@ UpdateScale(
+     if (scale == win->bufferScale) {
+ 	return;
+     }
++    /*
++     * The surface gets the new buffer scale with the next buffer
++     * (TkWlSwapBuffers).  A commit of the old buffer with the new scale
++     * is a protocol error when the size of the buffer is not a multiple
++     * of the scale.
++     */
++
+     win->bufferScale = scale;
+-    if (wl_proxy_get_version((struct wl_proxy *) win->surface)
+-	    >= WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION) {
+-	wl_surface_set_buffer_scale(win->surface, scale);
+-    }
+     ResizeFramebuffer(win);
+     if (win->visible && CALLBACK(win, refresh)) {
+ 	win->callbacks->refresh(win);
+@@ -250,7 +256,7 @@ static void
  ResizeFramebuffer(
      TkWlWindow *win)
  {
@@ -527,7 +578,15 @@ index bb6c59c85..4a5422eff 100644
  	win->fbWidth = (win->width * win->scale120 + 60) / 120;
  	win->fbHeight = (win->height * win->scale120 + 60) / 120;
  	wp_viewport_set_destination(win->viewport, win->width, win->height);
-@@ -757,6 +760,24 @@ TkWlCreateWindow(
+@@ -730,6 +736,7 @@ TkWlCreateWindow(
+     win->width = width > 0 ? width : 1;
+     win->height = height > 0 ? height : 1;
+     win->bufferScale = 1;
++    win->bufferScaleSent = 1;
+     win->fbWidth = win->width;
+     win->fbHeight = win->height;
+     win->minWidth = win->minHeight = TKWL_DONT_CARE;
+@@ -757,6 +764,24 @@ TkWlCreateWindow(
  	wp_fractional_scale_v1_add_listener(win->fractionalScale,
  		&fractionalScaleListener, win);
      }
@@ -552,7 +611,7 @@ index bb6c59c85..4a5422eff 100644
  
      if (!tkWlDevice->attachWindow(win, share)) {
  	DestroyScaleObjects(win);
-@@ -1172,7 +1193,7 @@ TkWlGetWindowContentScale(
+@@ -1172,7 +1197,7 @@ TkWlGetWindowContentScale(
      float *xscale,
      float *yscale)
  {
@@ -561,3 +620,45 @@ index bb6c59c85..4a5422eff 100644
  	    ? win->scale120 / 120.0f : (float) win->bufferScale;
  
      if (xscale) {
+@@ -1484,10 +1509,41 @@ TkWlSwapBuffers(
+     TkWlWindow *win)
+ {
+     TkWlRequestFrame(win);
++    TkWlApplyBufferScale(win);
+     tkWlDevice->swapWindow(win);
+     TkWlNoteCommit(win);
+ }
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlApplyBufferScale --
++ *
++ *	Gives the surface the buffer scale of the window.  A device calls
++ *	it before it attaches a new buffer, so that the scale and a buffer
++ *	of the new size go in the same commit.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	May set the buffer scale of the surface.
++ *
++ *----------------------------------------------------------------------
++ */
++
++void
++TkWlApplyBufferScale(
++    TkWlWindow *win)
++{
++    if (win->bufferScaleSent != win->bufferScale
++	    && wl_proxy_get_version((struct wl_proxy *) win->surface)
++	    >= WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION) {
++	wl_surface_set_buffer_scale(win->surface, win->bufferScale);
++	win->bufferScaleSent = win->bufferScale;
++    }
++}
++
+ /*
+  *----------------------------------------------------------------------
+  *

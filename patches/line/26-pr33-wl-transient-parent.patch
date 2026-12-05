@@ -1,0 +1,412 @@
+diff --git a/library/tearoff.tcl b/library/tearoff.tcl
+index 85dd146cd..ffd97c90c 100644
+--- a/library/tearoff.tcl
++++ b/library/tearoff.tcl
+@@ -78,14 +78,18 @@ proc ::tk::TearOffMenu {w {x 0} {y 0}} {
+ 	}
+     }
+ 
+-    if {[tk windowingsystem] eq "win32"} {
+-	# [Bug 3181181]: Find the toplevel window for the menu
++    if {[tk windowingsystem] in {win32 wayland}} {
++	# [Bug 3181181]: Find the toplevel window for the menu.  On Wayland,
++	# the parent keeps the menu above its window, and a tiling compositor
++	# floats it.
+ 	set parent [winfo toplevel $parent]
+ 	while {[winfo class $parent] eq "Menu"} {
+ 	    set parent [winfo toplevel [winfo parent $parent]]
+ 	}
+ 	wm transient $menu [winfo toplevel $parent]
+-	wm attributes $menu -toolwindow 1
++	if {[tk windowingsystem] eq "win32"} {
++	    wm attributes $menu -toolwindow 1
++	}
+     }
+ 
+     $menu post $x $y
+diff --git a/tests/waylandTransient.test b/tests/waylandTransient.test
+new file mode 100644
+index 000000000..238e8efd5
+--- /dev/null
++++ b/tests/waylandTransient.test
+@@ -0,0 +1,95 @@
++# This file is a Tcl script to test the parent of a transient toplevel on
++# Wayland: "wm transient" gives the xdg_toplevel of the window a parent, so
++# that the compositor keeps it above its parent.  The tests read the
++# requests of a child process in its protocol log (WAYLAND_DEBUG).
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2
++namespace import -force tcltest::*
++tcltest::loadTestedCommands
++
++testConstraint wayland [expr {[tk windowingsystem] eq "wayland"}]
++
++# Runs BODY in a child with the protocol log on, and gives the arguments of
++# its set_parent requests: "toplevel" for a parent, "nil" for no parent.
++proc parentLog {body} {
++    set script [makeFile "update; after 200; update\n$body\nexit" child.tcl]
++    try {
++	set out [exec -ignorestderr env WAYLAND_DEBUG=client \
++		[interpreter] $script 2>@1]
++    } on error msg {
++	set out $msg
++    } finally {
++	removeFile child.tcl
++    }
++    set res {}
++    foreach {- arg} [regexp -all -inline \
++	    {xdg_toplevel#\d+\.set_parent\(([^)]*)\)} $out] {
++	lappend res [expr {$arg eq "nil" ? "nil" : "toplevel"}]
++    }
++    return $res
++}
++
++test waylandTransient-1.1 {wm transient gives the window a parent} -constraints {
++    wayland
++} -body {
++    parentLog {
++	toplevel .t
++	wm transient .t .
++	update; after 200; update
++    }
++} -result {toplevel}
++
++test waylandTransient-1.2 {wm transient with no container clears the parent} -constraints {
++    wayland
++} -body {
++    parentLog {
++	toplevel .t
++	wm transient .t .
++	update; after 200; update
++	wm transient .t {}
++	update
++    }
++} -result {toplevel nil}
++
++test waylandTransient-1.3 {a toplevel with no wm transient has no parent} -constraints {
++    wayland
++} -body {
++    parentLog {
++	toplevel .t
++	update; after 200; update
++    }
++} -result {}
++
++test waylandTransient-1.4 {a torn-off menu is a transient of its toplevel} -constraints {
++    wayland
++} -body {
++    parentLog {
++	menu .m -tearoff 1
++	.m add command -label One
++	tk::TearOffMenu .m 40 40
++	update; after 200; update
++    }
++} -result {toplevel}
++
++test waylandTransient-1.5 {the parent is destroyed before its transient} -constraints {
++    wayland
++} -body {
++    parentLog {
++	toplevel .p
++	toplevel .t
++	update; after 200; update
++	wm transient .t .p
++	update; after 200; update
++	destroy .p
++	update; after 200; update
++    }
++} -result {toplevel nil}
++
++rename parentLog {}
++cleanupTests
++return
+diff --git a/wayland/README b/wayland/README
+index f435572f9..356ea9a32 100644
+--- a/wayland/README
++++ b/wayland/README
+@@ -43,7 +43,12 @@ When --enable-wayland is given, configure:
+   - links with -Wl,-Bsymbolic-functions (WAYLAND_LDFLAGS).
+ 
+ Rendering, fonts, and text follow the same split. Drawing goes
+-through NanoVG on OpenGL ES. Fonts go through fontconfig +
++through one renderer interface with two renderers: NanoVG on OpenGL ES
++(the "gl" renderer), and a renderer in software that draws into shared
++memory buffers (the "cpu" renderer, tkWaylandRenderCPU.c). The default
++is gl. Tk uses cpu when the system has no EGL driver. Set
++TK_WAYLAND_RENDERER=cpu or TK_WAYLAND_RENDERER=gl to select one; with
++gl, Tk does not start when EGL fails. Fonts go through fontconfig +
+ HarfBuzz, handled by tkWaylandFont.c. Bidirectional text goes
+ through the bundled SheenBidi (unix/bidi/SheenBidi.c, unity-included
+ by the font code); the X11/Xft-dependent tkUnixBidiFont.c must never
+@@ -400,6 +405,47 @@ variables in a production installation, as this can cause conflicts between
+ different versions of the libraries. Instead, the libraries should have the
+ correct locations of their associated script directories built into them.
+ 
++The look of Tk on Wayland
++-------------------------
++
++The default ttk theme on Wayland is "modern" (library/ttk/modernTheme.tcl,
++with its elements in ttkWaylandTheme.c). It also gives the classic
++widgets the same colors through the option database. The theme has four
++color sets: light, dark, and a high contrast set of each. It follows the
++appearance settings of the desktop from the settings portal: the color
++scheme, more contrast, the accent color, and reduced motion.
++::tk::colorscheme returns the scheme in use, and ::tk::colorscheme dark
++or ::tk::colorscheme light sets it. The X11, Windows, and macOS builds
++do not change.
++
++Debug variables
++---------------
++
++Each of these variables turns on a debug output to stderr when it is
++set:
++
++  TK_WAYLAND_DEBUG_CURSOR   a cursor name that Tk does not know
++  TK_WAYLAND_DEBUG_DAMAGE   the damage of each frame: the rectangles
++                            given to EGL (gl), or the damage regions
++                            (cpu)
++  TK_WAYLAND_DEBUG_FRAME    the times of each frame of the cpu renderer
++  TK_WAYLAND_DEBUG_LATENCY  the time from a key or button press to the
++                            first commit of the window after it
++  TK_WAYLAND_DEBUG_POPUP    the place of each popup that the compositor
++                            chose (tests/waylandPopup.test uses it)
++  TK_WAYLAND_DEBUG_SHADOW   the cpu renderer keeps a copy of what a
++                            compositor that copies only the damage has,
++                            and writes one line for each frame with the
++                            count of bad pixels
++  TK_WAYLAND_DEBUG_TIME     time marks from the start of the process
++
++TK_WAYLAND_DEBUG_SCALE120 sets a scale for each window in units of
++1/120, from 120 (scale 1) to 480 (scale 4), through the viewporter.
++tests/waylandDraw.test and tests/waylandScale.test use it.
++
++TK_SPEECHD_LIBRARY gives the path of libspeechd, which Tk loads at run
++time for the accessibility support.
++
+ Test suite
+ ----------
+ 
+@@ -420,6 +466,15 @@ Wayland-specific test notes (these replace the X11 notes about
+     your .Xdefaults file / entries starting with *). Also, don't try
+     to do anything else with your display or keyboard while the tests
+     are running, or you may get false violations.
++  - The files tests/wayland*.test test the Wayland backend: the
++    renderers, damage, frames, popups and menus, the clipboard, the
++    seat, the text input, scaling, transient windows, and the theme.
++    They run only on Wayland. tests/waylandStates.test draws each
++    widget in each state and checks the contrast of its colors; it
++    runs only when the environment has TK_WAYLAND_STATES=1.
++  - A headless compositor works for the suite, for example
++    "weston --backend=headless --socket=tk-test" with
++    WAYLAND_DISPLAY=tk-test.
+   - If the test suite generates errors, most likely they are due to
+     non-portable tests that are interacting badly with your system
+     configuration. We are gradually eliminating the non-portable
+diff --git a/wayland/tkWaylandDisplay.h b/wayland/tkWaylandDisplay.h
+index 0035c928d..15504d6e9 100644
+--- a/wayland/tkWaylandDisplay.h
++++ b/wayland/tkWaylandDisplay.h
+@@ -55,6 +55,7 @@ struct TkWlWindow {
+ 				 * or 0 before the compositor sent one. */
+     char *title;
+     char *appId;
++    struct TkWlWindow *parent;	/* The window of "wm transient", or NULL. */
+     struct TkWlWindow *scaleParent;
+ 				/* A hidden window that draws for a popup
+ 				 * takes the scale of this window, or NULL. */
+@@ -300,6 +301,8 @@ MODULE_SCOPE int	TkWlTestSetWindowScale(TkWlWindow *window,
+ MODULE_SCOPE void	TkWlSetWindowScaleParent(TkWlWindow *window,
+ 			    TkWlWindow *parent);
+ MODULE_SCOPE void	TkWlApplyBufferScale(TkWlWindow *window);
++MODULE_SCOPE void	TkWlSetWindowParent(TkWlWindow *window,
++			    TkWlWindow *parent);
+ MODULE_SCOPE void	TkWlSetWindowTitle(TkWlWindow *window,
+ 			    const char *title);
+ MODULE_SCOPE void	TkWlSetWindowAppId(TkWlWindow *window,
+diff --git a/wayland/tkWaylandSurface.c b/wayland/tkWaylandSurface.c
+index 084437808..a1a70d3dc 100644
+--- a/wayland/tkWaylandSurface.c
++++ b/wayland/tkWaylandSurface.c
+@@ -55,6 +55,7 @@ static TkWlWindow *currentWindow = NULL;
+ 
+ static void	CreateShellObjects(TkWlWindow *win);
+ static void	DestroyShellObjects(TkWlWindow *win);
++static void	ApplyParent(TkWlWindow *win);
+ static void	ResizeWindow(TkWlWindow *win, int width, int height);
+ static void	ResizeFramebuffer(TkWlWindow *win);
+ static void	SetOpaqueRegion(TkWlWindow *win);
+@@ -722,6 +723,9 @@ CreateShellObjects(
+ 		libdecor_frame_set_app_id(win->frame, win->appId);
+ 	    }
+ 	    UpdateSizeLimits(win);
++	    if (win->parent) {
++		ApplyParent(win);
++	    }
+ 	    SetDecorationMode(win);
+ 	    if (win->monitor) {
+ 		libdecor_frame_set_fullscreen(win->frame,
+@@ -743,6 +747,9 @@ CreateShellObjects(
+     if (win->appId) {
+ 	xdg_toplevel_set_app_id(win->xdgToplevel, win->appId);
+     }
++    if (win->parent) {
++	ApplyParent(win);
++    }
+     if (win->monitor) {
+ 	xdg_toplevel_set_fullscreen(win->xdgToplevel,
+ 		TkWlOutputProxy(win->monitor));
+@@ -933,6 +940,9 @@ TkWlDestroyWindow(
+ 	TkWlWindow *child;
+ 
+ 	for (child = windowList; child; child = child->nextPtr) {
++	    if (child->parent == win) {
++		TkWlSetWindowParent(child, NULL);
++	    }
+ 	    if (child->scaleParent == win) {
+ 		TkWlSetWindowScaleParent(child, NULL);
+ 	    }
+@@ -1211,6 +1221,62 @@ ReplaceString(
+     }
+ }
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlSetWindowParent, ApplyParent --
++ *
++ *	The parent of a toplevel, from "wm transient": the compositor keeps
++ *	a dialog above its parent, and a tiling compositor floats it.  The
++ *	parent is set again when the window gets its role, and cleared when
++ *	the parent is destroyed.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	Sends set_parent for the xdg_toplevel of the window, if it has one.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static struct xdg_toplevel *
++ToplevelOf(
++    TkWlWindow *win)
++{
++    if (win == NULL) {
++	return NULL;
++    }
++    if (win->frame) {
++	return libdecor_frame_get_xdg_toplevel(win->frame);
++    }
++    return win->xdgToplevel;
++}
++
++static void
++ApplyParent(
++    TkWlWindow *win)
++{
++    if (win->frame) {
++	libdecor_frame_set_parent(win->frame,
++		win->parent ? win->parent->frame : NULL);
++    } else if (win->xdgToplevel) {
++	xdg_toplevel_set_parent(win->xdgToplevel, ToplevelOf(win->parent));
++    }
++}
++
++void
++TkWlSetWindowParent(
++    TkWlWindow *win,
++    TkWlWindow *parent)
++{
++    if (parent == win) {
++	parent = NULL;
++    }
++    win->parent = parent;
++    ApplyParent(win);
++}
++
+ void
+ TkWlSetWindowTitle(
+     TkWlWindow *win,
+diff --git a/wayland/tkWaylandWm.c b/wayland/tkWaylandWm.c
+index 0e3f16d63..e44507840 100644
+--- a/wayland/tkWaylandWm.c
++++ b/wayland/tkWaylandWm.c
+@@ -324,6 +324,7 @@ static int		WmWithdrawCmd(Tk_Window tkwin, TkWindow *winPtr,
+ static void             WmWaitMapProc(void *clientData, XEvent *eventPtr);
+ static void             SendUnmapNotify(TkWindow *winPtr);
+ static void             RaiseTransients(TkWindow *winPtr);
++static void		UpdateParent(TkWindow *winPtr);
+ 
+ /* Wayland window helpers. */
+ static void InitializeWlWindow(TkWindow *winPtr);
+@@ -1736,6 +1737,7 @@ TkWmMapWindow(TkWindow *winPtr)
+             ApplyPendingGeometry(winPtr);
+         }
+         UpdateGeometryInfo(winPtr);
++        UpdateParent(winPtr);
+         DEBUG_LOG("TkWmMapWindow: Showing %s", Tk_PathName(winPtr));
+         TkWlShowWindow(wlWindow);
+ 
+@@ -2917,6 +2919,40 @@ TkWmRestackToplevel(
+     }
+ }
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * UpdateParent --
++ *
++ *	Gives the Wayland window of a toplevel the window of its container
++ *	("wm transient") as its parent, or no parent.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	Sets the parent of the Wayland window.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static void
++UpdateParent(
++    TkWindow *winPtr)
++{
++    WmInfo *wmPtr = (WmInfo *)winPtr->wmInfoPtr;
++    TkWlWindow *wlWindow = TkWaylandGetWlWindow(winPtr);
++    TkWlWindow *parent = NULL;
++
++    if (wlWindow == NULL || wmPtr == NULL) {
++	return;
++    }
++    if (wmPtr->containerPtr != NULL) {
++	parent = TkWaylandGetWlWindow(wmPtr->containerPtr);
++    }
++    TkWlSetWindowParent(wlWindow, parent);
++}
++
+ /*
+  *----------------------------------------------------------------------
+  *
+@@ -5566,6 +5602,7 @@ WmTransientCmd(
+ 		    WmWaitMapProc, winPtr);
+ 	}
+ 	wmPtr->containerPtr = NULL;
++	UpdateParent(winPtr);
+ 	return TCL_OK;
+     }
+     if (TkGetWindowFromObj(interp, tkwin, objv[0], &container) != TCL_OK) {
+@@ -5615,6 +5652,7 @@ WmTransientCmd(
+ 	Tk_CreateEventHandler((Tk_Window)containerPtr, StructureNotifyMask,
+ 		WmWaitMapProc, winPtr);
+ 	wmPtr->containerPtr = containerPtr;
++	UpdateParent(winPtr);
+     }
+     /*
+      * As on X11, only a transient that was already mapped is withdrawn with

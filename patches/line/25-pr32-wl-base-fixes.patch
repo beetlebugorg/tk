@@ -1,16 +1,22 @@
 diff --git a/generic/tkTest.c b/generic/tkTest.c
-index 6439283b6..153ebca0d 100644
+index 6439283b6..44b1f42f4 100644
 --- a/generic/tkTest.c
 +++ b/generic/tkTest.c
-@@ -189,6 +189,7 @@ static Tcl_ObjCmdProc2 TestwrapperObjCmd;
+@@ -189,9 +189,13 @@ static Tcl_ObjCmdProc2 TestwrapperObjCmd;
  static Tcl_ObjCmdProc2 TestxfocusObjCmd;
  #endif
  #if defined(TK_USE_WAYLAND)
 +static Tcl_ObjCmdProc2 TestwaylandcursorsObjCmd;
  static Tcl_ObjCmdProc2 TestwaylandfdObjCmd;
  static Tcl_ObjCmdProc2 TestwaylandkeyObjCmd;
++static Tcl_ObjCmdProc2 TestwaylandkeyboardObjCmd;
++static Tcl_ObjCmdProc2 TestwaylandmenusObjCmd;
  static Tcl_ObjCmdProc2 TestwaylandscaleObjCmd;
-@@ -288,6 +289,8 @@ Tktest_Init(
++static Tcl_ObjCmdProc2 TestwaylandtextinputObjCmd;
+ #endif
+ static void		TrivialCmdDeletedProc(void *clientData);
+ static Tcl_ObjCmdProc2 TrivialConfigObjCmd;
+@@ -288,12 +292,20 @@ Tktest_Init(
      Tcl_CreateObjCommand2(interp, "testxfocus", TestxfocusObjCmd,
  	    Tk_MainWindow(interp), NULL);
  #else
@@ -19,7 +25,19 @@ index 6439283b6..153ebca0d 100644
      Tcl_CreateObjCommand2(interp, "testwaylandfd", TestwaylandfdObjCmd,
  	    NULL, NULL);
      Tcl_CreateObjCommand2(interp, "testwaylandkey", TestwaylandkeyObjCmd,
-@@ -2100,6 +2103,39 @@ TestwrapperObjCmd(
+ 	    Tk_MainWindow(interp), NULL);
++    Tcl_CreateObjCommand2(interp, "testwaylandkeyboard",
++	    TestwaylandkeyboardObjCmd, Tk_MainWindow(interp), NULL);
++    Tcl_CreateObjCommand2(interp, "testwaylandmenus",
++	    TestwaylandmenusObjCmd, NULL, NULL);
+     Tcl_CreateObjCommand2(interp, "testwaylandscale", TestwaylandscaleObjCmd,
+ 	    Tk_MainWindow(interp), NULL);
++    Tcl_CreateObjCommand2(interp, "testwaylandtextinput",
++	    TestwaylandtextinputObjCmd, Tk_MainWindow(interp), NULL);
+ #endif
+ #endif /* _WIN32 */
+ 
+@@ -2100,6 +2112,39 @@ TestwrapperObjCmd(
  }
  
  #if defined(TK_USE_WAYLAND)
@@ -53,6 +71,165 @@ index 6439283b6..153ebca0d 100644
 +	return TCL_ERROR;
 +    }
 +    Tcl_SetObjResult(interp, TkWlTestCursorTable());
++    return TCL_OK;
++}
++
+ /*
+  *----------------------------------------------------------------------
+  *
+@@ -2180,6 +2225,158 @@ TestwaylandkeyObjCmd(
+     return TCL_OK;
+ }
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * TestwaylandtextinputObjCmd --
++ *
++ *	Usage: testwaylandtextinput window op ?string?.  Calls the handler
++ *	of a text-input event of the Wayland port as if the compositor sent
++ *	it: "focus" and "unfocus" (the toplevel of window), "preedit string",
++ *	"commit string", "done", and "leave".
++ *
++ * Results:
++ *	A standard Tcl result.
++ *
++ * Side effects:
++ *	The effects of the event.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++TestwaylandtextinputObjCmd(
++    void *clientData,		/* Main window of the application. */
++    Tcl_Interp *interp,
++    Tcl_Size objc,
++    Tcl_Obj *const objv[])
++{
++    Tk_Window tkwin;
++
++    if (objc != 3 && objc != 4) {
++	Tcl_WrongNumArgs(interp, 1, objv, "window op ?string?");
++	return TCL_ERROR;
++    }
++    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
++	    (Tk_Window) clientData);
++    if (tkwin == NULL) {
++	return TCL_ERROR;
++    }
++    if (!TkWlTestTextInput(tkwin, Tcl_GetString(objv[2]),
++	    objc == 4 ? Tcl_GetString(objv[3]) : NULL)) {
++	Tcl_SetObjResult(interp, Tcl_ObjPrintf("bad op \"%s\": must be "
++		"commit, done, focus, leave, preedit, or unfocus",
++		Tcl_GetString(objv[2])));
++	return TCL_ERROR;
++    }
++    return TCL_OK;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TestwaylandkeyboardObjCmd --
++ *
++ *	Usage: testwaylandkeyboard window op ?a? ?b?.  Calls the handler of
++ *	a keyboard event of the Wayland seat as if the compositor sent it:
++ *	"enter", "leave", "press code", "release code", "repeat rate delay"
++ *	(gives the old rate and delay), and "state" (gives 1 when a key
++ *	repeats, and the number of keys down).
++ *
++ * Results:
++ *	A standard Tcl result.
++ *
++ * Side effects:
++ *	The effects of the event.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++TestwaylandkeyboardObjCmd(
++    void *clientData,		/* Main window of the application. */
++    Tcl_Interp *interp,
++    Tcl_Size objc,
++    Tcl_Obj *const objv[])
++{
++    Tk_Window tkwin;
++    int a = 0, b = 0;
++    Tcl_Obj *resultPtr;
++
++    if (objc < 3 || objc > 5) {
++	Tcl_WrongNumArgs(interp, 1, objv, "window op ?a? ?b?");
++	return TCL_ERROR;
++    }
++    tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[1]),
++	    (Tk_Window) clientData);
++    if (tkwin == NULL
++	    || (objc > 3 && Tcl_GetIntFromObj(interp, objv[3], &a) != TCL_OK)
++	    || (objc > 4 && Tcl_GetIntFromObj(interp, objv[4], &b) != TCL_OK)) {
++	return TCL_ERROR;
++    }
++    resultPtr = TkWlTestKeyboard(tkwin, Tcl_GetString(objv[2]), a, b);
++    if (resultPtr == NULL) {
++	Tcl_SetObjResult(interp, Tcl_ObjPrintf("bad op \"%s\": must be "
++		"enter, leave, press, release, repeat, or state",
++		Tcl_GetString(objv[2])));
++	return TCL_ERROR;
++    }
++    Tcl_SetObjResult(interp, resultPtr);
++    return TCL_OK;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * TestwaylandmenusObjCmd --
++ *
++ *	Usage: testwaylandmenus ?done?.  Gives the posted menus of the
++ *	Wayland port: a list of {path x y xdg}, from the bottom of the stack
++ *	up.  "done" first acts as if the compositor closed the menu popups.
++ *	Usage: testwaylandmenus menubar window click|motion x y.  Acts as if
++ *	the pointer pressed button 1 or moved at x y in the menubar of the
++ *	toplevel of window, and gives the number of menus posted so far.
++ *
++ * Results:
++ *	A standard Tcl result.
++ *
++ * Side effects:
++ *	With "done", the menus are unposted at idle time.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++TestwaylandmenusObjCmd(
++    TCL_UNUSED(void *),
++    Tcl_Interp *interp,
++    Tcl_Size objc,
++    Tcl_Obj *const objv[])
++{
++    if (objc == 6 && strcmp(Tcl_GetString(objv[1]), "menubar") == 0) {
++	Tk_Window tkwin;
++	int x, y;
++
++	tkwin = Tk_NameToWindow(interp, Tcl_GetString(objv[2]),
++		Tk_MainWindow(interp));
++	if (tkwin == NULL || Tcl_GetIntFromObj(interp, objv[4], &x) != TCL_OK
++		|| Tcl_GetIntFromObj(interp, objv[5], &y) != TCL_OK) {
++	    return TCL_ERROR;
++	}
++	Tcl_SetObjResult(interp, Tcl_NewWideIntObj(TkWlTestMenubar(tkwin,
++		Tcl_GetString(objv[3]), x, y)));
++	return TCL_OK;
++    }
++    if (objc > 2 || (objc == 2
++	    && strcmp(Tcl_GetString(objv[1]), "done") != 0)) {
++	Tcl_WrongNumArgs(interp, 1, objv,
++		"?done? | menubar window click|motion x y");
++	return TCL_ERROR;
++    }
++    Tcl_SetObjResult(interp, TkWlTestMenus(objc == 2));
 +    return TCL_OK;
 +}
 +
@@ -105,6 +282,1229 @@ index 000000000..e04357ec2
 +} -result {X_cursor arrow circle xterm watch boat sb_h_double_arrow\
 +	top_left_corner umbrella}
 +
++cleanupTests
++return
+diff --git a/tests/waylandMenuPopup.test b/tests/waylandMenuPopup.test
+new file mode 100644
+index 000000000..4baecd367
+--- /dev/null
++++ b/tests/waylandMenuPopup.test
+@@ -0,0 +1,202 @@
++# This file is a Tcl script to test the menu popups of the Wayland port:
++# the stack of posted menus, a cascade as a child popup, and the close of
++# the popups by the compositor (popup_done).  The test command
++# testwaylandmenus gives the posted menus and can act as if the compositor
++# sent popup_done.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2
++namespace import -force tcltest::*
++tcltest::loadTestedCommands
++
++testConstraint menus [llength [info commands testwaylandmenus]]
++
++# Waits until the compositor placed the popups.
++proc settle {} {
++    update
++    after 200 {set ::settled 1}
++    vwait ::settled
++    update
++}
++
++update
++proc makeMenus {} {
++    menu .m -tearoff 0
++    .m add command -label One
++    .m add cascade -label More -menu .m.c
++    menu .m.c -tearoff 0
++    .m.c add command -label Inner
++}
++
++test waylandMenuPopup-1.1 {a posted menu is on the stack, and popup_done unposts it} -constraints {
++    menus
++} -setup {
++    makeMenus
++} -body {
++    .m post [expr {[winfo rootx .] + 40}] [expr {[winfo rooty .] + 40}]
++    settle
++    set out [list [lmap e [testwaylandmenus] {lindex $e 0}]]
++    testwaylandmenus done
++    settle
++    lappend out [testwaylandmenus]
++} -cleanup {
++    destroy .m
++} -result {.m {}}
++
++test waylandMenuPopup-1.2 {a cascade is a second popup beside its entry, and popup_done unposts both} -constraints {
++    menus
++} -setup {
++    makeMenus
++} -body {
++    .m post [expr {[winfo rootx .] + 40}] [expr {[winfo rooty .] + 40}]
++    settle
++    .m postcascade 1
++    settle
++    set stack [testwaylandmenus]
++    lassign [lindex $stack 0] p0 x0 y0
++    lassign [lindex $stack 1] p1 x1 y1
++    set out [list $p0 $p1 [expr {$x1 >= $x0 + [winfo reqwidth .m] - 8}] \
++	    [expr {abs($y1 - ($y0 + [.m yposition 1])) <= 8}]]
++    testwaylandmenus done
++    settle
++    lappend out [llength [testwaylandmenus]]
++} -cleanup {
++    destroy .m
++} -result {.m .m.c 1 1 0}
++
++test waylandMenuPopup-1.3 {unpost of the cascade keeps its parent posted} -constraints {
++    menus
++} -setup {
++    makeMenus
++} -body {
++    .m post [expr {[winfo rootx .] + 40}] [expr {[winfo rooty .] + 40}]
++    settle
++    .m postcascade 1
++    settle
++    .m postcascade none
++    settle
++    set out [lmap e [testwaylandmenus] {lindex $e 0}]
++    .m unpost
++    settle
++    lappend out [llength [testwaylandmenus]]
++} -cleanup {
++    destroy .m
++} -result {.m 0}
++
++test waylandMenuPopup-1.4 {a destroyed posted menu leaves the stack} -constraints {
++    menus
++} -setup {
++    makeMenus
++} -body {
++    .m post [expr {[winfo rootx .] + 40}] [expr {[winfo rooty .] + 40}]
++    settle
++    .m postcascade 1
++    settle
++    destroy .m
++    settle
++    testwaylandmenus
++} -result {}
++
++test waylandMenuPopup-1.5 {a menu of a toplevel that is not mapped yet is not posted} -constraints {
++    menus
++} -setup {
++    toplevel .top -width 200 -height 100
++    menu .top.m -tearoff 0
++    .top.m add command -label One
++} -body {
++    # The toplevel maps at idle time: here it has no surface role yet.
++    .top.m post 40 40
++    set out [list [llength [testwaylandmenus]]]
++    settle
++    .top.m post [expr {[winfo rootx .top] + 20}] [expr {[winfo rooty .top] + 20}]
++    settle
++    lappend out [lmap e [testwaylandmenus] {lindex $e 0}]
++    .top.m unpost
++    settle
++    set out
++} -cleanup {
++    destroy .top
++} -result {0 .top.m}
++
++test waylandMenuPopup-2.1 {testwaylandmenus: usage} -constraints {
++    menus
++} -body {
++    testwaylandmenus bogus
++} -returnCodes error -result {wrong # args: should be "testwaylandmenus ?done? | menubar window click|motion x y"}
++
++test waylandMenuPopup-3.1 {a menubar menu opens and closes 100 times} -constraints {
++    menus
++} -setup {
++    toplevel .t
++    menu .t.mb -tearoff 0
++    foreach m {file edit} {
++	menu .t.mb.$m -tearoff 0
++	.t.mb.$m add command -label One
++	.t.mb add cascade -label [string totitle $m] -menu .t.mb.$m
++    }
++    .t configure -menu .t.mb -width 300 -height 100
++    settle
++} -body {
++    # The menubar of a toplevel draws a clone of its menu.
++    set x [expr {[.t.#t#mb xposition 0] + 4}]
++    set bad 0
++    for {set i 0} {$i < 100} {incr i} {
++	testwaylandmenus menubar .t click $x 5
++	update
++	if {![string match *#file [lindex [testwaylandmenus] 0 0]]} {
++	    incr bad
++	}
++	testwaylandmenus done
++	update
++	if {[llength [testwaylandmenus]] != 0} {
++	    incr bad
++	}
++    }
++    set bad
++} -cleanup {
++    destroy .t
++    unset -nocomplain x bad i
++} -result 0
++
++test waylandMenuPopup-3.2 {a motion over the entry of the open menubar menu does not post it again} -constraints {
++    menus
++} -setup {
++    toplevel .t
++    menu .t.mb -tearoff 0
++    foreach m {file edit} {
++	menu .t.mb.$m -tearoff 0
++	.t.mb.$m add command -label One
++	.t.mb add cascade -label [string totitle $m] -menu .t.mb.$m
++    }
++    .t configure -menu .t.mb -width 300 -height 100
++    settle
++} -body {
++    set x0 [expr {[.t.#t#mb xposition 0] + 4}]
++    set x1 [expr {[.t.#t#mb xposition 1] + 4}]
++    set n0 [testwaylandmenus menubar .t click $x0 5]
++    update
++    # The pointer moves to the next entry, then over it.
++    set n1 [testwaylandmenus menubar .t motion $x1 5]
++    update
++    for {set i 0} {$i < 20} {incr i} {
++	set n2 [testwaylandmenus menubar .t motion [expr {$x1 + $i % 3}] 5]
++	update
++    }
++    set out [list [expr {$n1 - $n0}] [expr {$n2 - $n0}] \
++	    [string match *#edit [lindex [testwaylandmenus] 0 0]]]
++    testwaylandmenus done
++    update
++    set out
++} -cleanup {
++    destroy .t
++    unset -nocomplain x0 x1 n0 n1 n2 i out
++} -result {1 1 1}
++
++rename settle {}
++rename makeMenus {}
++cleanupTests
++return
+diff --git a/tests/waylandScale.test b/tests/waylandScale.test
+index 8b42c44bb..578f8360c 100644
+--- a/tests/waylandScale.test
++++ b/tests/waylandScale.test
+@@ -458,6 +458,26 @@ test waylandScale-4.5 {a withdrawn main window: a shown toplevel gives the scale
+     scaleResult cpu $withdrawnScript 0 120
+ } -result {1 1}
+ 
++# Tk measures in logical pixels, so [tk scaling] gives 96 logical pixels
++# per inch at each scale of the output.  The size of the screen in whole
++# millimeters makes it a little different from 96/72.
++set dpiScript {
++    puts "RESULT [expr {abs([tk scaling] - 96 / 72.0) < 0.01}]"
++    exit
++}
++
++test waylandScale-5.1 {tk scaling is 96/72 at the scale 2} -constraints {
++    weston
++} -body {
++    scaleResult cpu $dpiScript
++} -result 1
++
++test waylandScale-5.2 {tk scaling is 96/72 at the scale 1.5} -constraints {
++    weston
++} -body {
++    scaleResult cpu $dpiScript 0 180
++} -result 1
++
+ cleanupTests
+ return
+ 
+diff --git a/tests/waylandSeat.test b/tests/waylandSeat.test
+new file mode 100644
+index 000000000..d154373fd
+--- /dev/null
++++ b/tests/waylandSeat.test
+@@ -0,0 +1,141 @@
++# This file is a Tcl script to test the keyboard of the Wayland seat: the
++# repeat of a held key and its stop.  The test command testwaylandkeyboard
++# calls the handlers of the keyboard events as if the compositor sent them.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2
++namespace import -force tcltest::*
++tcltest::loadTestedCommands
++
++testConstraint keyboard [llength [info commands testwaylandkeyboard]]
++
++# The evdev code of the key A.
++set keyA 30
++
++proc wait {ms} {
++    after $ms {set ::waited 1}
++    vwait ::waited
++}
++
++# Makes an entry that counts its key presses of "a", gives it the keyboard,
++# and sets a repeat of 50 per second after 100 ms.
++proc setupKeys {} {
++    entry .e
++    pack .e
++    focus -force .e
++    update
++    set ::presses 0
++    bind .e <KeyPress-a> {incr ::presses}
++    testwaylandkeyboard .e enter
++    set ::oldRepeat [testwaylandkeyboard .e repeat 50 100]
++}
++
++proc cleanupKeys {} {
++    testwaylandkeyboard .e leave
++    testwaylandkeyboard .e repeat {*}$::oldRepeat
++    destroy .e
++    unset -nocomplain ::presses ::oldRepeat
++}
++
++test waylandSeat-1.1 {a held key repeats after the delay, at the rate} -constraints {
++    keyboard
++} -setup {
++    setupKeys
++} -body {
++    testwaylandkeyboard .e press $keyA
++    wait 50
++    set early $::presses
++    wait 300
++    testwaylandkeyboard .e release $keyA
++    set n $::presses
++    list $early [expr {$n >= 5 && $n <= 20}] [testwaylandkeyboard .e state]
++} -cleanup {
++    cleanupKeys
++} -result {1 1 {0 0}}
++
++test waylandSeat-1.2 {the release of the key stops the repeat} -constraints {
++    keyboard
++} -setup {
++    setupKeys
++} -body {
++    testwaylandkeyboard .e press $keyA
++    wait 200
++    testwaylandkeyboard .e release $keyA
++    update
++    set n $::presses
++    wait 200
++    expr {$::presses - $n}
++} -cleanup {
++    cleanupKeys
++} -result 0
++
++test waylandSeat-1.3 {a leave of the keyboard stops the repeat} -constraints {
++    keyboard
++} -setup {
++    setupKeys
++} -body {
++    testwaylandkeyboard .e press $keyA
++    wait 200
++    testwaylandkeyboard .e leave
++    update
++    set n $::presses
++    set state [testwaylandkeyboard .e state]
++    wait 200
++    list [expr {$::presses - $n}] $state
++} -cleanup {
++    cleanupKeys
++} -result {0 {0 0}}
++
++test waylandSeat-1.4 {a rate of 0 turns the repeat off} -constraints {
++    keyboard
++} -setup {
++    setupKeys
++    testwaylandkeyboard .e repeat 0 100
++} -body {
++    testwaylandkeyboard .e press $keyA
++    wait 300
++    testwaylandkeyboard .e release $keyA
++    set ::presses
++} -cleanup {
++    cleanupKeys
++} -result 1
++
++test waylandSeat-1.5 {a press of a second key moves the repeat to it} -constraints {
++    keyboard
++} -setup {
++    setupKeys
++    set ::bPresses 0
++    bind .e <KeyPress-b> {incr ::bPresses}
++} -body {
++    testwaylandkeyboard .e press $keyA
++    wait 200
++    # The evdev code of the key B.
++    testwaylandkeyboard .e press 48
++    # The repeats of "a" that are in the event queue still count.
++    update
++    set n $::presses
++    wait 200
++    testwaylandkeyboard .e release 48
++    testwaylandkeyboard .e release $keyA
++    list [expr {$::presses - $n}] [expr {$::bPresses > 1}]
++} -cleanup {
++    cleanupKeys
++    unset -nocomplain ::bPresses
++} -result {0 1}
++
++test waylandSeat-2.1 {testwaylandkeyboard: bad op} -constraints {
++    keyboard
++} -body {
++    testwaylandkeyboard . bogus
++} -returnCodes error -result {bad op "bogus": must be enter, leave, press, release, repeat, or state}
++
++rename wait {}
++rename setupKeys {}
++rename cleanupKeys {}
++unset keyA
++cleanupTests
++return
+diff --git a/tests/waylandStates.test b/tests/waylandStates.test
+new file mode 100644
+index 000000000..6873b966c
+--- /dev/null
++++ b/tests/waylandStates.test
+@@ -0,0 +1,684 @@
++# This file tests the look of each widget class of the Wayland port in
++# each of its states, in the light, dark, and high contrast sets of the
++# "modern" theme.  One window holds a grid: a row for each class, a
++# column for each state.  Each test checks the cells of one class:
++#
++#   C  the best contrast in the cell, against its main color, is under
++#      the target (text 4.5:1, 7:1 in high contrast; graphics 3:1).
++#   D  the cell has dotted or dashed pixels, or the classic drawing (the
++#      same pixels as the widget with "modernLook 0").
++#   X  the widget is smaller than its requested size: its text is cut.
++#   R  a corner of a round widget does not show the color of its parent.
++#
++# A test gives the list of the failed cells as "set state codes".  The
++# array ::statesFail keeps them, for a contact sheet of the grid.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2
++namespace import -force tcltest::*
++tcltest::loadTestedCommands
++
++testConstraint wayland [expr {[tk windowingsystem] eq "wayland"}]
++testConstraint testsnapshot [llength [info commands testsnapshot]]
++# The tests are slow (each widget in each state and set), and a failed
++# cell is a defect of the look, not of the function: they run only when
++# the environment has TK_WAYLAND_STATES.
++testConstraint states [expr {[testConstraint wayland]
++	&& [testConstraint testsnapshot]
++	&& [info exists ::env(TK_WAYLAND_STATES)]}]
++
++namespace eval ::states {
++    # The columns of the grid.
++    variable columns {normal hover pressed focus selected disabled
++	readonly invalid alternate open}
++    # The color of the parent of each cell: the corners of a round
++    # widget show it.
++    variable parentBg #e0f0ff
++    # The sets of the theme: name, scheme, contrast.
++    variable sets {light light normal dark dark normal hc light high}
++    # The rows: name, kind, create script, and a dict of state -> script.
++    # %W is the widget.  Kind: text, graphic, or skip (no contrast
++    # check); a "round" in the kind asks for the check of the corners.
++    variable rows {}
++}
++
++# The usual state scripts of each family of widget.
++set ::states::classicButton {
++    normal {}
++    hover {%W configure -state active}
++    focus {focus -force %W}
++    disabled {%W configure -state disabled}
++}
++set ::states::ttkButton {
++    normal {}
++    hover {%W state active}
++    pressed {%W state pressed}
++    focus {focus -force %W; event generate %W <<TraverseIn>>}
++    disabled {%W state disabled}
++}
++set ::states::ttkField {
++    normal {}
++    hover {%W state hover}
++    focus {focus -force %W; event generate %W <<TraverseIn>>}
++    selected {%W selection range 0 end}
++    disabled {%W state disabled}
++    readonly {%W state readonly}
++    invalid {%W state invalid}
++}
++
++proc ::states::row {name kind create states} {
++    variable rows
++    lappend rows $name $kind $create $states
++}
++
++# The classic widgets.
++::states::row button {text round} {button %W -text Button} [dict merge \
++	$::states::classicButton {pressed {set ::tk::Priv(buttonWindow) %W
++	    set ::tk::Priv(relief) raised
++	    %W configure -relief sunken -state active}}]
++::states::row checkbutton text {checkbutton %W -text Check -variable ::states::v(%W); set ::states::v(%W) 0} \
++	[dict merge $::states::classicButton {selected {%W select}}]
++::states::row radiobutton text {radiobutton %W -text Radio -value 1 -variable ::states::v(%W); set ::states::v(%W) 0} \
++	[dict merge $::states::classicButton {selected {%W select}}]
++::states::row segment {text round} {radiobutton %W -text Radio -value 1 -indicatoron 0 -variable ::states::v(%W); set ::states::v(%W) 0} \
++	[dict merge $::states::classicButton {selected {%W select}}]
++::states::row menubutton {text round} {menubutton %W -text Menu -indicatoron 1} \
++	$::states::classicButton
++::states::row optionmenu {text round} {tk_optionMenu %W ::states::v(%W) Left Right} \
++	$::states::classicButton
++::states::row label text {label %W -text Label} \
++	{normal {} disabled {%W configure -state disabled}}
++::states::row labelframe {text round} {labelframe %W -text Frame -width 100 -height 30} \
++	{normal {}}
++::states::row frame skip {frame %W -width 60 -height 20} {normal {}}
++::states::row message text {message %W -text "A message" -width 120} {normal {}}
++::states::row entry {text round} {entry %W -width 10; %W insert 0 Text} {
++    normal {}
++    focus {focus -force %W}
++    selected {%W selection range 0 end}
++    disabled {%W configure -state disabled}
++    readonly {%W configure -state readonly}
++}
++::states::row spinbox {text round} {spinbox %W -width 8 -from 0 -to 9} {
++    normal {}
++    hover {%W configure -state normal}
++    focus {focus -force %W}
++    selected {%W selection range 0 end}
++    disabled {%W configure -state disabled}
++    readonly {%W configure -state readonly}
++}
++::states::row listbox {text round} {listbox %W -height 2 -width 10; %W insert end One Two} {
++    normal {}
++    focus {focus -force %W}
++    selected {%W selection set 0}
++    disabled {%W configure -state disabled}
++}
++::states::row text {text round} {text %W -height 2 -width 12; %W insert end "Some text"} {
++    normal {}
++    focus {focus -force %W}
++    selected {%W tag add sel 1.0 1.4}
++    disabled {%W configure -state disabled}
++}
++::states::row canvas skip {canvas %W -width 120 -height 34
++    %W create rectangle 4 4 30 30
++    %W create text 36 6 -text Text -anchor nw
++    %W create window 70 4 -anchor nw -window [entry %W.e -width 4]} {normal {}}
++::states::row scale {text round} {scale %W -orient horizontal -length 120 -label Opacity -showvalue 1 -variable ::states::v(%W)} {
++    normal {}
++    hover {%W configure -state active}
++    pressed {lassign [%W coords] x y; tk::ScaleButtonDown %W $x $y}
++    focus {focus -force %W}
++    disabled {%W configure -state disabled}
++}
++::states::row hscrollbar {graphic round} {scrollbar %W -orient horizontal; %W set 0.2 0.6} {
++    normal {}
++    hover {%W activate slider}
++    pressed {%W activate slider; %W configure -activerelief sunken}
++}
++::states::row vscrollbar {graphic round} {scrollbar %W -orient vertical; %W set 0.2 0.6} {
++    normal {}
++    hover {%W activate slider}
++}
++::states::row panedwindow skip {panedwindow %W -width 120 -height 30
++    %W add [frame %W.a -width 50] [frame %W.b -width 50]} {normal {}}
++::states::row menu text {menu %W -tearoff 1
++    %W add command -label Command -accelerator Ctrl+N
++    %W add checkbutton -label Check -variable ::states::v(%W.c)
++    %W add radiobutton -label Radio -value 1 -variable ::states::v(%W.r)
++    %W add separator
++    %W add cascade -label Cascade -menu [menu %W.m -tearoff 0]
++    %W add command -label Disabled -state disabled
++    set ::states::v(%W.c) 1
++    set ::states::v(%W.r) 1} {
++    open {}
++}
++::states::row menubar text {menu %W -tearoff 0
++    %W add cascade -label File -menu [menu %W.f -tearoff 0]
++    %W add cascade -label Edit -menu [menu %W.e -tearoff 0]
++    %W add command -label Help -state disabled} {
++    normal {}
++}
++::states::row tooltip text {label %W -text "A tip"} {open {}}
++
++# The ttk widgets.
++::states::row TButton {text round} {ttk::button %W -text Button} $::states::ttkButton
++::states::row Derived.TButton {text round} {ttk::button %W -text Apply -style States.TButton} \
++	$::states::ttkButton
++::states::row Toolbutton {text round} {ttk::checkbutton %W -text Tool -style Toolbutton -variable ::states::v(%W); set ::states::v(%W) 0} \
++	[dict merge $::states::ttkButton {selected {%W state selected}}]
++::states::row TCheckbutton text {ttk::checkbutton %W -text Check -variable ::states::v(%W); set ::states::v(%W) 0} \
++	[dict merge $::states::ttkButton {selected {%W state selected}
++	    alternate {%W state alternate}}]
++::states::row Switch {text round} {ttk::checkbutton %W -text Switch -style Switch.TCheckbutton -variable ::states::v(%W); set ::states::v(%W) 0} \
++	[dict merge $::states::ttkButton {selected {%W state selected}}]
++::states::row TRadiobutton text {ttk::radiobutton %W -text Radio -value 1 -variable ::states::v(%W); set ::states::v(%W) 0} \
++	[dict merge $::states::ttkButton {selected {%W state selected}
++	    alternate {%W state alternate}}]
++::states::row TMenubutton {text round} {ttk::menubutton %W -text Menu} \
++	$::states::ttkButton
++::states::row TLabel text {ttk::label %W -text Label} \
++	{normal {} disabled {%W state disabled}}
++::states::row TLabelframe {text round} {ttk::labelframe %W -text Frame -width 100 -height 30} \
++	{normal {}}
++::states::row TFrame skip {ttk::frame %W -width 60 -height 20} {normal {}}
++::states::row TEntry {text round} {ttk::entry %W -width 10; %W insert 0 Text} \
++	$::states::ttkField
++::states::row TCombobox {text round} {ttk::combobox %W -width 8 -values {One Two}; %W set One} \
++	[dict merge $::states::ttkField {open {}}]
++::states::row TSpinbox {text round} {ttk::spinbox %W -width 6 -from 0 -to 9; %W set 4} \
++	$::states::ttkField
++::states::row TScale graphic {ttk::scale %W -length 120 -from 0 -to 100 -value 40} {
++    normal {}
++    hover {%W state active}
++    pressed {%W state pressed}
++    focus {focus -force %W; event generate %W <<TraverseIn>>}
++    disabled {%W state disabled}
++}
++::states::row TScrollbar {graphic round} {ttk::scrollbar %W -orient horizontal; %W set 0.2 0.6; pack configure %W -fill x -ipadx 40} {
++    normal {}
++    hover {%W state {active hover}}
++    pressed {%W state pressed}
++}
++::states::row TProgressbar {graphic round} {ttk::progressbar %W -length 120 -value 40} {
++    normal {}
++    alternate {%W configure -mode indeterminate; %W step 30}
++}
++::states::row TNotebook text {ttk::notebook %W -width 120 -height 16
++    %W add [ttk::frame %W.a] -text One
++    %W add [ttk::frame %W.b] -text Two} {
++    normal {}
++    hover {%W tab 1 -state normal; %W state hover}
++    focus {focus -force %W; event generate %W <<TraverseIn>>}
++    disabled {%W tab 1 -state disabled}
++}
++::states::row TPanedwindow skip {ttk::panedwindow %W -orient horizontal -width 120 -height 30
++    %W add [ttk::frame %W.a -width 50]
++    %W add [ttk::frame %W.b -width 50]} {normal {}}
++::states::row Treeview {text round} {ttk::treeview %W -height 2 -columns a
++    %W column #0 -width 60
++    %W column a -width 50
++    %W heading #0 -text Name
++    %W heading a -text Size
++    %W insert {} end -id r1 -text One -values 1
++    %W insert {} end -id r2 -text Two -values 2} {
++    normal {}
++    focus {focus -force %W; event generate %W <<TraverseIn>>}
++    selected {%W selection set r1}
++    disabled {%W state disabled}
++}
++::states::row TSeparator graphic {ttk::separator %W -orient horizontal; pack configure %W -fill x -ipadx 40} {normal {}}
++::states::row TSizegrip graphic {ttk::sizegrip %W} {normal {}}
++
++# ::states::setSet NAME --
++#	Switches the theme to the set NAME (light, dark, or hc).
++
++proc ::states::setSet {name} {
++    variable sets
++    foreach {n scheme contrast} $sets {
++	if {$n eq $name} {
++	    ttk::theme::modern::setContrast $contrast
++	    tk::colorscheme $scheme
++	}
++    }
++    update
++}
++
++# ::states::contrast A B --
++#	The contrast ratio of two colors "#rrggbb".
++
++proc ::states::lum {c} {
++    scan $c "#%2x%2x%2x" r g b
++    set sum 0.0
++    foreach v [list $r $g $b] w {0.2126 0.7152 0.0722} {
++	set v [expr {$v / 255.0}]
++	set v [expr {$v <= 0.03928 ? $v / 12.92
++		: pow(($v + 0.055) / 1.055, 2.4)}]
++	set sum [expr {$sum + $w * $v}]
++    }
++    return $sum
++}
++proc ::states::contrast {a b} {
++    set la [lum $a]
++    set lb [lum $b]
++    if {$la < $lb} {
++	lassign [list $lb $la] la lb
++    }
++    expr {($la + 0.05) / ($lb + 0.05)}
++}
++
++# ::states::near A B ?TOL? --
++#	Tells if two colors "#rrggbb" differ by TOL or less in each channel.
++
++proc ::states::near {a b {tol 10}} {
++    scan $a "#%2x%2x%2x" r1 g1 b1
++    scan $b "#%2x%2x%2x" r2 g2 b2
++    expr {abs($r1 - $r2) <= $tol && abs($g1 - $g2) <= $tol
++	    && abs($b1 - $b2) <= $tol}
++}
++
++# ::states::dotted DATA --
++#	Tells if the rows or the columns of the pixels DATA (the list of
++#	rows of "image data") have a run of 8 pixels that alternate between
++#	two colors far apart: a dotted or a dashed line.
++
++proc ::states::dottedLine {line} {
++    set start 0
++    while {[regexp -start $start -indices \
++	    {(#\w{6}) (#\w{6}) \1 \2 \1 \2 \1 \2 \1} $line all a]} {
++	set c1 [string range $line {*}$a]
++	set c2 [string range $line [expr {[lindex $a 1] + 2}] \
++		[expr {[lindex $a 1] + 8}]]
++	if {![near $c1 $c2 48]} {
++	    return 1
++	}
++	set start [expr {[lindex $all 0] + 8}]
++    }
++    return 0
++}
++proc ::states::dotted {data} {
++    foreach line $data {
++	if {[dottedLine $line]} {
++	    return 1
++	}
++    }
++    set h [llength $data]
++    set w [llength [lindex $data 0]]
++    for {set x 0} {$x < $w} {incr x} {
++	set col {}
++	foreach line $data {
++	    lappend col [lindex $line $x]
++	}
++	if {[dottedLine $col]} {
++	    return 1
++	}
++    }
++    return 0
++}
++
++# ::states::shoot W --
++#	The pixels of the window W, as the list of rows of "image data".
++
++proc ::states::shoot {w} {
++    image create photo ::states::shot
++    testsnapshot $w ::states::shot
++    set data [::states::shot data]
++    image delete ::states::shot
++    return $data
++}
++
++# ::states::build --
++#	Makes the window of the grid, once: the frame ::states::grid in the
++#	toplevel ::states::top (.states, or . for a contact sheet), with the
++#	cell of each
++#	row and state, and a twin of each classic cell with "modernLook 0".
++
++proc ::states::build {} {
++    variable rows
++    variable columns
++    variable parentBg
++    variable cell
++    variable kinds
++    variable top
++    variable grid
++    if {[winfo exists $grid]} {
++	return
++    }
++    ttk::style configure States.TButton -background #2563eb \
++	    -foreground white
++    if {![winfo exists $top]} {
++	toplevel $top
++	wm geometry $top +0+0
++    }
++    set g [frame $grid]
++    pack $g
++    label $g.corner -text ""
++    grid $g.corner -row 0 -column 0
++    set j 1
++    foreach s $columns {
++	label $g.h$j -text $s
++	grid $g.h$j -row 0 -column $j
++	incr j
++    }
++    toplevel .statesTwins
++    option add *statesTwins*modernLook 0 interactive
++    set i 1
++    foreach {name kind create states} $rows {
++	set kinds($name) $kind
++	label $g.n$i -text $name -anchor w
++	grid $g.n$i -row $i -column 0 -sticky w
++	set j 1
++	foreach s $columns {
++	    set f $g.r${i}c$j
++	    if {![dict exists $states $s]} {
++		canvas $f -width 40 -height 20 -background #c8c8c8 \
++			-highlightthickness 0
++		for {set x -20} {$x < 60} {incr x 6} {
++		    $f create line $x 20 [expr {$x + 20}] 0 -fill #b4b4b4
++		}
++		grid $f -row $i -column $j -padx 1 -pady 1 -sticky nswe
++		incr j
++		continue
++	    }
++	    frame $f -background $parentBg -padx 6 -pady 6 \
++		    -highlightthickness 2 -highlightbackground $parentBg
++	    grid $f -row $i -column $j -padx 1 -pady 1 -sticky nswe
++	    set cell($name,$s) [MakeCell $f $name $create \
++		    [dict get $states $s] $s]
++	    if {$s eq "normal" && ![string match {[A-Z]*} $name]
++		    && $name ni {menu menubar tooltip canvas frame
++			panedwindow label message}} {
++		set t .statesTwins.r$i
++		frame $t
++		pack $t
++		set cell($name,twin) [MakeCell $t $name $create {} normal]
++	    }
++	    incr j
++	}
++	incr i
++    }
++    update
++}
++
++# ::states::MakeCell F NAME CREATE SCRIPT STATE --
++#	Makes the widget of one cell in the frame F and puts it in STATE.
++#	Returns the window to check.  A menu, a menu bar, a tooltip, and an
++#	open popdown are other toplevels: the cell shows their pixels in a
++#	label.
++
++proc ::states::MakeCell {f name create script state} {
++    set w $f.w
++    switch -- $name {
++	menu - menubar - tooltip {
++	    set t .statesP[string map {. _} $f]
++	    switch -- $name {
++		menu {
++		    uplevel #0 [string map [list %W $t] $create]
++		}
++		menubar {
++		    toplevel $t
++		    uplevel #0 [string map [list %W $t.mb] $create]
++		    $t configure -menu $t.mb -width 160 -height 4
++		}
++		tooltip {
++		    toplevel $t -background black
++		    wm overrideredirect $t 1
++		    uplevel #0 [string map [list %W $t.l] $create]
++		    pack $t.l
++		}
++	    }
++	    label $w -text "" -background [$f cget -background]
++	    pack $w
++	    return [list popup $w $t]
++	}
++    }
++    uplevel #0 [string map [list %W $w] $create]
++    if {[winfo manager $w] eq ""} {
++	pack $w
++    }
++    if {$name eq "TCombobox" && $state eq "open"} {
++	label $f.img -text "" -background [$f cget -background]
++	pack $f.img
++	return [list popdown $w $f.img]
++    }
++    if {$state eq "focus"} {
++	# One window has the focus at a time: it moves to the cell just
++	# before its check.
++	set ::states::focus($w) [string map [list %W $w] $script]
++    } elseif {$script ne ""} {
++	lappend ::states::after [string map [list %W $w] $script]
++    }
++    return [list widget $w]
++}
++
++# ::states::show NAME STATE --
++#	The pixels of the cell of row NAME in STATE.  A popup is posted
++#	first, and its pixels go into the label of the cell.
++
++proc ::states::show {name state} {
++    variable cell
++    lassign $cell($name,$state) type w t
++    switch -- $type {
++	widget {
++	    if {[info exists ::states::focus($w)]} {
++		uplevel #0 $::states::focus($w)
++		update
++		after 50
++		update
++	    }
++	    return [shoot $w]
++	}
++	popup {
++	    if {[winfo class $t] eq "Menu"} {
++		$t post [winfo rootx $w] [winfo rooty $w]
++		update
++		after 100
++		update
++		if {$state eq "open"} {
++		    $t activate 1
++		    update
++		}
++	    } else {
++		wm deiconify $t
++		update
++		after 100
++		update
++	    }
++	    # A popup can map late: wait for it, at most one second.
++	    for {set n 0} {$n < 20 && ![winfo ismapped $t]} {incr n} {
++		after 50
++		update
++	    }
++	    set data [expr {[winfo ismapped $t] ? [shoot $t] : {}}]
++	    if {[winfo class $t] eq "Menu"} {
++		$t unpost
++	    } else {
++		wm withdraw $t
++	    }
++	    update
++	    Picture $w $data
++	    return $data
++	}
++	popdown {
++	    ttk::combobox::Post $w
++	    update
++	    after 100
++	    update
++	    set data [shoot [ttk::combobox::PopdownWindow $w]]
++	    ttk::combobox::Unpost $w
++	    update
++	    Picture $t $data
++	    return $data
++	}
++    }
++}
++
++proc ::states::Picture {label data} {
++    if {$data eq ""} {
++	return
++    }
++    set img [$label cget -image]
++    if {$img eq ""} {
++	set img [image create photo]
++	$label configure -image $img
++    }
++    $img blank
++    $img put $data
++}
++
++# ::states::check NAME SET --
++#	Checks the cells of the row NAME in the set SET.  Returns a list of
++#	the failed cells: "set state codes".
++
++proc ::states::check {name set} {
++    variable rows
++    variable columns
++    variable cell
++    variable kinds
++    variable parentBg
++    set out {}
++    set hc [expr {$set eq "hc"}]
++    foreach s $columns {
++	if {![info exists cell($name,$s)]} {
++	    continue
++	}
++	set codes {}
++	set data [show $name $s]
++	set h [llength $data]
++	set w [llength [lindex $data 0]]
++	if {$h == 0 || $w == 0} {
++	    lappend out "$set $s X"
++	    continue
++	}
++	# The main color: the most frequent one.
++	array unset count
++	foreach line $data {
++	    foreach c $line {
++		incr count($c)
++	    }
++	}
++	set main {}
++	set best 0
++	foreach {c n} [array get count] {
++	    if {$n > $best} {
++		set best $n
++		set main $c
++	    }
++	}
++	set kind $kinds($name)
++	if {"skip" ni $kind} {
++	    set need [expr {"graphic" in $kind ? 3.0 : ($hc ? 7.0 : 4.5)}]
++	    set top 0
++	    foreach {c n} [array get count] {
++		if {$n >= 3} {
++		    set r [contrast $c $main]
++		    if {$r > $top} {
++			set top $r
++		    }
++		}
++	    }
++	    if {$top < $need} {
++		lappend codes C
++	    }
++	}
++	if {[dotted $data]} {
++	    lappend codes D
++	} elseif {$s eq "normal" && [info exists cell($name,twin)]
++		&& $data eq [shoot [lindex $cell($name,twin) 1]]} {
++	    lappend codes D
++	}
++	set win [lindex $cell($name,$s) 1]
++	if {[lindex $cell($name,$s) 0] eq "widget"
++		&& ([winfo reqwidth $win] > [winfo width $win]
++		|| [winfo reqheight $win] > [winfo height $win])} {
++	    lappend codes X
++	}
++	if {"round" in $kind && [lindex $cell($name,$s) 0] eq "widget"} {
++	    foreach {x y} [list 0 0 [expr {$w - 1}] 0 0 [expr {$h - 1}] \
++		    [expr {$w - 1}] [expr {$h - 1}]] {
++		if {![near [lindex $data $y $x] $parentBg]} {
++		    lappend codes R
++		    break
++		}
++	    }
++	}
++	if {[llength $codes]} {
++	    lappend out "$set $s [join $codes {}]"
++	}
++    }
++    set ::statesFail($name,$set) $out
++    return $out
++}
++
++# ::states::run NAME --
++#	Builds the grid, puts each cell in its state, and checks all the
++#	rows in each set, once: a switch of the set restyles each widget of
++#	the grid.  Gives the failed cells of the row NAME.
++
++proc ::states::run {name} {
++    variable sets
++    variable rows
++    build
++    if {![info exists ::states::done]} {
++	set ::states::done 1
++	foreach a $::states::after {
++	    catch {uplevel #0 $a}
++	}
++	update
++	after 300
++	update
++	foreach {set scheme contrast} $sets {
++	    setSet $set
++	    foreach {n kind create states} $rows {
++		if {[catch {check $n $set} msg]} {
++		    set ::statesFail($n,$set) [list "$set error $msg"]
++		}
++	    }
++	}
++    }
++    set out {}
++    foreach {set scheme contrast} $sets {
++	lappend out {*}$::statesFail($name,$set)
++    }
++    return $out
++}
++
++set ::states::after {}
++set ::states::top [expr {[info exists ::statesTop] ? $::statesTop : ".states"}]
++set ::states::grid [string trimright $::states::top .].statesGrid
++set ::states::saved [list [tk::colorscheme] [ttk::theme::modern::setContrast]]
++
++foreach {name kind create states} $::states::rows {
++    test waylandStates-$name "the look of $name in each state and set" \
++	    -constraints states -body [list ::states::run $name] -result {}
++}
++
++test waylandStates-heights {a button, an entry, a combobox, and a spin box of one font have one height} -constraints {
++    states
++} -body {
++    ::states::build
++    set out {}
++    foreach {set scheme contrast} $::states::sets {
++	::states::setSet $set
++	set hs {}
++	foreach name {button entry spinbox TButton TEntry TCombobox TSpinbox} {
++	    lappend hs $name [winfo height [lindex $::states::cell($name,normal) 1]]
++	}
++	if {[llength [lsort -unique [dict values $hs]]] > 1} {
++	    lappend out "$set $hs"
++	}
++    }
++    set out
++} -result {}
++
++if {![info exists ::statesKeep]} {
++    destroy .states .statesTwins {*}[lsearch -all -inline [winfo children .] .statesP*]
++    lassign $::states::saved s c
++    ttk::theme::modern::setContrast $c
++    tk::colorscheme $s
++    cleanupTests
++}
++return
+diff --git a/tests/waylandTextInput.test b/tests/waylandTextInput.test
+new file mode 100644
+index 000000000..7a91dbcc5
+--- /dev/null
++++ b/tests/waylandTextInput.test
+@@ -0,0 +1,141 @@
++# This file is a Tcl script to test the text input of the Wayland port: the
++# events of an input method (zwp_text_input_v3).  The test command
++# testwaylandtextinput calls the handlers of these events as if the
++# compositor sent them.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2
++namespace import -force tcltest::*
++tcltest::loadTestedCommands
++
++testConstraint textinput [llength [info commands testwaylandtextinput]]
++
++# Sends the events of the list EVENTS (op ?string? pairs, as lists) to the
++# toplevel of W, and returns the log of the IME events of W.
++proc imeRun {w events} {
++    set ::imeLog {}
++    foreach ev {TkStartIMEMarkedText TkEndIMEMarkedText TkClearIMEMarkedText} {
++	bind $w <<$ev>> [list lappend ::imeLog $ev]
++    }
++    foreach e $events {
++	testwaylandtextinput $w {*}$e
++    }
++    update
++    return $::imeLog
++}
++
++test waylandTextInput-1.1 {a preedit string shows as marked text after done} -constraints {
++    textinput
++} -setup {
++    entry .e
++    pack .e
++    focus -force .e
++    update
++} -body {
++    set log [imeRun .e {focus {preedit ab}}]
++    lappend log | [imeRun .e {done}]
++    list $log [.e get]
++} -cleanup {
++    testwaylandtextinput .e unfocus
++    destroy .e
++} -result {{| {TkStartIMEMarkedText TkEndIMEMarkedText}} ab}
++
++test waylandTextInput-1.2 {done removes the old preedit, inserts the commit, then shows the new preedit} -constraints {
++    textinput
++} -setup {
++    entry .e
++    pack .e
++    focus -force .e
++    update
++} -body {
++    imeRun .e {focus {preedit ab} done}
++    set log [imeRun .e {{commit xy} {preedit z} done}]
++    list $log [.e get]
++} -cleanup {
++    testwaylandtextinput .e unfocus
++    destroy .e
++} -result {{TkClearIMEMarkedText TkStartIMEMarkedText TkEndIMEMarkedText} xyz}
++
++test waylandTextInput-1.3 {leave removes the preedit string} -constraints {
++    textinput
++} -setup {
++    entry .e
++    pack .e
++    focus -force .e
++    update
++} -body {
++    imeRun .e {focus {preedit ab} done}
++    list [imeRun .e {leave}] [.e get]
++} -cleanup {
++    testwaylandtextinput .e unfocus
++    destroy .e
++} -result {TkClearIMEMarkedText {}}
++
++test waylandTextInput-1.4 {a commit string goes into a text widget} -constraints {
++    textinput
++} -setup {
++    text .t -width 20 -height 2
++    pack .t
++    focus -force .t
++    update
++} -body {
++    imeRun .t [list focus [list commit "héllo 世"] done]
++    .t get 1.0 end-1c
++} -cleanup {
++    testwaylandtextinput .t unfocus
++    destroy .t
++} -result "héllo 世"
++
++test waylandTextInput-1.5 {the toplevel with the focus is destroyed while a preedit shows} -constraints {
++    textinput
++} -setup {
++    toplevel .top
++    entry .top.e
++    pack .top.e
++    focus -force .top.e
++    update
++} -body {
++    imeRun .top.e {focus {preedit ab} done}
++    destroy .top
++    # No target: the strings go nowhere, and nothing fails.
++    testwaylandtextinput . preedit cd
++    testwaylandtextinput . commit ef
++    testwaylandtextinput . done
++    update
++    winfo exists .top
++} -result 0
++
++test waylandTextInput-1.6 {a change of the focus toplevel removes the preedit of the old one} -constraints {
++    textinput
++} -setup {
++    toplevel .top
++    entry .top.e
++    entry .e
++    pack .top.e
++    pack .e
++    focus -force .e
++    update
++} -body {
++    imeRun .e {focus {preedit ab} done}
++    set log [imeRun .e [list [list focus]]]
++    testwaylandtextinput .top focus
++    update
++    list [.e get] [lindex $::imeLog end]
++} -cleanup {
++    testwaylandtextinput .top unfocus
++    destroy .top .e
++} -result {{} TkClearIMEMarkedText}
++
++test waylandTextInput-2.1 {testwaylandtextinput: bad op} -constraints {
++    textinput
++} -body {
++    testwaylandtextinput . bogus
++} -returnCodes error -result {bad op "bogus": must be commit, done, focus, leave, preedit, or unfocus}
++
++rename imeRun {}
 +cleanupTests
 +return
 diff --git a/wayland/tkWaylandCursor.c b/wayland/tkWaylandCursor.c
@@ -503,35 +1903,177 @@ index 38aabf44a..dc433c716 100644
  
      } else {
          /* Final attempt: try XCursor theme lookup by name (e.g. "left_ptr"
+diff --git a/wayland/tkWaylandDisplay.c b/wayland/tkWaylandDisplay.c
+index b92ac97b9..01bd5584e 100644
+--- a/wayland/tkWaylandDisplay.c
++++ b/wayland/tkWaylandDisplay.c
+@@ -1326,6 +1326,73 @@ static const struct wl_keyboard_listener keyboardListener = {
+     KeyboardRepeatInfo
+ };
+ 
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWlTestKeyboard --
++ *
++ *	The test command "testwaylandkeyboard": calls the handlers of the
++ *	keyboard events as if the compositor sent them.  OP is "enter" (the
++ *	toplevel of TKWIN gets the keyboard), "leave", "press" or "release"
++ *	(the key with the evdev code A), "repeat" (the repeat rate A per
++ *	second and the delay B in milliseconds), or "state".
++ *
++ * Results:
++ *	For "repeat", the old rate and delay.  For "state", 1 when a key
++ *	repeats, then the number of keys down.  Else an empty object.  NULL
++ *	for an unknown OP, or a TKWIN with no Wayland window.
++ *
++ * Side effects:
++ *	The effects of the event.
++ *
++ *----------------------------------------------------------------------
++ */
++
++Tcl_Obj *
++TkWlTestKeyboard(
++    Tk_Window tkwin,
++    const char *op,
++    int a,
++    int b)
++{
++    Tcl_Obj *elem[2];
++
++    if (strcmp(op, "enter") == 0) {
++	TkWlWindow *win;
++
++	while (!Tk_IsTopLevel(tkwin) && Tk_Parent(tkwin) != NULL) {
++	    tkwin = Tk_Parent(tkwin);
++	}
++	win = TkWaylandGetWlWindow((TkWindow *) tkwin);
++	if (win == NULL) {
++	    return NULL;
++	}
++	seat.keyboardWin = win;
++	seat.keyboardLeft = NULL;
++	if (win->callbacks && win->callbacks->focus) {
++	    win->callbacks->focus(win, 1);
++	}
++    } else if (strcmp(op, "leave") == 0) {
++	KeyboardLeave(NULL, NULL, 0, NULL);
++    } else if (strcmp(op, "press") == 0 || strcmp(op, "release") == 0) {
++	KeyboardKey(NULL, NULL, seat.lastSerial, 0, (uint32_t) a,
++		op[0] == 'p' ? WL_KEYBOARD_KEY_STATE_PRESSED
++		: WL_KEYBOARD_KEY_STATE_RELEASED);
++    } else if (strcmp(op, "repeat") == 0) {
++	elem[0] = Tcl_NewWideIntObj(seat.repeatRate);
++	elem[1] = Tcl_NewWideIntObj(seat.repeatDelay);
++	KeyboardRepeatInfo(NULL, NULL, a, b);
++	return Tcl_NewListObj(2, elem);
++    } else if (strcmp(op, "state") == 0) {
++	elem[0] = Tcl_NewWideIntObj(seat.repeatTimer != NULL);
++	elem[1] = Tcl_NewWideIntObj(seat.keysDown);
++	return Tcl_NewListObj(2, elem);
++    } else {
++	return NULL;
++    }
++    return Tcl_NewObj();
++}
++
+ /*
+  *----------------------------------------------------------------------
+  *
 diff --git a/wayland/tkWaylandGC.c b/wayland/tkWaylandGC.c
-index 8cf211212..35d98be3a 100644
+index 8cf211212..e5329d51f 100644
 --- a/wayland/tkWaylandGC.c
 +++ b/wayland/tkWaylandGC.c
-@@ -453,6 +453,19 @@ TkWaylandGetScreenSize(
- 		break;
- 	    }
+@@ -374,8 +374,7 @@ static const struct wl_registry_listener outputRegistryListener = {
+  *	logical coordinates of the compositor.
+  *
+  *	If mmWidthPtr is not NULL, also compute the size of the screen in
+- *	millimeters, as if all of it had the resolution of the largest output,
+- *	so that [tk scaling] is right on that output.
++ *	millimeters at 96 logical pixels per inch.
+  *
+  * Results:
+  *	1 and the geometry in *xPtr, *yPtr, *widthPtr, *heightPtr (and the size
+@@ -394,7 +393,6 @@ TkWaylandGetScreenSize(
+     int *widthPtr, int *heightPtr,
+     int *mmWidthPtr, int *mmHeightPtr)
+ {
+-    TkWaylandOutput *largest = NULL;
+     int i, x0 = 0, y0 = 0, x1 = 0, y1 = 0, found = 0;
+ 
+     if (!outputInfo.initialized) {
+@@ -425,10 +423,6 @@ TkWaylandGetScreenSize(
+ 	if (!found || outPtr->y + outPtr->height > y1) {
+ 	    y1 = outPtr->y + outPtr->height;
  	}
+-	if (largest == NULL || (long)outPtr->width * outPtr->height
+-		> (long)largest->width * largest->height) {
+-	    largest = outPtr;
+-	}
+ 	found = 1;
+     }
+     if (!found) {
+@@ -440,26 +434,17 @@ TkWaylandGetScreenSize(
+     *heightPtr = y1 - y0;
+ 
+     if (mmWidthPtr != NULL) {
+-	int mmW = 0, mmH = 0, count;
+-	TkWlOutput **monitors = TkWlGetMonitors(&count);
+-
+-	/* wl_output gives the physical size of the outputs. */
+-	for (i = 0; i < count; i++) {
+-	    const char *name = TkWlGetMonitorName(monitors[i]);
+-
+-	    if (largest->name != NULL && name != NULL
+-		    && strcmp(largest->name, name) == 0) {
+-		TkWlGetMonitorPhysicalSize(monitors[i], &mmW, &mmH);
+-		break;
+-	    }
+-	}
+-	if (mmW <= 0 || mmH <= 0) {
+-	    /* Assume 96 logical pixels per inch. */
+-	    mmW = (int) (largest->width * 25.4 / 96.0 + 0.5);
+-	    mmH = (int) (largest->height * 25.4 / 96.0 + 0.5);
+-	}
+-	*mmWidthPtr = (int) ((double) mmW * *widthPtr / largest->width + 0.5);
+-	*mmHeightPtr = (int) ((double) mmH * *heightPtr / largest->height + 0.5);
 +	/*
-+	 * Some outputs give no size, or a size that is not physical: the
-+	 * headless output of weston gives one millimeter for each pixel.
-+	 * Use the physical size only if it gives 48 to 480 logical pixels
-+	 * per inch.
++	 * Tk measures in logical pixels, and the compositor scales them to
++	 * the pixels of each output.  So the size in millimeters gives 96
++	 * logical pixels per inch, and [tk scaling] is 96/72 at each scale
++	 * of the outputs.  The physical size of wl_output does not count
++	 * the scale, and some outputs give a size that is not physical (the
++	 * headless output of weston gives one millimeter for each pixel).
 +	 */
-+	if (mmW > 0 && mmH > 0) {
-+	    double dpi = largest->width * 25.4 / mmW;
 +
-+	    if (dpi < 48.0 || dpi > 480.0) {
-+		mmW = mmH = 0;
-+	    }
-+	}
- 	if (mmW <= 0 || mmH <= 0) {
- 	    /* Assume 96 logical pixels per inch. */
- 	    mmW = (int) (largest->width * 25.4 / 96.0 + 0.5);
++	*mmWidthPtr = (int) (*widthPtr * 25.4 / 96.0 + 0.5);
++	*mmHeightPtr = (int) (*heightPtr * 25.4 / 96.0 + 0.5);
+     }
+     return 1;
+ }
+@@ -555,7 +540,6 @@ TkpOpenDisplay(TCL_UNUSED(const char *)) /* displayName */
+     if (monitor) {
+ 	float scale;
+ 	TkWlGetMonitorContentScale(monitor, &scale, NULL);
+-	TkWlGetMonitorPhysicalSize(monitor, &width_mm, &height_mm);
+         const TkWlVidMode *mode = TkWlGetVideoMode(monitor);
+ 	int x, y;
+ 
+@@ -567,6 +551,8 @@ TkpOpenDisplay(TCL_UNUSED(const char *)) /* displayName */
+ 	     * scale. */
+ 	    width_px = (int) (float) mode->width / scale;
+ 	    height_px = (int) (float) mode->height / scale;
++	    width_mm = (int) (25.4 * width_px / 96.0 + 0.5);
++	    height_mm = (int) (25.4 * height_px / 96.0 + 0.5);
+ 	}
+     }
+     screen->width  = width_px;
 diff --git a/wayland/tkWaylandInt.h b/wayland/tkWaylandInt.h
-index 9751f30eb..92c8322c2 100644
+index bcfa68387..07c32985a 100644
 --- a/wayland/tkWaylandInt.h
 +++ b/wayland/tkWaylandInt.h
-@@ -777,6 +777,7 @@ MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
+@@ -778,10 +778,18 @@ MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
   */
  
  extern DLLEXPORT int	TkWlTestFdReuse(void);
@@ -539,3 +2081,284 @@ index 9751f30eb..92c8322c2 100644
  extern DLLEXPORT int	TkWlTestKey(Tk_Window tkwin, int code, int mods);
  extern DLLEXPORT int	TkWlTestScale(Tk_Window tkwin, int scale120);
  MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
+ MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
++extern DLLEXPORT Tcl_Obj *TkWlTestKeyboard(Tk_Window tkwin, const char *op,
++			    int a, int b);
++extern DLLEXPORT Tcl_Obj *TkWlTestMenus(int done);
++extern DLLEXPORT int	TkWlTestMenubar(Tk_Window tkwin, const char *op,
++			    int x, int y);
++extern DLLEXPORT int TkWlTestTextInput(Tk_Window tkwin, const char *op,
++			    const char *arg);
+ MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int keyMods);
+ MODULE_SCOPE void  TkWaylandStoreText(TkWindow *winPtr, unsigned int codepoint);
+ char* TkWaylandGetStoredText(TkWindow *winPtr);
+@@ -832,12 +840,12 @@ MODULE_SCOPE TkWaylandPopup *TkWaylandXdgPopupCreate(
+ MODULE_SCOPE void TkWaylandPopupSetDoneProc(TkWaylandPopup *popup,
+     void (*proc)(void *clientData), void *clientData);
+ MODULE_SCOPE int TkWaylandPopupIsXdg(TkWaylandPopup *popup);
++MODULE_SCOPE int TkWaylandPopupIsShown(TkWaylandPopup *popup);
+ MODULE_SCOPE void TkWaylandPopupGetRequest(TkWaylandPopup *popup,
+     int *xOut, int *yOut);
+ 
+ /* Destroy a popup. */
+ MODULE_SCOPE void TkWaylandPopupDestroy(TkWaylandPopup *popup);
+-MODULE_SCOPE int TkWaylandPopupIsShown(TkWaylandPopup *popup);
+ 
+ /* Reconfigure a subsurface (move/resize). */
+ MODULE_SCOPE void TkWaylandSubsurfaceReconfigure(
+diff --git a/wayland/tkWaylandKey.c b/wayland/tkWaylandKey.c
+index c0103cfe6..b977597c8 100644
+--- a/wayland/tkWaylandKey.c
++++ b/wayland/tkWaylandKey.c
+@@ -3248,14 +3248,11 @@ TextInputDestroyProc(
+  * ----------------------------------------------------------------------------
+  */
+ 
+-void
+-TkWaylandTextInputFocus(
+-    Tk_Window tkwin,		/* The toplevel. */
++static void
++TextInputSetFocus(
++    Tk_Window tkwin,
+     int focused)
+ {
+-    if (!textInput.textInput) {
+-	return;
+-    }
+     if (focused) {
+ 	if (textInput.toplevel == tkwin) {
+ 	    return;
+@@ -3276,6 +3273,64 @@ TkWaylandTextInputFocus(
+     }
+ }
+ 
++void
++TkWaylandTextInputFocus(
++    Tk_Window tkwin,		/* The toplevel. */
++    int focused)
++{
++    if (textInput.textInput) {
++	TextInputSetFocus(tkwin, focused);
++    }
++}
++
++/*
++ * ----------------------------------------------------------------------------
++ * TkWlTestTextInput --
++ *
++ *         The test command "testwaylandtextinput": calls the handlers of the
++ *         text-input events as if the compositor sent them, with no
++ *         zwp_text_input_v3 object.  OP is "focus" or "unfocus" (the
++ *         toplevel of TKWIN gets or loses the keyboard focus), "preedit"
++ *         or "commit" (with the string ARG), "done", or "leave".
++ *
++ * Results:
++ *         1, or 0 for an unknown OP.
++ *
++ * Side effects:
++ *         The effects of the event.
++ * ----------------------------------------------------------------------------
++ */
++
++int
++TkWlTestTextInput(
++    Tk_Window tkwin,
++    const char *op,
++    const char *arg)
++{
++    Tk_Window toplevel = tkwin;
++
++    while (toplevel && !Tk_IsTopLevel(toplevel)) {
++	toplevel = Tk_Parent(toplevel);
++    }
++    if (strcmp(op, "focus") == 0 || strcmp(op, "unfocus") == 0) {
++	if (toplevel == NULL) {
++	    return 0;
++	}
++	TextInputSetFocus(toplevel, op[0] == 'f');
++    } else if (strcmp(op, "preedit") == 0) {
++	TextInputPreeditString(NULL, NULL, arg, 0, 0);
++    } else if (strcmp(op, "commit") == 0) {
++	TextInputCommitString(NULL, NULL, arg);
++    } else if (strcmp(op, "done") == 0) {
++	TextInputDone(NULL, NULL, 0);
++    } else if (strcmp(op, "leave") == 0) {
++	TextInputLeave(NULL, NULL, NULL);
++    } else {
++	return 0;
++    }
++    return 1;
++}
++
+ /*
+  * ----------------------------------------------------------------------------
+  * TextInputSetCursor --
+diff --git a/wayland/tkWaylandMenu.c b/wayland/tkWaylandMenu.c
+index 12442904e..a63ea0eaa 100644
+--- a/wayland/tkWaylandMenu.c
++++ b/wayland/tkWaylandMenu.c
+@@ -242,6 +242,7 @@ typedef struct {
+ static MenuStackEntry menuStack[TK_WAYLAND_MENU_STACK_MAX];
+ static int            menuStackDepth = 0;
+ static int menuDismissedByClick = 0;
++static int menuPostCount = 0;	/* The number of posts, for the tests. */
+ 
+ /*
+  * Toplevel that held real Tk focus before F10/Alt handed it to the
+@@ -4211,6 +4212,94 @@ MenuPopupDone(
+     }
+ }
+ 
++/*
++ *---------------------------------------------------------------------------
++ *
++ * TkWlTestMenus --
++ *
++ *     The test command "testwaylandmenus": gives the posted menus, from
++ *     the bottom of the stack up.  With DONE set, it first acts as if the
++ *     compositor closed the menu popups (popup_done).
++ *
++ * Results:
++ *     A list with one element for each posted menu: its path name, the
++ *     place of its popup in the toplevel surface (x y), and 1 for an xdg
++ *     popup or 0 for a subsurface.
++ *
++ * Side effects:
++ *     With DONE, the menus are unposted at idle time.
++ *
++ *---------------------------------------------------------------------------
++ */
++
++Tcl_Obj *
++TkWlTestMenus(
++    int done)
++{
++    Tcl_Obj *listPtr = Tcl_NewListObj(0, NULL);
++    int i;
++
++    if (done) {
++        MenuPopupDone(NULL);
++    }
++    for (i = 0; i < menuStackDepth; i++) {
++        Tcl_Obj *elem[4];
++        int x = menuStack[i].x, y = menuStack[i].y;
++
++        if (menuStack[i].menuPtr == NULL
++                || menuStack[i].menuPtr->tkwin == NULL) {
++            continue;
++        }
++        if (menuStack[i].popup) {
++            TkWaylandPopupGetPosition(menuStack[i].popup, &x, &y);
++        }
++        elem[0] = Tcl_NewStringObj(Tk_PathName(menuStack[i].menuPtr->tkwin),
++                TCL_INDEX_NONE);
++        elem[1] = Tcl_NewWideIntObj(x);
++        elem[2] = Tcl_NewWideIntObj(y);
++        elem[3] = Tcl_NewWideIntObj(TkWaylandPopupIsXdg(menuStack[i].popup));
++        Tcl_ListObjAppendElement(NULL, listPtr, Tcl_NewListObj(4, elem));
++    }
++    return listPtr;
++}
++
++/*
++ *---------------------------------------------------------------------------
++ *
++ * TkWlTestMenubar --
++ *
++ *     The test command "testwaylandmenus menubar": acts as if the pointer
++ *     pressed button 1 (OP "click") or moved (OP "motion") at X Y in the
++ *     menubar of the toplevel of TKWIN.
++ *
++ * Results:
++ *     The number of menus posted since the start of the process.
++ *
++ * Side effects:
++ *     Can post and unpost menus.
++ *
++ *---------------------------------------------------------------------------
++ */
++
++int
++TkWlTestMenubar(
++    Tk_Window tkwin,
++    const char *op,
++    int x, int y)
++{
++    TkWindow *winPtr = (TkWindow *) tkwin;
++
++    while (winPtr != NULL && !Tk_IsTopLevel(winPtr)) {
++        winPtr = winPtr->parentPtr;
++    }
++    if (winPtr != NULL && strcmp(op, "click") == 0) {
++        TkWaylandMenubarHandleClick(winPtr, x, y, 1);
++    } else if (winPtr != NULL && strcmp(op, "motion") == 0) {
++        TkWaylandMenubarHandleMotion(winPtr, x, y);
++    }
++    return menuPostCount;
++}
++
+ /*
+  *---------------------------------------------------------------------------
+  *
+@@ -4280,6 +4369,26 @@ TkWaylandPostMenuAtAnchor(
+         return TCL_ERROR;
+     }
+ 
++    /*
++     * A root menu needs a mapped toplevel under it.  Before the toplevel
++     * of the menu maps, its surface has no role yet: a popup on it would
++     * be a subsurface of a surface that has no buffer, and Weston aborts
++     * on that.  The menu then stays unposted, as if the user closed it.
++     */
++
++    if (isRoot) {
++        Tk_Window owner = Tk_Parent(menuPtr->tkwin);
++
++        while (owner != NULL && !Tk_IsTopLevel(owner)) {
++            owner = Tk_Parent(owner);
++        }
++        if (owner != NULL && !Tk_IsMapped(owner)) {
++            DEBUG_LOG("TkWaylandPostMenuAtAnchor: %s is not mapped",
++                    Tk_PathName(owner));
++            return TCL_OK;
++        }
++    }
++
+     postX = anchorX;
+     postY = anchorY + anchorH;
+ 
+@@ -4397,26 +4506,6 @@ TkWaylandPostMenuAtAnchor(
+     if (!popup) {
+         Tcl_SetObjResult(interp, Tcl_NewStringObj(
+             "TkWaylandPostMenuAtAnchor: could not create subsurface", -1));
+-    /*
+-     * A root menu needs a mapped toplevel under it.  Before the toplevel
+-     * of the menu maps, its surface has no role yet: a popup on it would
+-     * be a subsurface of a surface that has no buffer, and Weston aborts
+-     * on that.  The menu then stays unposted, as if the user closed it.
+-     */
+-
+-    if (isRoot) {
+-        Tk_Window owner = Tk_Parent(menuPtr->tkwin);
+-
+-        while (owner != NULL && !Tk_IsTopLevel(owner)) {
+-            owner = Tk_Parent(owner);
+-        }
+-        if (owner != NULL && !Tk_IsMapped(owner)) {
+-            DEBUG_LOG("TkWaylandPostMenuAtAnchor: %s is not mapped",
+-                    Tk_PathName(owner));
+-            return TCL_OK;
+-        }
+-    }
+-
+         return TCL_ERROR;
+     }
+ 
+@@ -4437,6 +4526,7 @@ TkWaylandPostMenuAtAnchor(
+ 
+     Tk_MoveResizeWindow(menuPtr->tkwin, postX, postY, popupW, popupH);
+ 
++    menuPostCount++;
+     MenuStackEntry *entry = &menuStack[menuStackDepth++];
+     entry->menuPtr = menuPtr;
+     entry->popup   = popup;

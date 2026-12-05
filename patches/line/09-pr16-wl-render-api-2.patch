@@ -577,7 +577,7 @@ index b68d24432..0be2c1e22 100644
  
  /*
 diff --git a/wayland/tkWaylandDraw.c b/wayland/tkWaylandDraw.c
-index b1d50a606..795694537 100644
+index db6401361..88629daf9 100644
 --- a/wayland/tkWaylandDraw.c
 +++ b/wayland/tkWaylandDraw.c
 @@ -16,8 +16,6 @@
@@ -625,7 +625,7 @@ index b1d50a606..795694537 100644
   *	caps and joins apply per dash.  LineDoubleDash first strokes the
   *	"off" runs in the GC background.  Stipples still apply, since
   *	StippleStroke only changes the paint.
-@@ -2017,7 +2015,7 @@ TkpDrawFrameEx(
+@@ -2034,7 +2032,7 @@ TkpDrawFrameEx(
   *
   *	Helper for ScrollAddObscuredDamage.  obsPtr is a mapped window that
   *	lies above the scrolled window in the stacking order.  The blit in
@@ -634,7 +634,7 @@ index b1d50a606..795694537 100644
   *	obsPtr's pixels, so (1) the source area hidden under obsPtr has no
   *	valid content to move and its destination must be redrawn (what
   *	GraphicsExpose reports on X11), and (2) the destination area under
-@@ -2140,7 +2138,7 @@ ScrollAddObscuredDamage(
+@@ -2157,7 +2155,7 @@ ScrollAddObscuredDamage(
   * TkScrollWindow --
   *
   *	Scroll a rectangular area of a window by copying the pixel
@@ -643,7 +643,7 @@ index b1d50a606..795694537 100644
   *	reporting the newly-revealed strip as the damage region so Tk's
   *	generic display code redraws only that area.
   *
-@@ -2173,11 +2171,9 @@ TkScrollWindow(
+@@ -2190,11 +2188,9 @@ TkScrollWindow(
      XRectangle srcRect, dstRect;
      Region   coveredRgn;
      TkWlWindow *wlWindow;
@@ -657,7 +657,7 @@ index b1d50a606..795694537 100644
      float scale;
  
      if (width <= 0 || height <= 0 || (dx == 0 && dy == 0)) {
-@@ -2194,21 +2190,22 @@ TkScrollWindow(
+@@ -2211,21 +2207,22 @@ TkScrollWindow(
          winPtr = winPtr->parentPtr;
      }
  
@@ -686,7 +686,7 @@ index b1d50a606..795694537 100644
       */
      fbX0 = (int)lroundf((offX + x) * scale);
      fbY0 = (int)lroundf((offY + y) * scale);
-@@ -2220,73 +2217,11 @@ TkScrollWindow(
+@@ -2237,73 +2234,11 @@ TkScrollWindow(
      fbDy = (int)lroundf((offY + y + dy) * scale) - fbY0;
  
      /*
@@ -696,9 +696,7 @@ index b1d50a606..795694537 100644
 -     * round-trip through a same-size scratch texture -- same
 -     * read-FBO/draw-FBO blit renderFBO() already uses, just targeting
 -     * an offscreen FBO instead of the default framebuffer.
-+     * Move the pixels within the toplevel's backing store.  The source
-+     * and the destination normally overlap; the device handles that.
-      */
+-     */
 -    {
 -        TkWindow *topPtr = winPtr;
 -        while (!Tk_IsTopLevel(topPtr)) topPtr = topPtr->parentPtr;
@@ -739,7 +737,9 @@ index b1d50a606..795694537 100644
 -     * GL and gets none of that, so do it by hand for the two touches
 -     * to the real backing store (the scratch texture has no such
 -     * convention to preserve, so it's left alone).
--     */
++     * Move the pixels within the toplevel's backing store.  The source
++     * and the destination normally overlap; the device handles that.
+      */
 -    srcGLY0 = winFbHeight - fbY1;
 -    srcGLY1 = winFbHeight - fbY0;
 -    dstGLY0 = winFbHeight - (fbY1 + fbDy);
@@ -764,7 +764,7 @@ index b1d50a606..795694537 100644
  
      /*
       * This changes the backing store outside the normal
-@@ -2297,7 +2232,6 @@ TkScrollWindow(
+@@ -2314,7 +2249,6 @@ TkScrollWindow(
       * of the copy.
       */
      {
@@ -1653,49 +1653,49 @@ index 9437ea886..51b7cc513 100644
 -TkWaylandLoadNamedFontIntoContext(
 -    NVGcontext *vg,
 -    const char *tkFontName)   /* e.g. "TkMenuFont", "TkDefaultFont", "sans" */
+-{
+-    if (!vg || !tkFontName) return -1;
 +#define NAMED_FONT_MAX 4
-+
+ 
+-    TkFontAttributes fa;
+-    TkInitFontAttributes(&fa);
+-    fa.family = Tk_GetUid(tkFontName);
+-    fa.size   = -12.0;   /* reasonable default */
 +static struct {
 +    const char *name;		/* A Tk_Uid. */
 +    TkFont *fontPtr;
 +} namedFonts[NAMED_FONT_MAX];
 +static int numNamedFonts = 0;
-+
+ 
+-    TkFont *tkfont = TkpGetFontFromAttributes(NULL, NULL, &fa);
+-    if (!tkfont) return -1;
 +static void
 +FreeNamedFonts(
 +    TCL_UNUSED(void *))
- {
--    if (!vg || !tkFontName) return -1;
++{
 +    int i;
  
+-    WaylandFont *fontPtr = (WaylandFont *)tkfont;
+-    int id = EnsureNvgFont(fontPtr, vg);
 +    for (i = 0; i < numNamedFonts; i++) {
 +	TkpDeleteFont(namedFonts[i].fontPtr);
 +	Tcl_Free(namedFonts[i].fontPtr);
 +    }
 +    numNamedFonts = 0;
 +}
-+
+ 
+-    /* Don't delete the font — it's cached by Tk. */
+-    return id;
 +int
 +TkWaylandLoadNamedFontIntoContext(
 +    TkWlRenderer *vg,
 +    const char *tkFontName)	/* For example "TkMenuFont" or "sans". */
 +{
-     TkFontAttributes fa;
--    TkInitFontAttributes(&fa);
--    fa.family = Tk_GetUid(tkFontName);
--    fa.size   = -12.0;   /* reasonable default */
++    TkFontAttributes fa;
 +    TkFont *tkfont = NULL;
 +    Tk_Uid name;
 +    int i;
- 
--    TkFont *tkfont = TkpGetFontFromAttributes(NULL, NULL, &fa);
--    if (!tkfont) return -1;
--
--    WaylandFont *fontPtr = (WaylandFont *)tkfont;
--    int id = EnsureNvgFont(fontPtr, vg);
--
--    /* Don't delete the font — it's cached by Tk. */
--    return id;
++
 +    if (!vg || !tkFontName) {
 +	return -1;
 +    }
@@ -2148,12 +2148,12 @@ index 65dfc4730..bd0ff0857 100644
  
 -    if (!wlWindow || !fb || fbW <= 0 || fbH <= 0) {
 +    if (!wlWindow || !target || fbW <= 0 || fbH <= 0) {
-         return 0;
-     }
-+    infoPtr = (TkWlInfo *) TkWlGetWindowUserPointer(wlWindow);
-+    if (!infoPtr || !infoPtr->r) {
 +        return 0;
 +    }
++    infoPtr = (TkWlInfo *) TkWlGetWindowUserPointer(wlWindow);
++    if (!infoPtr || !infoPtr->r) {
+         return 0;
+     }
 +    if (fbW > target->width) fbW = target->width;
 +    if (fbH > target->height) fbH = target->height;
      *wlWindowPtr = wlWindow;
@@ -2603,15 +2603,15 @@ index 5f90bbf60..2fe0f2bb4 100644
   * ----------------------------------------------------------------------
   *
 - * SwapBuffersWithDamage --
-+ * PresentWithDamage --
-  *
+- *
 - *      Swaps the buffers of a window, and tells the compositor which parts
 - *      of the window changed, with eglSwapBuffersWithDamageKHR (or the EXT
 - *      form) if EGL has it.  The back buffer has the full backing store, so
 - *      the damage only limits what the compositor draws again.  With no
 - *      recorded damage, or with no such EGL function, the whole window is
 - *      damaged, as TkWlSwapBuffers does.
-- *
++ * PresentWithDamage --
+  *
 - *      EGL rectangles are in framebuffer pixels, with the origin at the
 - *      bottom left.
 - *
@@ -2715,6 +2715,15 @@ index 5f90bbf60..2fe0f2bb4 100644
  	for (i = 0; i < infoPtr->damageCount; i++) {
 -	    fprintf(stderr, " %d,%d,%d,%d", rects[4 * i], rects[4 * i + 1],
 -		    rects[4 * i + 2], rects[4 * i + 3]);
+-	}
+-	fprintf(stderr, "\n");
+-    }
+-    if (swapWithDamage(eglDisplay, eglSurface, rects,
+-	    infoPtr->damageCount)) {
+-	TkWlNoteCommit(wlWindow);
+-    } else {
+-	if (debug) {
+-	    fprintf(stderr, "tkWaylandDamage: %dx%d full failed\n", fbW, fbH);
 +	    XRectangle *r = &infoPtr->damage[i];
 +	    int x0 = (int) floorf(r->x * scale);
 +	    int y0 = (int) floorf(r->y * scale);
@@ -2728,15 +2737,6 @@ index 5f90bbf60..2fe0f2bb4 100644
 +	    rects[i].w = (float) (x1 > x0 ? x1 - x0 : 0);
 +	    rects[i].h = (float) (y1 > y0 ? y1 - y0 : 0);
  	}
--	fprintf(stderr, "\n");
--    }
--    if (swapWithDamage(eglDisplay, eglSurface, rects,
--	    infoPtr->damageCount)) {
--	TkWlNoteCommit(wlWindow);
--    } else {
--	if (debug) {
--	    fprintf(stderr, "tkWaylandDamage: %dx%d full failed\n", fbW, fbH);
--	}
 -	TkWlSwapBuffers(wlWindow);
 +	count = infoPtr->damageCount;
      }
@@ -3441,21 +3441,17 @@ index 5f90bbf60..2fe0f2bb4 100644
   *----------------------------------------------------------------------
   *
 - * TkWaylandXColorToNVG --
-+ * TkWaylandXColorToColor, TkWaylandPixelToColor --
-  *
+- *
 - *	Convert an XColor structure to an NVGcolor.
-+ *	Convert an XColor structure or a 24-bit RGB pixel value to a color
-+ *	of the renderer.
-  *
-  * Results:
+- *
+- * Results:
 - *	Returns an NVGcolor value.
-+ *	Returns a TkWlColor value.
-  *
-  * Side effects:
-  *	None.
-  *
-  *----------------------------------------------------------------------
-  */
+- *
+- * Side effects:
+- *	None.
+- *
+- *----------------------------------------------------------------------
+- */
 -
 -MODULE_SCOPE NVGcolor
 -TkWaylandXColorToNVG(XColor *xcolor)
@@ -3468,17 +3464,21 @@ index 5f90bbf60..2fe0f2bb4 100644
 - *----------------------------------------------------------------------
 - *
 - * TkWaylandPixelToNVG --
-- *
++ * TkWaylandXColorToColor, TkWaylandPixelToColor --
+  *
 - *	Convert a 24-bit RGB pixel value to an NVGcolor.
-- *
-- * Results:
++ *	Convert an XColor structure or a 24-bit RGB pixel value to a color
++ *	of the renderer.
+  *
+  * Results:
 - *	Returns an NVGcolor value.
-- *
-- * Side effects:
-- *	None.
-- *
-- *----------------------------------------------------------------------
-- */
++ *	Returns a TkWlColor value.
+  *
+  * Side effects:
+  *	None.
+  *
+  *----------------------------------------------------------------------
+  */
 -
 -MODULE_SCOPE NVGcolor
 -TkWaylandPixelToNVG(unsigned long pixel)
@@ -3772,7 +3772,7 @@ index 12d4a4732..157b52256 100644
  MODULE_SCOPE void         TkWaylandPopupEndDraw(TkWaylandPopup *popup);
  MODULE_SCOPE void         TkWaylandPopupDrawBorderWithShadow(TkWaylandPopup *popup);
 diff --git a/wayland/tkWaylandMenu.c b/wayland/tkWaylandMenu.c
-index 2a3b8b087..db5d29e08 100644
+index ce6dcead9..c7b66f693 100644
 --- a/wayland/tkWaylandMenu.c
 +++ b/wayland/tkWaylandMenu.c
 @@ -109,23 +109,23 @@ MenuIndicatorSize(int isCheck, int entryHeight)
@@ -4700,7 +4700,7 @@ index 2a3b8b087..db5d29e08 100644
          }
      }
  }
-@@ -4031,9 +4033,9 @@ MenuDrawIntoPopup(
+@@ -4051,9 +4053,9 @@ MenuDrawIntoPopup(
          return;
      }
  
@@ -4713,7 +4713,7 @@ index 2a3b8b087..db5d29e08 100644
          TkWaylandPopupEndDraw(popup);
          return;
      }
-@@ -4046,24 +4048,24 @@ MenuDrawIntoPopup(
+@@ -4066,24 +4068,24 @@ MenuDrawIntoPopup(
          Tk_GetFontMetrics(menuFont, &menuMetrics);
  
          WaylandFont *fontPtr = (WaylandFont *)menuFont;
@@ -4745,7 +4745,7 @@ index 2a3b8b087..db5d29e08 100644
              menuMetrics.linespace = 14;
              menuMetrics.ascent = 11;
              menuMetrics.descent = 3;
-@@ -4074,7 +4076,7 @@ MenuDrawIntoPopup(
+@@ -4094,7 +4096,7 @@ MenuDrawIntoPopup(
          }
      }
  
@@ -4754,7 +4754,7 @@ index 2a3b8b087..db5d29e08 100644
  
      /* Draw background using real Tk configuration. */
      Tk_3DBorder bgBorder = NULL;
-@@ -4085,19 +4087,19 @@ MenuDrawIntoPopup(
+@@ -4105,19 +4107,19 @@ MenuDrawIntoPopup(
          bgBorder = Tk_Get3DBorder(menuPtr->interp, menuPtr->tkwin, Tk_GetUid("Menu"));
      }
  
@@ -4781,7 +4781,7 @@ index 2a3b8b087..db5d29e08 100644
  
      /*
       * Look up this menu's scroll state (if any) on the menu stack. Entries
-@@ -4111,10 +4113,10 @@ MenuDrawIntoPopup(
+@@ -4131,10 +4133,10 @@ MenuDrawIntoPopup(
      MenuStackEntry *stackEntry = (menuLevel >= 0) ? &menuStack[menuLevel] : NULL;
      int scrollOffset = stackEntry ? stackEntry->scrollOffset : 0;
  
@@ -4795,7 +4795,7 @@ index 2a3b8b087..db5d29e08 100644
      }
  
      Drawable d = None;
-@@ -4132,11 +4134,11 @@ MenuDrawIntoPopup(
+@@ -4152,11 +4154,11 @@ MenuDrawIntoPopup(
                  Tk_GetFontMetrics(entryFont, &entryMetrics);
                  fmPtr = &entryMetrics;
                  WaylandFont *fontPtr = (WaylandFont *)entryFont;
@@ -4810,7 +4810,7 @@ index 2a3b8b087..db5d29e08 100644
                  }
              } else {
                  entryFont = menuFont;
-@@ -4151,10 +4153,10 @@ MenuDrawIntoPopup(
+@@ -4171,10 +4173,10 @@ MenuDrawIntoPopup(
      }
  
      /* Pop the scissor/translate before drawing viewport-fixed overlays. */
@@ -4823,7 +4823,7 @@ index 2a3b8b087..db5d29e08 100644
      }
  
      /*
-@@ -4170,12 +4172,12 @@ MenuDrawIntoPopup(
+@@ -4190,12 +4192,12 @@ MenuDrawIntoPopup(
       * edges regardless of any entry-geometry margin quirks.
       */
      if (isMenubar) {
@@ -4842,7 +4842,7 @@ index 2a3b8b087..db5d29e08 100644
      } else {
          TkWaylandPopupDrawBorderWithShadow(popup);
      }
-@@ -4212,8 +4214,8 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
+@@ -4232,8 +4234,8 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
          return;
      }
  
@@ -4853,7 +4853,7 @@ index 2a3b8b087..db5d29e08 100644
          TkWaylandPopupEndDraw(popup);
          return;
      }
-@@ -4229,13 +4231,13 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
+@@ -4249,13 +4251,13 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
       * resolution now happens inside TkpDrawMenuEntry, mirroring the
       * dropdown/popup entry drawing path).
       */
@@ -4869,7 +4869,7 @@ index 2a3b8b087..db5d29e08 100644
          }
      }
  
-@@ -4243,10 +4245,10 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
+@@ -4263,10 +4265,10 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
      int menuW, menuH;
      TkWaylandPopupGetSize(popup, &menuW, &menuH);
  
@@ -4884,7 +4884,7 @@ index 2a3b8b087..db5d29e08 100644
  
      /*
       * Draw each entry via the shared entry-drawing path so menubar
-@@ -4280,12 +4282,12 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
+@@ -4300,12 +4302,12 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
      }
  
      /* Draw bottom separator line. */
@@ -4999,18 +4999,18 @@ index 7d710c8c0..62bf2d285 100644
 -			    0, height - ch, cw, height,
 -			    GL_COLOR_BUFFER_BIT, GL_NEAREST);
 -		    nvgluBindFramebuffer(newFb);
-+		    TkWlRCopyTarget(r, oldTarget, 0, 0, cw, ch,
-+			    newTarget, 0, 0);
- 		}
+-		}
 -		if (scissor) {
 -		    glEnable(GL_SCISSOR_TEST);
-+		if (oldTarget) {
-+		    TkWlRDeleteTarget(r, oldTarget);
++		    TkWlRCopyTarget(r, oldTarget, 0, 0, cw, ch,
++			    newTarget, 0, 0);
  		}
 -
 -		if (oldFb) {
 -		    nvgluDeleteFramebuffer(oldFb);
--		}
++		if (oldTarget) {
++		    TkWlRDeleteTarget(r, oldTarget);
+ 		}
 -		winPtr->privatePtr->fb = newFb;
 +		winPtr->privatePtr->target = newTarget;
  		DEBUG_LOG("TkWaylandFramebufferSizeCallback: "
@@ -5126,26 +5126,63 @@ index 9b3ffdf62..173cb4c03 100644
 -        glDeleteTextures(1, &renderer->texture);
 -        renderer->fbo = 0;
 -        renderer->texture = 0;
-+    renderer->vg = TkWlCreateRenderer(popupGlobals.mainWindow,
-+            TKWL_STENCIL_STROKES | TKWL_DEBUG);
-+    if (renderer->vg) {
-+        renderer->target = TkWlRCreateTarget(renderer->vg, width, height);
-+    }
-+    if (!renderer->target) {
-+        DEBUG_LOG("TkWaylandPopupCreateRenderer: no target");
-+        if (renderer->vg) {
-+            TkWlDeleteRenderer(renderer->vg);
-+        }
-         free(renderer->pixels);
-         free(renderer);
-         return NULL;
-     }
+-        free(renderer->pixels);
+-        free(renderer);
+-        return NULL;
+-    }
 -
 -    /* Create a NanoVG context using the GLES3 backend. */
 -    renderer->vg = nvgCreateGLES3(NVG_STENCIL_STROKES | NVG_DEBUG);
 -    if (!renderer->vg) {
 -        DEBUG_LOG("TkWaylandPopupCreateRenderer: nvgCreateGLES3 failed, trying fallback");
 -        renderer->vg = nvgCreateGLES3(0);
+-    }
+-
++    renderer->vg = TkWlCreateRenderer(popupGlobals.mainWindow,
++            TKWL_STENCIL_STROKES | TKWL_DEBUG);
+     if (renderer->vg) {
+-        DEBUG_LOG("TkWaylandPopupCreateRenderer: NanoVG context %p created", (void*)renderer->vg);
+-
+-        /*
+-         * Load fonts using the Tk font system.
+-         * The fonts will be loaded on demand. Guard: during very early
+-         * startup Tk_MainWindow may not yet be mapped, so TkWaylandGetTkWindow
+-         * can return NULL and InitFont would have dereferenced NULL -> segv.
+-         * InitFont now handles NULL, but we also tolerate failure here.
+-         */
++        renderer->target = TkWlRCreateTarget(renderer->vg, width, height);
++    }
++    if (!renderer->target) {
++        DEBUG_LOG("TkWaylandPopupCreateRenderer: no target");
+         if (renderer->vg) {
+-            int fid;
+-            fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "sans");
+-            if (fid < 0) DEBUG_LOG("PopupCreateRenderer: sans load failed (expected if fonts missing)");
+-            fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "TkDefaultFont");
+-            fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "TkMenuFont");
++            TkWlDeleteRenderer(renderer->vg);
+         }
+-
+-        DEBUG_LOG("TkWaylandPopupCreateRenderer: fonts registered using Tk font system");
+-
+-        /* Initialize the FBO's contents to actual transparent. */
+-        glViewport(0, 0, width, height);
+-        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+-        glClear(GL_COLOR_BUFFER_BIT);
+-        nvgBeginFrame(renderer->vg, width, height, 1.0f);
+-        nvgEndFrame(renderer->vg);
+-    } else {
+-        DEBUG_LOG("TkWaylandPopupCreateRenderer: WARNING - no NanoVG context created");
++        free(renderer->pixels);
++        free(renderer);
++        return NULL;
+     }
+-
+-    /* Don't leave our FBO bound. */
+-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+-
+-    DEBUG_LOG("TkWaylandPopupCreateRenderer: renderer %p created (fbo=%u texture=%u)",
+-              (void*)renderer, (unsigned int)renderer->fbo, (unsigned int)renderer->texture);
 +    DEBUG_LOG("TkWaylandPopupCreateRenderer: renderer %p created", (void*)renderer->vg);
 +    /*
 +     * Load fonts using the Tk font system.
@@ -5161,43 +5198,7 @@ index 9b3ffdf62..173cb4c03 100644
 +        fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "TkDefaultFont");
 +        fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "TkMenuFont");
 +        (void) fid;
-     }
--
--    if (renderer->vg) {
--        DEBUG_LOG("TkWaylandPopupCreateRenderer: NanoVG context %p created", (void*)renderer->vg);
--
--        /*
--         * Load fonts using the Tk font system.
--         * The fonts will be loaded on demand. Guard: during very early
--         * startup Tk_MainWindow may not yet be mapped, so TkWaylandGetTkWindow
--         * can return NULL and InitFont would have dereferenced NULL -> segv.
--         * InitFont now handles NULL, but we also tolerate failure here.
--         */
--        if (renderer->vg) {
--            int fid;
--            fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "sans");
--            if (fid < 0) DEBUG_LOG("PopupCreateRenderer: sans load failed (expected if fonts missing)");
--            fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "TkDefaultFont");
--            fid = TkWaylandLoadNamedFontIntoContext(renderer->vg, "TkMenuFont");
--        }
--
--        DEBUG_LOG("TkWaylandPopupCreateRenderer: fonts registered using Tk font system");
--
--        /* Initialize the FBO's contents to actual transparent. */
--        glViewport(0, 0, width, height);
--        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
--        glClear(GL_COLOR_BUFFER_BIT);
--        nvgBeginFrame(renderer->vg, width, height, 1.0f);
--        nvgEndFrame(renderer->vg);
--    } else {
--        DEBUG_LOG("TkWaylandPopupCreateRenderer: WARNING - no NanoVG context created");
--    }
--
--    /* Don't leave our FBO bound. */
--    glBindFramebuffer(GL_FRAMEBUFFER, 0);
--
--    DEBUG_LOG("TkWaylandPopupCreateRenderer: renderer %p created (fbo=%u texture=%u)",
--              (void*)renderer, (unsigned int)renderer->fbo, (unsigned int)renderer->texture);
++    }
 +    DEBUG_LOG("TkWaylandPopupCreateRenderer: fonts registered using Tk font system");
 +    /* Initialize the target's contents to actual transparent. */
 +    TkWlRClearTarget(renderer->vg, renderer->target, TkWlRGBA(0, 0, 0, 0));

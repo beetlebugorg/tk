@@ -1,18 +1,38 @@
+diff --git a/generic/tkMenu.c b/generic/tkMenu.c
+index f3ce95929..48837cafb 100644
+--- a/generic/tkMenu.c
++++ b/generic/tkMenu.c
+@@ -974,6 +974,13 @@ MenuWidgetObjCmd(
+ 	    Tcl_WrongNumArgs(interp, 2, objv, NULL);
+ 	    goto error;
+ 	}
++#ifdef TK_USE_WAYLAND
++	/*
++	 * On Wayland, a posted menu is a popup surface, and its window is not
++	 * mapped: close the popup and the popups of its cascades.
++	 */
++	TkWaylandMenuUnpost(menuPtr);
++#endif
+ 	Tk_UnmapWindow(menuPtr->tkwin);
+ 	result = TkPostSubmenu(interp, menuPtr, NULL);
+ 	break;
 diff --git a/generic/tkMenu.h b/generic/tkMenu.h
-index c5ce1faee..028215296 100644
+index c5ce1faee..a04bb8403 100644
 --- a/generic/tkMenu.h
 +++ b/generic/tkMenu.h
-@@ -562,5 +562,8 @@ MODULE_SCOPE int	TkpPostMenu(Tcl_Interp *interp, TkMenu *menuPtr,
+@@ -562,5 +562,10 @@ MODULE_SCOPE int	TkpPostMenu(Tcl_Interp *interp, TkMenu *menuPtr,
  MODULE_SCOPE int	TkpPostTearoffMenu(Tcl_Interp *interp, TkMenu *menuPtr,
  			    int x, int y, Tcl_Size index);
  MODULE_SCOPE void	TkpSetWindowMenuBar(Tk_Window tkwin, TkMenu *menuPtr);
 +#ifdef TK_USE_WAYLAND
 +MODULE_SCOPE void	TkWaylandMenuEventuallyRedraw(TkMenu *menuPtr);
++MODULE_SCOPE int	TkWaylandMenuIsPosted(TkMenu *menuPtr);
++MODULE_SCOPE void	TkWaylandMenuUnpost(TkMenu *menuPtr);
 +#endif
  
  #endif /* _TKMENU */
 diff --git a/generic/tkMenuDraw.c b/generic/tkMenuDraw.c
-index 4dda51d26..ca002e263 100644
+index 4dda51d26..5f1f952f3 100644
 --- a/generic/tkMenuDraw.c
 +++ b/generic/tkMenuDraw.c
 @@ -507,6 +507,16 @@ TkEventuallyRedrawMenu(
@@ -32,6 +52,162 @@ index 4dda51d26..ca002e263 100644
      if (!Tk_IsMapped(menuPtr->tkwin)
  	    || (menuPtr->menuFlags & REDRAW_PENDING)) {
  	return;
+@@ -1174,8 +1184,12 @@ TkPostSubmenu(
+ 	}
+     }
+ 
+-    if ((mePtr != NULL) && (mePtr->namePtr != NULL)
+-	    && Tk_IsMapped(menuPtr->tkwin)) {
++#ifdef TK_USE_WAYLAND
++#   define MenuShown(m) (Tk_IsMapped((m)->tkwin) || TkWaylandMenuIsPosted(m))
++#else
++#   define MenuShown(m) Tk_IsMapped((m)->tkwin)
++#endif
++    if ((mePtr != NULL) && (mePtr->namePtr != NULL) && MenuShown(menuPtr)) {
+ 	/*
+ 	 * Position the cascade with its upper left corner slightly below and
+ 	 * to the left of the upper right corner of the menu entry (this is an
+diff --git a/tests/waylandMenuLook.test b/tests/waylandMenuLook.test
+new file mode 100644
+index 000000000..b4bed9146
+--- /dev/null
++++ b/tests/waylandMenuLook.test
+@@ -0,0 +1,135 @@
++# This file is a Tcl script to test the look of the menus of the Wayland
++# port with pictures of the screen: the fill of the active entry and a
++# separator.  Each test runs a child in
++# a headless weston at scale 1, with the CPU and with the GL renderer, and
++# the child takes a picture of the screen with weston-screenshooter.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2
++namespace import -force tcltest::*
++tcltest::loadTestedCommands
++
++testConstraint screenshooter [expr {[tk windowingsystem] eq "wayland"
++	&& [auto_execok weston] ne ""
++	&& [auto_execok weston-screenshooter] ne ""}]
++
++# The start of each child: a proc that takes a picture of the screen into
++# the photo "shot", and a proc that tells if two colors are close.
++set childHead {
++    proc shoot {} {
++	set dir [file dirname [info script]]
++	foreach f [glob -nocomplain -dir $dir wayland-screenshot*.png] {
++	    file delete $f
++	}
++	exec sh -c "cd '$dir' && weston-screenshooter" 2>@1
++	set f [lindex [glob -dir $dir wayland-screenshot*.png] 0]
++	catch {image delete shot}
++	image create photo shot -file $f
++	file delete $f
++    }
++    proc near {rgb color} {
++	foreach a $rgb b [winfo rgb . $color] {
++	    if {abs($a - $b / 257) > 8} {
++		return 0
++	    }
++	}
++	return 1
++    }
++    proc settle {} {
++	update
++	after 400
++	update
++    }
++}
++
++# Runs BODY in a child in a headless weston (with the debug protocols, for
++# weston-screenshooter) with RENDERER, and returns what it prints after
++# "RESULT ".  Weston and the child have a runtime folder of their own and no
++# session bus.
++proc lookResult {renderer body} {
++    set script [makeFile $::childHead$body look.tcl]
++    set runtime [file tempdir]
++    set sock tk-look-test-[pid]
++    set wpid [exec env XDG_RUNTIME_DIR=$runtime weston --backend=headless \
++	    --renderer=pixman --width=640 --height=400 --socket=$sock \
++	    --idle-time=0 --shell=kiosk --debug >& /dev/null &]
++    set path [file join $runtime $sock]
++    for {set i 0} {$i < 100 && ![file exists $path]} {incr i} {
++	after 50
++    }
++    try {
++	set out [exec env -u DISPLAY -u AT_SPI_BUS_ADDRESS -u WAYLAND_DEBUG \
++		XDG_RUNTIME_DIR=$runtime WAYLAND_DISPLAY=$path \
++		DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
++		TK_WAYLAND_RENDERER=$renderer \
++		[interpreter] $script 2>@1]
++    } on error msg {
++	set out $msg
++    } finally {
++	exec kill $wpid
++	removeFile look.tcl
++	file delete -force $runtime
++    }
++    if {[regexp {RESULT ([^\n]*)} $out -> res]} {
++	return $res
++    }
++    return "no result: $out"
++}
++
++# The child posts a menu with an entry, a separator, and an entry, and
++# activates the first entry.  It checks the middle of the right part of the
++# active entry (the fill in the active background), and the middle row of
++# the separator (a pixel that differs from the background of the menu).
++set menuBody {
++    menu .m -tearoff 0
++    .m add command -label One
++    .m add separator
++    .m add command -label Two
++    pack [frame .f -width 200 -height 150]
++    update
++    tk_popup .m 60 20
++    settle
++    .m activate 0
++    settle
++    shoot
++    set x0 [winfo rootx .m]
++    set y0 [winfo rooty .m]
++    set w [winfo width .m]
++    set ya [.m yposition 0]
++    set yb [.m yposition 1]
++    set fill [near [shot get [expr {$x0 + $w - 16}] \
++	    [expr {$y0 + ($ya + $yb) / 2}]] [.m cget -activebackground]]
++    set yc [.m yposition 2]
++    set ys [expr {$y0 + ($yb + $yc) / 2}]
++    set line 0
++    foreach dy {-1 0 1} {
++	if {![near [shot get [expr {$x0 + $w / 2}] [expr {$ys + $dy}]] \
++		[.m cget -background]]} {
++	    set line 1
++	}
++    }
++    # The entry that is not active has no fill.
++    set y2 [expr {$y0 + $yc + 6}]
++    set plain [near [shot get [expr {$x0 + $w - 16}] $y2] \
++	    [.m cget -background]]
++    puts "RESULT $fill $line $plain"
++    exit
++}
++
++foreach renderer {cpu gl} {
++    test waylandMenuLook-1.$renderer "the active entry has a fill and a separator shows ($renderer)" -constraints {
++	screenshooter
++    } -body {
++	lookResult $renderer $menuBody
++    } -result {1 1 1}
++
++}
++
++rename lookResult {}
++unset childHead menuBody optionBody renderer
++cleanupTests
++return
 diff --git a/tests/waylandScale.test b/tests/waylandScale.test
 index 0837f305d..34e0612b0 100644
 --- a/tests/waylandScale.test
@@ -103,8 +279,29 @@ index 0837f305d..34e0612b0 100644
  
  cleanupTests
  return
+diff --git a/wayland/tkWaylandInt.h b/wayland/tkWaylandInt.h
+index 6606c0164..f8ac48963 100644
+--- a/wayland/tkWaylandInt.h
++++ b/wayland/tkWaylandInt.h
+@@ -794,7 +794,7 @@ MODULE_SCOPE TkWaylandPopup *TkWaylandSubsurfaceCreate(
+ MODULE_SCOPE TkWaylandPopup *TkWaylandXdgPopupCreate(
+     TkWlWindow *parentWin, TkWaylandPopup *parentPopup, int place,
+     int anchorX, int anchorY, int anchorW, int anchorH,
+-    int width, int height, uint32_t grabSerial);
++    int width, int height, uint32_t grabSerial, int shadow);
+ MODULE_SCOPE void TkWaylandPopupSetDoneProc(TkWaylandPopup *popup,
+     void (*proc)(void *clientData), void *clientData);
+ MODULE_SCOPE int TkWaylandPopupIsXdg(TkWaylandPopup *popup);
+@@ -803,6 +803,7 @@ MODULE_SCOPE void TkWaylandPopupGetRequest(TkWaylandPopup *popup,
+ 
+ /* Destroy a popup. */
+ MODULE_SCOPE void TkWaylandPopupDestroy(TkWaylandPopup *popup);
++MODULE_SCOPE int TkWaylandPopupIsShown(TkWaylandPopup *popup);
+ 
+ /* Reconfigure a subsurface (move/resize). */
+ MODULE_SCOPE void TkWaylandSubsurfaceReconfigure(
 diff --git a/wayland/tkWaylandMenu.c b/wayland/tkWaylandMenu.c
-index 7c4edabfc..99061dd9b 100644
+index 6c613d28c..ad6b6e9f2 100644
 --- a/wayland/tkWaylandMenu.c
 +++ b/wayland/tkWaylandMenu.c
 @@ -52,10 +52,36 @@ extern TkWlWindow *mainWlWindow;
@@ -172,17 +369,24 @@ index 7c4edabfc..99061dd9b 100644
              mePtr->height = height;
          } else if (mePtr->type == TEAROFF_ENTRY) {
              GetTearoffEntryGeometry(menuPtr, mePtr, tkfont, fmPtr,
-@@ -923,6 +953,9 @@ TkpComputeStandardMenuGeometry(TkMenu *menuPtr)
+@@ -922,7 +952,15 @@ TkpComputeStandardMenuGeometry(TkMenu *menuPtr)
+             if (width > accelWidth) {
                  accelWidth = width;
              }
-             mePtr->height += 2 * activeBorderWidth + MENU_DIVIDER_HEIGHT;
+-            mePtr->height += 2 * activeBorderWidth + MENU_DIVIDER_HEIGHT;
 +            if (MenuIsPosted(menuPtr)) {
-+                mePtr->height += 2 * MENU_ITEM_PAD;
++                /*
++                 * A posted menu: the height of the text and MENU_ITEM_PAD
++                 * above and below.  The label geometry has 2 more pixels.
++                 */
++                mePtr->height += 2 * MENU_ITEM_PAD - 2;
++            } else {
++                mePtr->height += 2 * activeBorderWidth + MENU_DIVIDER_HEIGHT;
 +            }
          }
          mePtr->y = y;
          y += mePtr->height;
-@@ -2022,6 +2055,22 @@ DrawMenuEntryBackground(
+@@ -2022,6 +2060,22 @@ DrawMenuEntryBackground(
          fillColor = border ? TkWaylandXColorToColor(Tk_3DBorderColor(border)) : defaultBg;
      }
  
@@ -205,7 +409,7 @@ index 7c4edabfc..99061dd9b 100644
      /* Fill background. */
      TkWlRBeginPath(rd);
      TkWlRRect(rd, x, y, width, height);
-@@ -2108,6 +2157,27 @@ DrawMenuEntryAccelerator(
+@@ -2108,6 +2162,27 @@ DrawMenuEntryAccelerator(
              - MENU_PAD_RIGHT;
          py = y + (height - arrowH)/2;
  
@@ -233,7 +437,7 @@ index 7c4edabfc..99061dd9b 100644
          /* Draw cascade arrow as filled triangle using NanoVG. */
          TkWlRBeginPath(rd);
          TkWlRMoveTo(rd, px, py);
-@@ -2139,6 +2209,14 @@ DrawMenuEntryAccelerator(
+@@ -2139,6 +2214,14 @@ DrawMenuEntryAccelerator(
  
          ty = y + (height + fmPtr->ascent - fmPtr->descent) / 2;
  
@@ -248,7 +452,7 @@ index 7c4edabfc..99061dd9b 100644
          /* Always use NVG directly. */
          WaylandFont *fontPtr = (WaylandFont *)tkfont;
  
-@@ -2255,6 +2333,50 @@ DrawMenuEntryIndicator(
+@@ -2255,6 +2338,50 @@ DrawMenuEntryIndicator(
      TkWlColor edgeColor = markColor;
  
      edgeColor.a *= 0.6f;
@@ -299,7 +503,7 @@ index 7c4edabfc..99061dd9b 100644
      if (isCheck) {
          TkWlRBeginPath(rd);
          TkWlRRect(rd,
-@@ -2345,6 +2467,28 @@ DrawMenuSeparator(
+@@ -2345,6 +2472,28 @@ DrawMenuSeparator(
          return;
      }
  
@@ -328,7 +532,7 @@ index 7c4edabfc..99061dd9b 100644
      TkWlRBeginPath(rd);
      TkWlRMoveTo(rd, x, y + height/2);
      TkWlRLineTo(rd, x + width - 1, y + height/2);
-@@ -2719,8 +2863,11 @@ DrawMenuEntryLabel(
+@@ -2719,8 +2868,11 @@ DrawMenuEntryLabel(
          }
      }
  
@@ -342,7 +546,38 @@ index 7c4edabfc..99061dd9b 100644
          TkWlRBeginPath(rd);
          TkWlRRect(rd, (float)x, (float)y, (float)width, (float)height);
          TkWlRFillColor(rd, TkWlRGBA(200, 200, 200, 128));
-@@ -2914,11 +3061,11 @@ TkpPostMenu(
+@@ -2897,6 +3049,30 @@ TkpPostMenu(
+         return TkpPostTearoffMenu(interp, menuPtr, x, y, index);
+     }
+ 
++    /*
++     * "postcascade" of a script (TkPostSubmenu) posts the cascade with
++     * "post": when a posted menu has this menu as its posted cascade,
++     * open it as a cascade beside its entry, as the keys do.  A parent
++     * popup that the compositor did not draw yet cannot have a child
++     * popup: the cascade then stays unposted.
++     */
++
++    for (int i = menuStackDepth - 1; i >= 0; i--) {
++        TkMenu *parentPtr = menuStack[i].menuPtr;
++        TkMenuEntry *mePtr = parentPtr ? parentPtr->postedCascade : NULL;
++
++        if (mePtr != NULL && mePtr->namePtr != NULL && menuPtr->tkwin
++                && strcmp(Tcl_GetString(mePtr->namePtr),
++                        Tk_PathName(menuPtr->tkwin)) == 0) {
++            if (TkWaylandPopupIsShown(menuStack[i].popup)) {
++                TkWaylandMenuOpenCascade(parentPtr, mePtr);
++            } else {
++                parentPtr->postedCascade = NULL;
++            }
++            return TCL_OK;
++        }
++    }
++
+     TkWaylandActivateMenuEntry(menuPtr, -1);
+     TkRecomputeMenu(menuPtr);
+ 
+@@ -2914,11 +3090,11 @@ TkpPostMenu(
          index = menuPtr->numEntries - 1;
      }
      if (index >= 0 && index < menuPtr->numEntries && menuPtr->entries[index]) {
@@ -357,7 +592,7 @@ index 7c4edabfc..99061dd9b 100644
      if (popupW <= 0) popupW = 1;
      if (popupH <= 0) popupH = 1;
  
-@@ -3057,8 +3204,8 @@ TkpMenuButtonPostMenu(
+@@ -3057,8 +3233,8 @@ TkpMenuButtonPostMenu(
      btnH = Tk_Height((Tk_Window)buttonWin);
  
      TkRecomputeMenu(menuPtr);
@@ -368,7 +603,7 @@ index 7c4edabfc..99061dd9b 100644
      if (popupW <= 0) popupW = 1;
      if (popupH <= 0) popupH = 1;
  
-@@ -3303,11 +3450,14 @@ MenuEnsureActiveVisible(
+@@ -3303,11 +3479,14 @@ MenuEnsureActiveVisible(
          return;
      }
  
@@ -385,7 +620,7 @@ index 7c4edabfc..99061dd9b 100644
      }
  }
  
-@@ -3340,7 +3490,7 @@ MenuTranslateYForHitTest(
+@@ -3340,7 +3519,7 @@ MenuTranslateYForHitTest(
      if (!entry) {
          return y;
      }
@@ -394,7 +629,16 @@ index 7c4edabfc..99061dd9b 100644
  }
  
  /*
-@@ -4110,11 +4260,8 @@ MenuDrawIntoPopup(
+@@ -3943,7 +4122,7 @@ TkWaylandPostMenuAtAnchor(
+     if (xdg) {
+         popup = TkWaylandXdgPopupCreate(gw, parentPopup, place,
+                 ax, ay, aw, ah, popupW, popupH,
+-                passive ? 0 : TkWlPopupGrabSerial());
++                passive ? 0 : TkWlPopupGrabSerial(), 1);
+     } else {
+         popup = TkWaylandSubsurfaceCreate(gw, postX, postY, popupW, popupH);
+     }
+@@ -4130,11 +4309,8 @@ MenuDrawIntoPopup(
          bgColor = TkWaylandXColorToColor(bgColorX);
      }
  
@@ -408,7 +652,7 @@ index 7c4edabfc..99061dd9b 100644
  
      /*
       * Look up this menu's scroll state (if any) on the menu stack. Entries
-@@ -4128,8 +4275,16 @@ MenuDrawIntoPopup(
+@@ -4148,8 +4324,16 @@ MenuDrawIntoPopup(
      MenuStackEntry *stackEntry = (menuLevel >= 0) ? &menuStack[menuLevel] : NULL;
      int scrollOffset = stackEntry ? stackEntry->scrollOffset : 0;
  
@@ -426,10 +670,58 @@ index 7c4edabfc..99061dd9b 100644
      if (scrollOffset != 0) {
          TkWlRTranslate(rd, 0, (float)-scrollOffset);
      }
-@@ -4399,6 +4554,30 @@ TkpDisplayMenu(
+@@ -4419,6 +4603,78 @@ TkpDisplayMenu(
      }
  }
  
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWaylandMenuIsPosted, TkWaylandMenuUnpost --
++ *
++ *     The generic code of "postcascade" and "unpost" looks at the window
++ *     of a menu.  On Wayland a posted menu is a popup surface, and its
++ *     window is not mapped: these give the state of the popup and close
++ *     it.
++ *
++ * Results:
++ *     TkWaylandMenuIsPosted gives 1 when the menu is on the menu stack.
++ *
++ * Side effects:
++ *     TkWaylandMenuUnpost closes the popup of the menu and the popups of
++ *     its cascades.
++ *
++ *----------------------------------------------------------------------
++ */
++
++MODULE_SCOPE int
++TkWaylandMenuIsPosted(
++    TkMenu *menuPtr)
++{
++    int i;
++
++    for (i = 0; i < menuStackDepth; i++) {
++        if (menuStack[i].menuPtr == menuPtr) {
++            return 1;
++        }
++    }
++    return 0;
++}
++
++MODULE_SCOPE void
++TkWaylandMenuUnpost(
++    TkMenu *menuPtr)
++{
++    int i;
++
++    for (i = 0; i < menuStackDepth; i++) {
++        if (menuStack[i].menuPtr == menuPtr) {
++            MenuStackPop(i);
++            return;
++        }
++    }
++}
++
 +/*
 + *----------------------------------------------------------------------
 + *
@@ -457,7 +749,7 @@ index 7c4edabfc..99061dd9b 100644
  /*
   *----------------------------------------------------------------------
   *
-@@ -4819,8 +4998,8 @@ MenuMouseClick(
+@@ -4839,8 +5095,8 @@ MenuMouseClick(
                          MenuStackPop(level + 1);
  
                          TkRecomputeMenu(cascadePtr);
@@ -468,7 +760,7 @@ index 7c4edabfc..99061dd9b 100644
                          if (cascadeW <= 0) cascadeW = 1;
                          if (cascadeH <= 0) cascadeH = 1;
  
-@@ -5012,8 +5191,8 @@ MenuMouseMotion(
+@@ -5032,8 +5288,8 @@ MenuMouseMotion(
                       * case flip to the left, aligned with the entry.
                       */
                      TkRecomputeMenu(cascadePtr);
@@ -479,7 +771,7 @@ index 7c4edabfc..99061dd9b 100644
                      if (cascadeW <= 0) cascadeW = 1;
                      if (cascadeH <= 0) cascadeH = 1;
  
-@@ -5248,8 +5427,8 @@ TkWaylandMenubarHandleClick(
+@@ -5268,8 +5524,8 @@ TkWaylandMenubarHandleClick(
                  int cascadeW, cascadeH;
  
                  TkRecomputeMenu(cascadePtr);
@@ -490,7 +782,7 @@ index 7c4edabfc..99061dd9b 100644
                  if (cascadeW <= 0) cascadeW = 1;
                  if (cascadeH <= 0) cascadeH = 1;
  
-@@ -5400,7 +5579,7 @@ TkWaylandMenuHandlePointerMotion(
+@@ -5420,7 +5676,7 @@ TkWaylandMenuHandlePointerMotion(
          MenuStackEntry *entry = &menuStack[i];
          if (x >= entry->x && x < entry->x + entry->w &&
              y >= entry->y && y < entry->y + entry->h) {
@@ -499,7 +791,7 @@ index 7c4edabfc..99061dd9b 100644
              int localY = y - entry->y;
  
              DEBUG_LOG("TkWaylandMenuHandlePointerMotion: hit stack entry %d at (%d,%d) size %dx%d",
-@@ -5474,7 +5653,7 @@ TkWaylandMenuHandlePointerButton(
+@@ -5494,7 +5750,7 @@ TkWaylandMenuHandlePointerButton(
          MenuStackEntry *entry = &menuStack[i];
          if (x >= entry->x && x < entry->x + entry->w &&
              y >= entry->y && y < entry->y + entry->h) {
@@ -508,7 +800,7 @@ index 7c4edabfc..99061dd9b 100644
              int localY = y - entry->y;
              int tkButton = (button == BTN_LEFT) ? 1 : 3;
  
-@@ -5712,8 +5891,8 @@ TkWaylandMenuOpenCascade(
+@@ -5732,8 +5988,8 @@ TkWaylandMenuOpenCascade(
  
      /* Compute cascade position. */
      TkRecomputeMenu(cascadePtr);
@@ -519,7 +811,7 @@ index 7c4edabfc..99061dd9b 100644
      if (cascadeW <= 0) cascadeW = 1;
      if (cascadeH <= 0) cascadeH = 1;
  
-@@ -6110,8 +6289,8 @@ MenubarPostCascadeAtEntry(
+@@ -6130,8 +6386,8 @@ MenubarPostCascadeAtEntry(
      cascadePtr = menuRefPtr->menuPtr;
  
      TkRecomputeMenu(cascadePtr);
@@ -531,10 +823,10 @@ index 7c4edabfc..99061dd9b 100644
      if (cascadeH <= 0) cascadeH = 1;
  
 diff --git a/wayland/tkWaylandPopup.c b/wayland/tkWaylandPopup.c
-index 9e87e2ba8..3d85aecfb 100644
+index 9e87e2ba8..97cd4c534 100644
 --- a/wayland/tkWaylandPopup.c
 +++ b/wayland/tkWaylandPopup.c
-@@ -109,6 +109,14 @@ struct TkWaylandPopup {
+@@ -109,6 +109,15 @@ struct TkWaylandPopup {
      int                    bw, bh;
      struct wp_viewport    *viewport;
  
@@ -545,11 +837,20 @@ index 9e87e2ba8..3d85aecfb 100644
 +     * with no shadow, or a popup that is not an xdg_popup.
 +     */
 +    int                    margin;
++    int                    darkFrame;
 +
      /* State. */
      int                    drawing;
      TkWlWindow            *parentWin;
-@@ -149,6 +157,35 @@ struct TkWaylandPopup {
+@@ -144,11 +153,43 @@ struct TkWaylandPopup {
+     uint32_t               grabSerial;   /* 0 for no grab. */
+     int                    configured;   /* 1 after the first configure. */
+     int                    dismissed;    /* 1 after popup_done. */
++    int                    shown;        /* 1 after the frame of the first
++					  * buffer of the xdg role. */
++    struct wl_callback    *shownCallback;
+     void                 (*doneProc)(void *clientData);
+     void                  *doneData;
      TkWaylandPopup        *nextPtr;      /* Next in popupList. */
  };
  
@@ -576,16 +877,16 @@ index 9e87e2ba8..3d85aecfb 100644
 + * each side, the radius of the corners, and the number of layers of the
 + * shadow, each one half a pixel larger than the one inside it.
 + */
-+#define TKWL_POPUP_SHADOW	20
++#define TKWL_POPUP_SHADOW	12
 +#define TKWL_POPUP_RADIUS	8
-+#define TKWL_SHADOW_LAYERS	32
-+#define TKWL_SHADOW_ALPHA	0.0078f
-+#define TKWL_SHADOW_DROP	4
++#define TKWL_SHADOW_LAYERS	16
++#define TKWL_SHADOW_ALPHA	0.0123f
++#define TKWL_SHADOW_DROP	2
 +
  /*
   * All the popups that exist, so that the xdg roles of the children of a
   * popup go first (xdg-shell destroys popups from the topmost down), and
-@@ -192,8 +229,8 @@ PopupSetSize(
+@@ -192,8 +233,8 @@ PopupSetSize(
  	scale = ceilf(scale);
      }
      popup->scale = scale;
@@ -596,7 +897,7 @@ index 9e87e2ba8..3d85aecfb 100644
      if (popup->bw < 1) {
  	popup->bw = 1;
      }
-@@ -223,35 +260,48 @@ PopupMakeViewport(
+@@ -223,35 +264,48 @@ PopupMakeViewport(
      }
  }
  
@@ -664,9 +965,19 @@ index 9e87e2ba8..3d85aecfb 100644
  /*
   * Forward declarations for static functions.
   */
-@@ -736,7 +786,8 @@ TkWaylandPopupAttachBuffer(
+@@ -261,6 +315,7 @@ static int TkWaylandPopupBindGlobals(void);
+ static int MakeXdgRole(TkWaylandPopup *popup);
+ static void DestroyXdgRole(TkWaylandPopup *popup);
+ static void RemapXdgRole(TkWaylandPopup *popup);
++static void PopupWatchShown(TkWaylandPopup *popup);
+ static SoftRenderer* TkWaylandPopupCreateRenderer(int width, int height);
+ static void TkWaylandPopupDestroyRenderer(SoftRenderer *renderer);
+ static void TkWaylandPopupRendererClear(SoftRenderer *renderer,
+@@ -735,8 +790,10 @@ TkWaylandPopupAttachBuffer(
+ 
      /* Attach the buffer to the surface. */
      PopupApplyScale(popup);
++    PopupWatchShown(popup);
      wl_surface_attach(popup->surface, buffer->buffer, 0, 0);
 -    wl_surface_damage(popup->surface, 0, 0, popup->width, popup->height);
 +    wl_surface_damage(popup->surface, 0, 0, popup->width + 2 * popup->margin,
@@ -674,7 +985,7 @@ index 9e87e2ba8..3d85aecfb 100644
      wl_surface_commit(popup->surface);
  
      buffer->in_use = 1;
-@@ -1072,7 +1123,8 @@ XdgPopupConfigure(
+@@ -1072,7 +1129,8 @@ XdgPopupConfigure(
  
      popup->x = x + (popup->parentPopup ? popup->parentPopup->x : 0);
      popup->y = y + (popup->parentPopup ? popup->parentPopup->y : 0);
@@ -684,7 +995,7 @@ index 9e87e2ba8..3d85aecfb 100644
      DEBUG_LOG("XdgPopupConfigure: %p at (%d,%d)", (void *) popup,
  	    popup->x, popup->y);
  }
-@@ -1211,6 +1263,7 @@ MakeXdgRole(
+@@ -1211,6 +1269,7 @@ MakeXdgRole(
      popup->xdgPopup = xdg_surface_get_popup(popup->xdgSurface, parentXdg,
  	    positioner);
      xdg_positioner_destroy(positioner);
@@ -692,7 +1003,67 @@ index 9e87e2ba8..3d85aecfb 100644
      xdg_popup_add_listener(popup->xdgPopup, &xdgPopupListener, popup);
      if (popup->grabSerial && tkWl.seat) {
  	xdg_popup_grab(popup->xdgPopup, tkWl.seat, popup->grabSerial);
-@@ -1319,7 +1372,8 @@ RemapXdgRole(
+@@ -1307,7 +1366,59 @@ DestroyXdgRole(
+ 	xdg_surface_destroy(popup->xdgSurface);
+ 	popup->xdgSurface = NULL;
+     }
++    if (popup->shownCallback) {
++	wl_callback_destroy(popup->shownCallback);
++	popup->shownCallback = NULL;
++    }
+     popup->configured = 0;
++    popup->shown = 0;
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * PopupShownDone, PopupWatchShown --
++ *
++ *	PopupWatchShown asks for a frame callback with the first buffer of
++ *	the xdg role of a popup.  PopupShownDone marks the popup shown when
++ *	the compositor has drawn that frame.  Weston aborts when a child
++ *	popup comes on a parent popup that it did not draw yet.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	Sets the field shown of the popup.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static void
++PopupShownDone(
++    void *data,
++    struct wl_callback *callback,
++    TCL_UNUSED(uint32_t))
++{
++    TkWaylandPopup *popup = (TkWaylandPopup *) data;
++
++    wl_callback_destroy(callback);
++    popup->shownCallback = NULL;
++    popup->shown = 1;
++}
++
++static const struct wl_callback_listener popupShownListener = {
++    PopupShownDone
++};
++
++static void
++PopupWatchShown(
++    TkWaylandPopup *popup)
++{
++    if (popup->xdgSurface && !popup->shown && !popup->shownCallback) {
++	popup->shownCallback = wl_surface_frame(popup->surface);
++	wl_callback_add_listener(popup->shownCallback, &popupShownListener,
++		popup);
++    }
+ }
+ 
+ static void
+@@ -1319,7 +1430,8 @@ RemapXdgRole(
      wl_surface_commit(popup->surface);
      popup->grabSerial = 0;	/* A grab needs a new press. */
      MakeXdgRole(popup);
@@ -702,15 +1073,36 @@ index 9e87e2ba8..3d85aecfb 100644
  }
  
  /*
-@@ -1389,6 +1443,7 @@ TkWaylandXdgPopupCreate(
+@@ -1330,7 +1442,9 @@ RemapXdgRole(
+  *     anchor rectangle (see MakeXdgRole).  parentPopup is the popup that
+  *     a cascade belongs to, else NULL.  grabSerial is the serial of the
+  *     press that posts a menu, or 0 for a popup with no grab; a popup
+- *     with a grab needs a parent with a grab, or no parent popup.
++ *     with a grab needs a parent with a grab, or no parent popup.  With
++ *     shadow, the buffer has a margin for the shadow of a menu.  A popup
++ *     that gets its pixels from TkWaylandPopupPresentPixels has none.
+  *
+  *     If the parent window is not mapped, the popup is a subsurface at
+  *     the anchor point.
+@@ -1354,7 +1468,8 @@ TkWaylandXdgPopupCreate(
+     int anchorX, int anchorY, int anchorW, int anchorH,
+     int width,
+     int height,
+-    uint32_t grabSerial)
++    uint32_t grabSerial,
++    int shadow)			/* Give the buffer a margin for a shadow. */
+ {
+     TkWaylandPopup *popup;
+     WlShmBuffer *buffer;
+@@ -1389,6 +1504,7 @@ TkWaylandXdgPopupCreate(
      popupList = popup;
      popup->parentWin = parentWin;
      popup->parentPopup = parentPopup;
-+    popup->margin = TKWL_POPUP_SHADOW;
++    popup->margin = shadow ? TKWL_POPUP_SHADOW : 0;
      PopupSetSize(popup, width, height);
      popup->place = place;
      popup->anchorX = anchorX;
-@@ -1425,7 +1480,8 @@ TkWaylandXdgPopupCreate(
+@@ -1425,7 +1541,8 @@ TkWaylandXdgPopupCreate(
  	UnlinkAndFree(popup);
  	return TkWaylandSubsurfaceCreate(parentWin, x, y, width, height);
      }
@@ -720,7 +1112,36 @@ index 9e87e2ba8..3d85aecfb 100644
  
      buffer = TkWaylandPopupCreateShmBuffer(popupGlobals.shm, popup->bw, popup->bh);
      if (buffer) {
-@@ -1663,8 +1719,10 @@ TkWaylandPopupBeginDraw(TkWaylandPopup *popup)
+@@ -1448,11 +1565,13 @@ TkWaylandXdgPopupCreate(
+  *     Set the procedure that runs when the compositor closes a popup.
+  *     Give the place that Tk asked for: the anchor point of an
+  *     xdg_popup, which the compositor can move.  Tell whether a popup is
+- *     an xdg_popup.
++ *     an xdg_popup, and whether a popup can be the parent of a popup now.
+  *
+  * Results:
+  *     TkWaylandPopupGetRequest gives the place in *xPtr and *yPtr.
+  *     TkWaylandPopupIsXdg gives 1 for an xdg_popup, else 0.
++ *     TkWaylandPopupIsShown gives 0 for an xdg_popup that the compositor
++ *     did not draw yet, else 1.
+  *
+  * Side effects:
+  *     TkWaylandPopupSetDoneProc sets the procedure of the popup.
+@@ -1493,6 +1612,13 @@ TkWaylandPopupIsXdg(
+     return popup && popup->xdgPopup;
+ }
+ 
++MODULE_SCOPE int
++TkWaylandPopupIsShown(
++    TkWaylandPopup *popup)
++{
++    return popup && (!popup->xdgPopup || popup->shown);
++}
++
+ /*
+  *----------------------------------------------------------------------
+  * TkWaylandPopupDestroy --
+@@ -1663,8 +1789,10 @@ TkWaylandPopupBeginDraw(TkWaylandPopup *popup)
              TkWlRGBA(0, 0, 0, 0));
      TkWlRBindTarget(popup->renderer->vg, popup->renderer->target);
      /* Begin the frame. */
@@ -733,21 +1154,22 @@ index 9e87e2ba8..3d85aecfb 100644
      popup->drawing = 1;
  
      return TCL_OK;
-@@ -1704,6 +1762,21 @@ TkWaylandPopupDrawBorderWithShadow(
+@@ -1704,6 +1832,22 @@ TkWaylandPopupDrawBorderWithShadow(
      float w = (float)popup->width;
      float h = (float)popup->height;
  
 +    if (popup->margin > 0) {
 +	/*
-+	 * A popup with a shadow: a hairline on the rounded edge, in black
-+	 * at a low alpha, so that it shows on any background.  The shadow
-+	 * is drawn first, by TkWaylandPopupDrawFrame.
++	 * A popup with a shadow: a crisp edge of one pixel on the rounded
++	 * edge.  On a dark background the edge is white at 15%, else black
++	 * at 12%.  The shadow is drawn first, by TkWaylandPopupDrawFrame.
 +	 */
 +	TkWlRBeginPath(vg);
 +	TkWlRRoundedRect(vg, 0.5f, 0.5f, w - 1.0f, h - 1.0f,
 +		TKWL_POPUP_RADIUS - 0.5f);
 +	TkWlRStrokeWidth(vg, 1.0f);
-+	TkWlRStrokeColor(vg, TkWlRGBA(0, 0, 0, 56));
++	TkWlRStrokeColor(vg, popup->darkFrame
++		? TkWlRGBA(255, 255, 255, 38) : TkWlRGBA(0, 0, 0, 31));
 +	TkWlRStroke(vg);
 +	return;
 +    }
@@ -755,7 +1177,7 @@ index 9e87e2ba8..3d85aecfb 100644
      TkWlRSave(vg);
  
      /*
-@@ -1756,6 +1829,66 @@ TkWaylandPopupDrawBorderWithShadow(
+@@ -1756,6 +1900,68 @@ TkWaylandPopupDrawBorderWithShadow(
                popup->width, popup->height);
  }
  
@@ -768,7 +1190,8 @@ index 9e87e2ba8..3d85aecfb 100644
 + *     shadow and then a rounded fill; else a plain fill.  The shadow is
 + *     a stack of rounded rectangles, each one half a pixel larger than
 + *     the one inside it and at a low alpha, so that the dark adds up near the
-+ *     edge and fades out.  The stack is lower by TKWL_SHADOW_DROP, so
++ *     edge and fades out.  Sixteen layers give a blur of 8 pixels and
++ *     18% at the edge.  The stack is lower by TKWL_SHADOW_DROP (2), so
 + *     the shadow is wider at the bottom.
 + *
 + * Results:
@@ -801,6 +1224,7 @@ index 9e87e2ba8..3d85aecfb 100644
 +	return 0;
 +    }
 +    r = TKWL_POPUP_RADIUS;
++    popup->darkFrame = (0.299f * bg.r + 0.587f * bg.g + 0.114f * bg.b) < 0.5f;
 +    shadow.r = shadow.g = shadow.b = 0.0f;
 +    shadow.a = TKWL_SHADOW_ALPHA;
 +    for (i = TKWL_SHADOW_LAYERS; i >= 1; i--) {
@@ -822,9 +1246,11 @@ index 9e87e2ba8..3d85aecfb 100644
  /*
   *---------------------------------------------------------------------------
   *
-@@ -1878,8 +2011,9 @@ TkWaylandPopupFlushPixels(
+@@ -1877,9 +2083,11 @@ TkWaylandPopupFlushPixels(
+         if (popup->surface
  		&& (!popup->xdgSurface || popup->configured)) {
              PopupApplyScale(popup);
++            PopupWatchShown(popup);
              wl_surface_attach(popup->surface, buffer->buffer, 0, 0);
 -            wl_surface_damage(popup->surface, 0, 0, popup->width,
 -                    popup->height);
@@ -834,3 +1260,16 @@ index 9e87e2ba8..3d85aecfb 100644
              wl_surface_commit(popup->surface);
              buffer->in_use = 1;
              popup->current_buffer = buffer;
+diff --git a/wayland/tkWaylandWm.c b/wayland/tkWaylandWm.c
+index 1f685143b..4f0acd411 100644
+--- a/wayland/tkWaylandWm.c
++++ b/wayland/tkWaylandWm.c
+@@ -1455,7 +1455,7 @@ MapOverridePopup(
+     SyncBackingStoreSize(winPtr, w, h);
+ 
+     popup = TkWaylandXdgPopupCreate(parent, NULL, TKWAYLAND_POPUP_AT,
+-	    x, y, 0, 0, w, h, 0);
++	    x, y, 0, 0, w, h, 0, 0);
+     if (popup == NULL) {
+ 	DEBUG_LOG("MapOverridePopup: popup creation failed for %s",
+ 		Tk_PathName(winPtr));

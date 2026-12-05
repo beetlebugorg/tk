@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#33 Give a transient toplevel its parent on Wayland · Tk on Wayland</title>
+<meta name="description" content="PR #33 of Tk on Wayland: Give a transient toplevel its parent on Wayland.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<script>(function(){var d=document.documentElement;d.classList.add('js');try{var t=localStorage.getItem('tk-theme');if(t==='light'||t==='dark')d.setAttribute('data-theme',t)}catch(e){}})()</script>
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="../index.html">Tk on Wayland</a></p>
+<nav aria-label="Site" id="sitenav"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../thirdparty.html">Third-party widgets</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
+<button type="button" class="menubtn" aria-expanded="false" aria-controls="sitenav">Menu</button>
+<button type="button" class="themebtn" aria-label="Theme: Auto" title="Theme: Auto. Click to change."><svg class="i-auto" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><svg class="i-light" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg><svg class="i-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg></button>
+</header>
+<main id="main">
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr32.html">← Previous: #32 Font size and cursors</a><a href="pr34.html">Next: #34 Touch screen →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
+<nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="Input methods">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Redraw less">#11</a></li>
+<li><a class="pill done" href="../steps/pr12.html" title="Talk to Wayland directly">#12</a></li>
+<li><a class="pill done" href="../steps/pr13.html" title="Menus in their own windows">#13</a></li>
+<li><a class="pill done" href="../steps/pr14.html" title="One redraw per refresh">#14</a></li>
+<li><a class="pill done" href="../steps/pr15.html" title="One drawing interface">#15</a></li>
+<li><a class="pill done" href="../steps/pr16.html" title="OpenGL in one place">#16</a></li>
+<li><a class="pill done" href="../steps/pr17.html" title="Draw without a GPU">#17</a></li>
+<li><a class="pill done" href="../steps/pr18.html" title="Keep running when IBus quits">#18</a></li>
+<li><a class="pill done" href="../steps/pr19.html" title="Faster start">#19</a></li>
+<li><a class="pill done" href="../steps/pr20.html" title="Sharp menus at scale">#20</a></li>
+<li><a class="pill done" href="../steps/pr21.html" title="New menu look">#21</a></li>
+<li><a class="pill done" href="../steps/pr22.html" title="Modern look and colors">#22</a></li>
+<li><a class="pill done" href="../steps/pr23.html" title="Menu width">#23</a></li>
+<li><a class="pill done" href="../steps/pr24.html" title="Clean scroll at scale">#24</a></li>
+<li><a class="pill done" href="../steps/pr25.html" title="Modern classic widgets">#25</a></li>
+<li><a class="pill done" href="../steps/pr26.html" title="Start without the speech library">#26</a></li>
+<li><a class="pill done" href="../steps/pr27.html" title="Segmented buttons">#27</a></li>
+<li><a class="pill done" href="../steps/pr28.html" title="Menu keys">#28</a></li>
+<li><a class="pill done" href="../steps/pr29.html" title="Menu bar look">#29</a></li>
+<li><a class="pill done" href="../steps/pr30.html" title="Whole text at scale">#30</a></li>
+<li><a class="pill done" href="../steps/pr31.html" title="Readable menu entries">#31</a></li>
+<li><a class="pill done" href="../steps/pr32.html" title="Font size and cursors">#32</a></li>
+<li><a class="pill now" href="../steps/pr33.html" aria-current="page" title="Transient windows">#33</a></li>
+<li><a class="pill todo" href="../steps/pr34.html" title="Touch screen">#34</a></li>
+</ol></nav>
+<p class="eyebrow">Card 26 of 27 in the line</p>
+<h1>#33: Give a transient toplevel its parent on Wayland</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/33">#33 on GitHub</a> · +265 −4 lines · It needs <a href="pr32.html">#32</a>.</p>
+<p class="smeta"><span class="badge b-wait" title="It needs #22, and #22 waits for a TIP. So this PR waits too.">Waits for a TIP</span><a href="https://github.com/beetlebugorg/tk/pull/33/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/651a9a79af6cc7de179fb95756231a12a0689256...a8b32934f8f0532c301703eab8b9d407143c8b3d" title="Only the commits of #33, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a></p>
+
+<h2>What changes for a user</h2>
+<p class="user">A dialog stays above its window, and a torn-off menu floats beside its window, also on a tiling desktop.</p>
+<h2>For scripts</h2><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr class="trow"><td data-l="Kind"><span class="sk sk-chg">Changed</span></td><td data-l="Command or option"><code>wm transient</code></td><td data-l="What it does">On Wayland, the window gets its container as its parent, so the compositor keeps it above the container.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/a8b32934f8f0532c301703eab8b9d407143c8b3d/wayland/tkWaylandWm.c#L5576" title="wayland/tkWaylandWm.c, line 5576, at the commit of this PR">tkWaylandWm.c:5576</a><span class="wdir">wayland/</span></span></td></tr><tr class="trow"><td data-l="Kind"><span class="sk sk-chg">Changed</span></td><td data-l="Command or option">A torn-off menu</td><td data-l="What it does">On Wayland, it is a transient of the toplevel of its menu, as on Windows.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/a8b32934f8f0532c301703eab8b9d407143c8b3d/library/tearoff.tcl#L89" title="library/tearoff.tcl, line 89, at the commit of this PR">tearoff.tcl:89</a><span class="wdir">library/</span></span></td></tr></tbody></table></div><h2>For C code</h2><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr><tr><td data-l="What">Private header <code>wayland/tkWaylandDisplay.h</code>: <code>TkWlSetWindowParent</code>. <code>MODULE_SCOPE</code>: private, not in the stub table.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/a8b32934f8f0532c301703eab8b9d407143c8b3d/wayland/tkWaylandDisplay.h#L304" title="wayland/tkWaylandDisplay.h, line 304, at the commit of this PR">tkWaylandDisplay.h:304</a><span class="wdir">wayland/</span></span></td></tr></tbody></table></div>
+
+<section class="try" aria-labelledby="try33"><h2 id="try33">Test build</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr33/tcltk-uber-step-pr33-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr33/tcltk-uber-step-pr33-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr33/tcltk-uber-step-pr33-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr33/tcltk-uber-step-pr33-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr33/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line.</p>
+<p>What to try: In <span class="mono">wayland/bin/wish</span>: <span class="mono">toplevel .d; wm transient .d .</span> keeps <span class="mono">.d</span> above the main window. A torn-off menu floats beside its window on a tiling desktop.</p>
+<p><a class="dlb pt" href="../patches/line/26-pr33-wl-transient-parent.patch" download>Download the patch of #33 <span class="sz">(14 KB)</span></a></p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/33">the conversation of #33</a>.</p></section>
+<section class="files"><h2>Files</h2><div class="fgrid"><div class="fgroup"><p class="fga">unix and Wayland</p><ul><li><a href="https://github.com/beetlebugorg/tk/pull/33/files#diff-66202117356deba732db0d01268bd2ff34ee46ead9ced70832e734f36f92ad08" title="The changes of wayland/README in #33">README</a> <a class="blob" href="https://github.com/beetlebugorg/tk/blob/a8b32934f8f0532c301703eab8b9d407143c8b3d/wayland/README" title="The whole file wayland/README">file</a> <span class="ad">+56</span> <span class="dl2">−1</span></li><li><a href="https://github.com/beetlebugorg/tk/pull/33/files#diff-4e6cf1fb19b797853ca0de48d5b1dd8398adb22d6ec2d6f6bdcc716fd38d89de" title="The changes of wayland/tkWaylandDisplay.h in #33">tkWaylandDisplay.h</a> <a class="blob" href="https://github.com/beetlebugorg/tk/blob/a8b32934f8f0532c301703eab8b9d407143c8b3d/wayland/tkWaylandDisplay.h" title="The whole file wayland/tkWaylandDisplay.h">file</a> <span class="ad">+3</span> <span class="dl2">−0</span></li><li><a href="https://github.com/beetlebugorg/tk/pull/33/files#diff-4e5f664b28c562728aa345fb1b3341c7304b93b4b5c0251fd5c83b624f31113b" title="The changes of wayland/tkWaylandSurface.c in #33">tkWaylandSurface.c</a> <a class="blob" href="https://github.com/beetlebugorg/tk/blob/a8b32934f8f0532c301703eab8b9d407143c8b3d/wayland/tkWaylandSurface.c" title="The whole file wayland/tkWaylandSurface.c">file</a> <span class="ad">+66</span> <span class="dl2">−0</span></li><li><a href="https://github.com/beetlebugorg/tk/pull/33/files#diff-5cb0919f73b4864751e8eb1d68dc2ee64198dfecb17547ed53bd373bd4fd793a" title="The changes of wayland/tkWaylandWm.c in #33">tkWaylandWm.c</a> <a class="blob" href="https://github.com/beetlebugorg/tk/blob/a8b32934f8f0532c301703eab8b9d407143c8b3d/wayland/tkWaylandWm.c" title="The whole file wayland/tkWaylandWm.c">file</a> <span class="ad">+38</span> <span class="dl2">−0</span></li></ul></div><div class="fgroup"><p class="fga">library</p><ul><li><a href="https://github.com/beetlebugorg/tk/pull/33/files#diff-88b022840fe9c9b550dd56ff7bcbf60873b7be2530a64f8a40492938c3df51bd" title="The changes of library/tearoff.tcl in #33">tearoff.tcl</a> <a class="blob" href="https://github.com/beetlebugorg/tk/blob/a8b32934f8f0532c301703eab8b9d407143c8b3d/library/tearoff.tcl" title="The whole file library/tearoff.tcl">file</a> <span class="ad">+7</span> <span class="dl2">−3</span></li></ul></div><div class="fgroup"><p class="fga">tests</p><ul><li><a href="https://github.com/beetlebugorg/tk/pull/33/files#diff-b17d9e3bcfc915d1b60babab959edb123fabf0dadccb47bf5d38d4f5744f9fa3" title="The changes of tests/waylandTransient.test in #33">waylandTransient.test</a> <a class="blob" href="https://github.com/beetlebugorg/tk/blob/a8b32934f8f0532c301703eab8b9d407143c8b3d/tests/waylandTransient.test" title="The whole file tests/waylandTransient.test">file</a> <span class="ad">+95</span> <span class="dl2">−0</span></li></ul></div></div></section>
+<details class="rev"><summary>Details for reviewers</summary>
+<div class="cols"><div class="colmain">
+<h3>Why</h3>
+<p>Tk did not tell the compositor that a window of "wm transient" belongs to another window. So a dialog could go below its window, and a tiling desktop put a torn-off menu in a tile of its own.</p>
+<h3>What the PR does</h3>
+<ul><li>Tk sets the parent of the <code>xdg_toplevel</code> (or of the libdecor frame) of a transient to the toplevel of its container: <code>xdg_toplevel.set_parent</code>.</li><li>Tk sets the parent again when the window gets its role, and clears it when the container is destroyed or when "wm transient" has no container.</li><li>A torn-off menu is a transient of the toplevel of its menu on Wayland too (<code>library/tearoff.tcl</code>). The tool window style stays on Windows only.</li></ul>
+<h3>Tests</h3>
+<p>New <code>waylandTransient.test</code>, with 5 tests. It reads the <code>set_parent</code> requests of a child in its protocol log. 1.2 and 1.5 fail on weston 14.0.2 (Pi 5, 2026-12-05): the result is <code>toplevel</code>, not <code>toplevel nil</code>. 1.1, 1.3, and 1.4 pass there.</p>
+</div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
+<ul class="lr"><li class="ly on">Tk core <span class="vh">(changed)</span></li><li class="ly">Theme</li></ul>
+<ul class="lr"><li class="ly">Xlib &amp; widgets</li></ul>
+<ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly">Renderer interface</li></ul>
+<ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
+<ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h3>Files by layer</h3><h3 class="fg">Tk core <span class="muted">+7 −3</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/33/files"><code>library/tearoff.tcl</code></a> <span class="num">+7 −3</span></li>
+</ul><h3 class="fg">Window &amp; events <span class="muted">+107 −0</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/33/files"><code>wayland/tkWaylandSurface.c</code></a> <span class="num">+66 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/33/files"><code>wayland/tkWaylandWm.c</code></a> <span class="num">+38 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/33/files"><code>wayland/tkWaylandDisplay.h</code></a> <span class="num">+3 −0</span></li>
+</ul><h3 class="fg">Build &amp; tests <span class="muted">+151 −1</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/33/files"><code>tests/waylandTransient.test</code></a> <span class="num">+95 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/33/files"><code>wayland/README</code></a> <span class="num">+56 −1</span></li>
+</ul></div></div>
+
+<h3>More detail</h3><p>Not tested: the place of a transient window in a real compositor, because the weston of the tests does not report it, and a transient of a window that is itself a transient.</p></details>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr32.html">← Previous: #32 Font size and cursors</a><a href="pr34.html">Next: #34 Touch screen →</a></nav>
+</main>
+<footer class="foot">
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
+</footer>
+<script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
+try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}
+function set(v){t=v;if(v==='auto')d.removeAttribute('data-theme');else d.setAttribute('data-theme',v);b.dataset.t=v;b.setAttribute('aria-label','Theme: '+N[v]);b.title='Theme: '+N[v]+'. Click to change.';}
+set(t);b.addEventListener('click',function(){var v={auto:'light',light:'dark',dark:'auto'}[t];set(v);try{localStorage.setItem('tk-theme',v)}catch(e){}});
+m.addEventListener('click',function(){var o=m.getAttribute('aria-expanded')!=='true';m.setAttribute('aria-expanded',o);d.classList.toggle('navopen',o)});})()</script>
+</body>
+</html>

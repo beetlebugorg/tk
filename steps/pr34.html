@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#34 Take touch input on Wayland through wl_touch · Tk on Wayland</title>
+<meta name="description" content="PR #34 of Tk on Wayland: Take touch input on Wayland through wl_touch.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<script>(function(){var d=document.documentElement;d.classList.add('js');try{var t=localStorage.getItem('tk-theme');if(t==='light'||t==='dark')d.setAttribute('data-theme',t)}catch(e){}})()</script>
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<p class="brand"><a href="../index.html">Tk on Wayland</a></p>
+<nav aria-label="Site" id="sitenav"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../thirdparty.html">Third-party widgets</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
+<button type="button" class="menubtn" aria-expanded="false" aria-controls="sitenav">Menu</button>
+<button type="button" class="themebtn" aria-label="Theme: Auto" title="Theme: Auto. Click to change."><svg class="i-auto" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><svg class="i-light" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg><svg class="i-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg></button>
+</header>
+<main id="main">
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr33.html">← Previous: #33 Transient windows</a><a href="../review.html">Next: review results →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
+<nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="Input methods">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Redraw less">#11</a></li>
+<li><a class="pill done" href="../steps/pr12.html" title="Talk to Wayland directly">#12</a></li>
+<li><a class="pill done" href="../steps/pr13.html" title="Menus in their own windows">#13</a></li>
+<li><a class="pill done" href="../steps/pr14.html" title="One redraw per refresh">#14</a></li>
+<li><a class="pill done" href="../steps/pr15.html" title="One drawing interface">#15</a></li>
+<li><a class="pill done" href="../steps/pr16.html" title="OpenGL in one place">#16</a></li>
+<li><a class="pill done" href="../steps/pr17.html" title="Draw without a GPU">#17</a></li>
+<li><a class="pill done" href="../steps/pr18.html" title="Keep running when IBus quits">#18</a></li>
+<li><a class="pill done" href="../steps/pr19.html" title="Faster start">#19</a></li>
+<li><a class="pill done" href="../steps/pr20.html" title="Sharp menus at scale">#20</a></li>
+<li><a class="pill done" href="../steps/pr21.html" title="New menu look">#21</a></li>
+<li><a class="pill done" href="../steps/pr22.html" title="Modern look and colors">#22</a></li>
+<li><a class="pill done" href="../steps/pr23.html" title="Menu width">#23</a></li>
+<li><a class="pill done" href="../steps/pr24.html" title="Clean scroll at scale">#24</a></li>
+<li><a class="pill done" href="../steps/pr25.html" title="Modern classic widgets">#25</a></li>
+<li><a class="pill done" href="../steps/pr26.html" title="Start without the speech library">#26</a></li>
+<li><a class="pill done" href="../steps/pr27.html" title="Segmented buttons">#27</a></li>
+<li><a class="pill done" href="../steps/pr28.html" title="Menu keys">#28</a></li>
+<li><a class="pill done" href="../steps/pr29.html" title="Menu bar look">#29</a></li>
+<li><a class="pill done" href="../steps/pr30.html" title="Whole text at scale">#30</a></li>
+<li><a class="pill done" href="../steps/pr31.html" title="Readable menu entries">#31</a></li>
+<li><a class="pill done" href="../steps/pr32.html" title="Font size and cursors">#32</a></li>
+<li><a class="pill done" href="../steps/pr33.html" title="Transient windows">#33</a></li>
+<li><a class="pill now" href="../steps/pr34.html" aria-current="page" title="Touch screen">#34</a></li>
+</ol></nav>
+<p class="eyebrow">Card 27 of 27 in the line</p>
+<h1>#34: Take touch input on Wayland through wl_touch</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/34">#34 on GitHub</a> · +496 −6 lines · It needs <a href="pr33.html">#33</a>.</p>
+<p class="smeta"><span class="badge b-wait" title="It needs #22, and #22 waits for a TIP. So this PR waits too.">Waits for a TIP</span><a href="https://github.com/beetlebugorg/tk/pull/34/files">See the changes on GitHub<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a><a href="https://github.com/beetlebugorg/tk/compare/a8b32934f8f0532c301703eab8b9d407143c8b3d...80aa234b788caf3f0b263efc754496e407bde41c" title="Only the commits of #34, fixed to these commits">Compare<svg class="ext" aria-hidden="true" viewBox="0 0 12 12" width="11" height="11"><path d="M5 2H2v8h8V7M7 1h4v4M11 1 5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="vh"> (opens GitHub)</span></a></p>
+<p class="tag">Accessibility: Touch</p>
+<h2>What changes for a user</h2>
+<p class="user">A finger on a touch screen taps, presses, and drags as the mouse does.</p>
+<h2>For scripts</h2><div class="tw"><table class="sktab"><thead><tr><th scope="col">Kind</th><th scope="col">Command or option</th><th scope="col">What it does</th><th scope="col">Where</th></tr></thead><tbody><tr class="trow"><td data-l="Kind"><span class="sk sk-chg">Changed</span></td><td data-l="Command or option"><code>&lt;ButtonPress-1&gt;</code>, <code>&lt;B1-Motion&gt;</code>, <code>&lt;ButtonRelease-1&gt;</code>, <code>&lt;Enter&gt;</code>, <code>&lt;Leave&gt;</code></td><td data-l="What it does">The first finger on the screen gives them, as the mouse does: a down is an enter, a motion, and a press; a move is a motion; an up is a release and a leave. Other fingers give no event.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/80aa234b788caf3f0b263efc754496e407bde41c/wayland/tkWaylandDisplay.c#L1674" title="wayland/tkWaylandDisplay.c, line 1674, at the commit of this PR">tkWaylandDisplay.c:1674</a><span class="wdir">wayland/</span></span></td></tr><tr class="trow"><td data-l="Kind"><span class="sk sk-new">New (tests only)</span></td><td data-l="Command or option"><code>testwaylandtouch</code></td><td data-l="What it does">A test command that sends a down, a motion, an up, a frame, or a cancel of a finger.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/80aa234b788caf3f0b263efc754496e407bde41c/generic/tkTest.c#L2351" title="generic/tkTest.c, line 2351, at the commit of this PR">tkTest.c:2351</a><span class="wdir">generic/</span></span></td></tr></tbody></table></div><h2>For C code</h2><div class="tw"><table class="sktab ctab"><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td data-l="What">Stubs: no change</td><td data-l="Where">—</td></tr><tr><td data-l="What">Private header <code>wayland/tkWaylandInt.h</code>: <code>TkWlTestTouch</code>, beside <code>TkWlTestKeyboard</code>, for the test command. Not in the stub table.</td><td data-l="Where"><span class="wloc"><a href="https://github.com/beetlebugorg/tk/blob/80aa234b788caf3f0b263efc754496e407bde41c/wayland/tkWaylandInt.h#L788" title="wayland/tkWaylandInt.h, line 788, at the commit of this PR">tkWaylandInt.h:788</a><span class="wdir">wayland/</span></span></td></tr></tbody></table></div>
+<section class="example" aria-label="Example of #34"><h2>Example</h2><details class="exd"><summary>The script, the output, and the result</summary><p class="look"><b>Look at:</b> the events of a finger wait for the frame of the compositor, the first finger gives the events of button 1, and a second finger gives none.</p>
+<h3>Build</h3>
+<p>The tktest of #34 at <code>80aa234b7</code>, on a Raspberry Pi 5 with headless weston 14.0.2. The test command <code>testwaylandtouch</code> calls the handlers of <code>wl_touch</code> as the compositor does.</p>
+<h3>The script</h3>
+<p><code>touch.tcl</code>:</p>
+<pre class="code"><code># A finger on a touch screen, through the test command of the seat.
+pack [frame .f -width 200 -height 120]
+update
+foreach ev {&lt;Enter&gt; &lt;ButtonPress-1&gt; &lt;B1-Motion&gt; &lt;ButtonRelease-1&gt; &lt;Leave&gt;} {
+    bind .f $ev [list puts &quot;$ev %x %y&quot;]
+}
+puts &quot;down, then frame:&quot;
+testwaylandtouch . down 0 40 30
+update
+puts &quot;  (nothing before the frame)&quot;
+testwaylandtouch . frame
+update
+puts &quot;move, then frame:&quot;
+testwaylandtouch . motion 0 90 70
+testwaylandtouch . frame
+update
+puts &quot;a second finger, then frame:&quot;
+testwaylandtouch . down 1 150 20
+testwaylandtouch . frame
+update
+puts &quot;  (no event: only the first finger is the pointer)&quot;
+puts &quot;up, then frame:&quot;
+testwaylandtouch . up 1
+testwaylandtouch . up 0
+testwaylandtouch . frame
+update
+exit</code></pre>
+<h3>The output</h3>
+<pre class="code"><code>down, then frame:
+  (nothing before the frame)
+&lt;Enter&gt; 40 30
+&lt;ButtonPress-1&gt; 40 30
+move, then frame:
+&lt;B1-Motion&gt; 90 70
+a second finger, then frame:
+  (no event: only the first finger is the pointer)
+up, then frame:
+&lt;ButtonRelease-1&gt; 90 70
+&lt;Leave&gt; 90 70</code></pre>
+<p>The same events came from a real finger on a Raspberry Pi Touch Display 2 under weston, with ztk, the same handling of <code>wl_touch</code>: beetlebugorg/ztk#1323.</p></details></section>
+<section class="try" aria-labelledby="try34"><h2 id="try34">Test build</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr34/tcltk-uber-step-pr34-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr34/tcltk-uber-step-pr34-linux-arm64.tar.gz">Linux arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr34/tcltk-uber-step-pr34-macos-arm64.tar.gz">macOS arm64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr34/tcltk-uber-step-pr34-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/beetlebugorg/tk/releases/download/uber-step-pr34/SHA256SUMS">SHA256SUMS</a></p><p>It has this PR and every PR before it in the line.</p>
+<p>What to try: In <span class="mono">wayland/bin/wish</span> on a touch screen: a tap on a button presses it, and a drag of a scrollbar moves it.</p>
+<p><a class="dlb pt" href="../patches/line/27-pr34-wl-touch.patch" download>Download the patch of #34 <span class="sz">(18 KB)</span></a></p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/34">the conversation of #34</a>.</p></section>
+<section class="files"><h2>Files</h2><div class="fgrid"><div class="fgroup"><p class="fga">generic</p><ul><li><a href="https://github.com/beetlebugorg/tk/pull/34/files#diff-343c8bb09320cc0982cf50d065208054abe1f0c906befe5278d2a2534cf57dd1" title="The changes of generic/tkTest.c in #34">tkTest.c</a> <a class="blob" href="https://github.com/beetlebugorg/tk/blob/80aa234b788caf3f0b263efc754496e407bde41c/generic/tkTest.c" title="The whole file generic/tkTest.c">file</a> <span class="ad">+52</span> <span class="dl2">−0</span></li></ul></div><div class="fgroup"><p class="fga">unix and Wayland</p><ul><li><a href="https://github.com/beetlebugorg/tk/pull/34/files#diff-66202117356deba732db0d01268bd2ff34ee46ead9ced70832e734f36f92ad08" title="The changes of wayland/README in #34">README</a> <a class="blob" href="https://github.com/beetlebugorg/tk/blob/80aa234b788caf3f0b263efc754496e407bde41c/wayland/README" title="The whole file wayland/README">file</a> <span class="ad">+5</span> <span class="dl2">−4</span></li><li><a href="https://github.com/beetlebugorg/tk/pull/34/files#diff-f2951c16ee72f000da4bb523e3c9e56d2e39881b6d0371d9ecea1afdef6e6ffc" title="The changes of wayland/tkWaylandDisplay.c in #34">tkWaylandDisplay.c</a> <a class="blob" href="https://github.com/beetlebugorg/tk/blob/80aa234b788caf3f0b263efc754496e407bde41c/wayland/tkWaylandDisplay.c" title="The whole file wayland/tkWaylandDisplay.c">file</a> <span class="ad">+313</span> <span class="dl2">−2</span></li><li><a href="https://github.com/beetlebugorg/tk/pull/34/files#diff-7cb9a89b242ae9a0fd7cfbcf7193b898d6ff9ed6793eb7a9a00b9b72b3f0e39e" title="The changes of wayland/tkWaylandInt.h in #34">tkWaylandInt.h</a> <a class="blob" href="https://github.com/beetlebugorg/tk/blob/80aa234b788caf3f0b263efc754496e407bde41c/wayland/tkWaylandInt.h" title="The whole file wayland/tkWaylandInt.h">file</a> <span class="ad">+2</span> <span class="dl2">−0</span></li></ul></div><div class="fgroup"><p class="fga">tests</p><ul><li><a href="https://github.com/beetlebugorg/tk/pull/34/files#diff-f780fc7fe015e13ef6a9801a6e39a7d8108bbf4edb96f018c78c4b845a011f0b" title="The changes of tests/waylandTouch.test in #34">waylandTouch.test</a> <a class="blob" href="https://github.com/beetlebugorg/tk/blob/80aa234b788caf3f0b263efc754496e407bde41c/tests/waylandTouch.test" title="The whole file tests/waylandTouch.test">file</a> <span class="ad">+124</span> <span class="dl2">−0</span></li></ul></div></div></section>
+<details class="rev"><summary>Details for reviewers</summary>
+<div class="cols"><div class="colmain">
+<h3>Why</h3>
+<p>Tk asked the seat of the compositor (<code>wl_seat</code>) only for a keyboard and a pointer. So a finger on a touch screen gave Tk no event, unless the compositor made pointer events of it.</p>
+<h3>What the PR does</h3>
+<ul><li>Tk also asks for <code>wl_touch</code> when the seat has a touch screen, and releases it when the seat loses it.</li><li>Tk has no touch events, so the first finger on an empty screen is the pointer with button 1, as an X server makes it. The other fingers give no event.</li><li>The events of a frame wait for <code>wl_touch.frame</code> and go to Tk as one set.</li><li>A cancel of the compositor ends the press with a release and a leave, so a grab of Tk ends.</li><li>A finger clears the bit of button 1 of the seat only when it set it, so a mouse that holds button 1 keeps it.</li><li>A finger down sets the press serial, so a popup grab can use it.</li></ul>
+<h3>Tests</h3>
+<p>New <code>waylandTouch.test</code>, with 8 tests: a tap, the wait for the frame, a drag, a second finger, a cancel, a finger after a cancel, the place of the enter, and a bad op. On a Raspberry Pi 5 with headless weston 14.0.2 (2026-12-05), all 8 pass, and the files <code>wayland*.test</code> have the same failures as #33.</p>
+</div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
+<ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
+<ul class="lr"><li class="ly">Xlib &amp; widgets</li></ul>
+<ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
+<ul class="lr"><li class="ly">Renderer interface</li></ul>
+<ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
+<ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h3>Files by layer</h3><h3 class="fg">Window &amp; events <span class="muted">+315 −2</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/34/files"><code>wayland/tkWaylandDisplay.c</code></a> <span class="num">+313 −2</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/34/files"><code>wayland/tkWaylandInt.h</code></a> <span class="num">+2 −0</span></li>
+</ul><h3 class="fg">Build &amp; tests <span class="muted">+181 −4</span></h3><ul class="files">
+<li><a href="https://github.com/beetlebugorg/tk/pull/34/files"><code>tests/waylandTouch.test</code></a> <span class="num">+124 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/34/files"><code>generic/tkTest.c</code></a> <span class="num">+52 −0</span></li>
+<li><a href="https://github.com/beetlebugorg/tk/pull/34/files"><code>wayland/README</code></a> <span class="num">+5 −4</span></li>
+</ul></div></div>
+
+<h3>More detail</h3><p>Not tested: this Tk build on a real touch screen. A real finger was tested with ztk, whose Wayland backend handles wl_touch in the same way. Gestures of two fingers, such as a pinch, are not in this PR.</p></details>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr33.html">← Previous: #33 Transient windows</a><a href="../review.html">Next: review results →</a></nav>
+</main>
+<footer class="foot">
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
+</footer>
+<script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
+try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}
+function set(v){t=v;if(v==='auto')d.removeAttribute('data-theme');else d.setAttribute('data-theme',v);b.dataset.t=v;b.setAttribute('aria-label','Theme: '+N[v]);b.title='Theme: '+N[v]+'. Click to change.';}
+set(t);b.addEventListener('click',function(){var v={auto:'light',light:'dark',dark:'auto'}[t];set(v);try{localStorage.setItem('tk-theme',v)}catch(e){}});
+m.addEventListener('click',function(){var o=m.getAttribute('aria-expanded')!=='true';m.setAttribute('aria-expanded',o);d.classList.toggle('navopen',o)});})()</script>
+</body>
+</html>

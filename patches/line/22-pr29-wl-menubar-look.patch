@@ -1,5 +1,123 @@
+diff --git a/tests/waylandMenubar.test b/tests/waylandMenubar.test
+new file mode 100644
+index 000000000..4d6c4819c
+--- /dev/null
++++ b/tests/waylandMenubar.test
+@@ -0,0 +1,112 @@
++# This file is a Tcl script to test the menubar of the Wayland port: the
++# height of the modern menubar, and the keyboard that drives a menubar while
++# its toplevel is destroyed.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2
++namespace import -force tcltest::*
++tcltest::loadTestedCommands
++
++testConstraint menubar [expr {[tk windowingsystem] eq "wayland"
++	&& [llength [info commands testwaylandkey]]}]
++
++# A test file before this one can clear the option database
++# ("option clear"): add the options of the theme again.
++if {[tk windowingsystem] eq "wayland" && [ttk::style theme use] eq "modern"} {
++    ::ttk::theme::modern::Apply
++}
++
++# The menubars of the toplevel .wlClassicBar have the classic look.
++option add *wlClassicBar*modernLook 0 interactive
++
++proc makeBar {t} {
++    toplevel $t
++    menu $t.mb -tearoff 0
++    $t.mb add cascade -label File -underline 0 -menu $t.mb.f
++    $t.mb add cascade -label Edit -underline 0 -menu $t.mb.e
++    menu $t.mb.f -tearoff 0
++    $t.mb.f add command -label Open
++    menu $t.mb.e -tearoff 0
++    $t configure -menu $t.mb
++    pack [frame $t.f -width 200 -height 100]
++}
++
++# Runs BODY in a child, and returns what it prints after "RESULT ", or the
++# end of its output when it prints no result (a crash).
++proc childResult {body} {
++    set script [makeFile "[list proc makeBar {t} [info body makeBar]]\n$body" \
++	    child.tcl]
++    try {
++	set out [exec -ignorestderr [interpreter] $script 2>@1]
++    } on error msg {
++	set out $msg
++    } finally {
++	removeFile child.tcl
++    }
++    if {[regexp {RESULT ([^\n]*)} $out -> res]} {
++	return $res
++    }
++    return "no result: [string range $out end-200 end]"
++}
++
++test waylandMenubar-1.1 {the modern menubar is 8 pixels taller than the classic one} -constraints {
++    menubar
++} -setup {
++    makeBar .a
++    makeBar .wlClassicBar
++    update
++    after 300 {set ::barDone 1}
++    vwait ::barDone
++} -body {
++    expr {[winfo height .a] - [winfo height .wlClassicBar]}
++} -cleanup {
++    destroy .a .wlClassicBar
++} -result 8
++
++test waylandMenubar-2.1 {an exit while the keyboard drives the menubar} -constraints {
++    menubar
++} -body {
++    childResult {
++	makeBar .a
++	update
++	after 300
++	update
++	# F10 gives the keyboard to the menubar.
++	testwaylandkey .a 68
++	update
++	puts "RESULT ok"
++	exit
++    }
++} -result ok
++
++test waylandMenubar-2.2 {the toplevel is destroyed while the keyboard drives its menubar} -constraints {
++    menubar
++} -body {
++    childResult {
++	makeBar .a
++	pack [entry .e]
++	update
++	after 300
++	update
++	testwaylandkey .a 68
++	update
++	destroy .a
++	update
++	# Escape, F10, and a letter on another toplevel.
++	testwaylandkey . 1
++	testwaylandkey . 68
++	testwaylandkey . 30
++	update
++	puts "RESULT [winfo exists .a]"
++	exit
++    }
++} -result 0
++
++rename makeBar {}
++rename childResult {}
++cleanupTests
++return
 diff --git a/wayland/tkWaylandMenu.c b/wayland/tkWaylandMenu.c
-index 1a086542c..2f52e5985 100644
+index 3610be5ae..2fd2083a5 100644
 --- a/wayland/tkWaylandMenu.c
 +++ b/wayland/tkWaylandMenu.c
 @@ -78,6 +78,24 @@ extern TkWlWindow *mainWlWindow;
@@ -27,7 +145,7 @@ index 1a086542c..2f52e5985 100644
  #define MenuPad(menuPtr)        (MenuIsPosted(menuPtr) ? MENU_INSET : 0)
  #define MenuPopupWidth(menuPtr) ((menuPtr)->totalWidth + 2 * MenuPad(menuPtr))
  #define MenuPopupHeight(menuPtr) ((menuPtr)->totalHeight + 2 * MenuPad(menuPtr))
-@@ -788,7 +806,7 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
+@@ -794,7 +812,7 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
          if (mePtr->type == SEPARATOR_ENTRY) {
              mePtr->width = 10;
          } else {
@@ -36,7 +154,7 @@ index 1a086542c..2f52e5985 100644
          }
  
          if (mePtr->type != SEPARATOR_ENTRY) {
-@@ -823,7 +841,7 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
+@@ -829,7 +847,7 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
      }
  
      /* Second pass: layout entries with distributed width. */
@@ -45,7 +163,7 @@ index 1a086542c..2f52e5985 100644
      y = 0;
      int remCount = 0;
  
-@@ -843,7 +861,13 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
+@@ -849,7 +867,13 @@ TkpComputeMenubarGeometry(TkMenu *menuPtr)
          mePtr->entryFlags &= ~ENTRY_LAST_COLUMN;
      }
  
@@ -60,7 +178,7 @@ index 1a086542c..2f52e5985 100644
      for (i = 0; i < menuPtr->numEntries; i++) {
          mePtr = menuPtr->entries[i];
          mePtr->height = maxHeight + 2;
-@@ -2150,6 +2174,17 @@ DrawMenuEntryBackground(
+@@ -2156,6 +2180,17 @@ DrawMenuEntryBackground(
       * corners, inside the inset of the menu), or when it has its own
       * -background.
       */
@@ -78,7 +196,7 @@ index 1a086542c..2f52e5985 100644
      if (MenuIsPosted(menuPtr)) {
          if (mePtr->state == ENTRY_ACTIVE || mePtr->borderPtr != NULL) {
              TkWlRBeginPath(rd);
-@@ -2641,7 +2676,7 @@ DrawMenuEntryLabel(
+@@ -2647,7 +2682,7 @@ DrawMenuEntryLabel(
      leftEdge = x + indicatorSpace + activeBorderWidth;
  
      if (menuPtr->menuType == MENUBAR) {
@@ -87,7 +205,7 @@ index 1a086542c..2f52e5985 100644
      }
  
      /* Determine what to draw. */
-@@ -2900,7 +2935,7 @@ DrawMenuEntryLabel(
+@@ -2906,7 +2941,7 @@ DrawMenuEntryLabel(
              || !haveImage) {
          int textY;
  
@@ -96,7 +214,7 @@ index 1a086542c..2f52e5985 100644
              textY = y + fmPtr->ascent + 2;
          } else {
              textY = y + height / 2 + textYOffset
-@@ -2945,9 +2980,16 @@ DrawMenuEntryLabel(
+@@ -2951,9 +2986,16 @@ DrawMenuEntryLabel(
                      }
                  }
  
@@ -116,7 +234,7 @@ index 1a086542c..2f52e5985 100644
              }
          }
      }
-@@ -3017,7 +3059,7 @@ DrawMenuUnderline(
+@@ -3023,7 +3065,7 @@ DrawMenuUnderline(
              leftEdge = x + mePtr->indicatorSpace + activeBorderWidth;
  
              if (menuPtr->menuType == MENUBAR) {
@@ -125,7 +243,7 @@ index 1a086542c..2f52e5985 100644
              }
  
              ty = y + (height + fmPtr->ascent - fmPtr->descent) / 2;
-@@ -3764,6 +3806,8 @@ MenuDrawScrollIndicators(
+@@ -3829,6 +3871,8 @@ MenuDrawScrollIndicators(
  MODULE_SCOPE void
  TkWaylandMenuDismissAll(void)
  {
@@ -134,7 +252,7 @@ index 1a086542c..2f52e5985 100644
      DEBUG_LOG("TkWaylandMenuDismissAll called");
  
      if (menuStackDepth > 0) {
-@@ -3783,9 +3827,19 @@ TkWaylandMenuDismissAll(void)
+@@ -3848,9 +3892,19 @@ TkWaylandMenuDismissAll(void)
       * ordinary tk_popup session (which never sets this) is a no-op since
       * menuKeyboardNavOwnerWinPtr is NULL in that case.
       */
@@ -155,7 +273,7 @@ index 1a086542c..2f52e5985 100644
      }
  }
  
-@@ -4600,7 +4654,15 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
+@@ -4693,7 +4747,15 @@ MenuDrawMenubarIntoPopup(TkMenu *menuPtr, TkWaylandPopup *popup)
      TkWlRMoveTo(rd, 0, (float)menuH - 0.5f);
      TkWlRLineTo(rd, (float)menuW, (float)menuH - 0.5f);
      TkWlRStrokeWidth(rd, 1.0f);

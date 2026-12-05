@@ -216,14 +216,10 @@ index 4b3aec0c6..be05cc01a 100644
 -	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/xdg-shell-protocol.c
 +xdg-shell-client-protocol.h: $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
 +	$(WAYLAND_SCANNER) client-header $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml $@
- 
--xdg-output-protocol.o: $(WAYLAND_DIR)/xdg-output-protocol.c
--	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/xdg-output-protocol.c
++
 +xdg-shell-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
 +	$(WAYLAND_SCANNER) private-code $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml $@
- 
--text-input-unstable-v3-protocol.o: $(WAYLAND_DIR)/text-input-unstable-v3-protocol.c
--	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/text-input-unstable-v3-protocol.c
++
 +xdg-shell-protocol.o: xdg-shell-protocol.c
 +	$(CC) -c $(CC_SWITCHES) xdg-shell-protocol.c
 +
@@ -305,10 +301,14 @@ index 4b3aec0c6..be05cc01a 100644
 +
 +tablet-unstable-v2-protocol.o: tablet-unstable-v2-protocol.c
 +	$(CC) -c $(CC_SWITCHES) tablet-unstable-v2-protocol.c
-+
+ 
+-xdg-output-protocol.o: $(WAYLAND_DIR)/xdg-output-protocol.c
+-	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/xdg-output-protocol.c
 +tkWaylandDisplay.o: $(WAYLAND_DIR)/tkWaylandDisplay.c $(WAYLAND_PROTOCOL_HEADERS)
 +	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandDisplay.c
-+
+ 
+-text-input-unstable-v3-protocol.o: $(WAYLAND_DIR)/text-input-unstable-v3-protocol.c
+-	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/text-input-unstable-v3-protocol.c
 +tkWaylandSurface.o: $(WAYLAND_DIR)/tkWaylandSurface.c $(WAYLAND_PROTOCOL_HEADERS)
 +	$(CC) -c $(CC_SWITCHES) $(WAYLAND_DIR)/tkWaylandSurface.c
  
@@ -373,16 +373,6 @@ index 830a57494..5e825c7cf 100755
 -            GLFW_CFLAGS="$GLFW_CFLAGS -DGLFW_EXPOSE_NATIVE_WAYLAND -DGLFW_EXPOSE_NATIVE_EGL"
 -            if pkg-config --exists wayland-client; then
 -                found_glfw=yes
--
--printf '%s\n' "#define HAVE_GLFW 1" >>confdefs.h
--
--            else
--                found_glfw=no
--                as_fn_error $? "GLFW found but Wayland support not detected (missing wayland-client)
--Please rebuild GLFW with Wayland support enabled." "$LINENO" 5
--                GLFW_CFLAGS=""
--                GLFW_LIBS=""
--            fi
 +        #--------------------------------------------------------------------
 +        # wayland-scanner and wayland-protocols: the Makefile generates the
 +        # code of the protocols that Tk uses from their XML files.
@@ -396,15 +386,7 @@ index 830a57494..5e825c7cf 100755
 +        if test -n "$WAYLAND_SCANNER"; then
 +            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $WAYLAND_SCANNER" >&5
 +printf '%s\n' "$WAYLAND_SCANNER" >&6; }
-         else
--            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: glfw3 not found" >&5
--printf '%s\n' "glfw3 not found" >&6; }
--            found_glfw=no
--            as_fn_error $? "glfw3 >= 3.4 with Wayland support is required when building the Wayland backend.
--Please install GLFW development package with Wayland support:
--  - Debian/Ubuntu:   sudo apt install libglfw3-dev
--  - Fedora/RHEL:     sudo dnf install glfw-devel
--  - Arch:            sudo pacman -S glfw-wayland" "$LINENO" 5
++        else
 +            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: no" >&5
 +printf '%s\n' "no" >&6; }
 +            as_fn_error $? "wayland-scanner is required when building the Wayland backend.
@@ -429,7 +411,8 @@ index 830a57494..5e825c7cf 100755
 +  - Fedora/RHEL:     sudo dnf install wayland-protocols-devel
 +  - Arch:            sudo pacman -S wayland-protocols" "$LINENO" 5
 +        fi
-+
+ 
+-printf '%s\n' "#define HAVE_GLFW 1" >>confdefs.h
 +        # EGL (the GL contexts of the windows, on wl_egl_window surfaces)
 +        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for EGL" >&5
 +printf %s "checking for EGL... " >&6; }
@@ -499,18 +482,32 @@ index 830a57494..5e825c7cf 100755
 +  e) have_egl_lib=no ;;
 +esac
 +fi
-+
+ 
 +            if test "$have_egl_header" = yes && test "$have_egl_lib" = yes; then
 +                EGL_LIBS="-lEGL"
 +                found_egl=yes
-+            else
+             else
+-                found_glfw=no
+-                as_fn_error $? "GLFW found but Wayland support not detected (missing wayland-client)
+-Please rebuild GLFW with Wayland support enabled." "$LINENO" 5
+-                GLFW_CFLAGS=""
+-                GLFW_LIBS=""
 +                found_egl=no
 +                as_fn_error $? "EGL is required when building the Wayland backend.
 +Please install the EGL development package:
 +  - Debian/Ubuntu:   sudo apt install libegl-dev
 +  - Fedora/RHEL:     sudo dnf install mesa-libEGL-devel
 +  - Arch:            sudo pacman -S libglvnd" "$LINENO" 5
-+            fi
+             fi
+-        else
+-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: glfw3 not found" >&5
+-printf '%s\n' "glfw3 not found" >&6; }
+-            found_glfw=no
+-            as_fn_error $? "glfw3 >= 3.4 with Wayland support is required when building the Wayland backend.
+-Please install GLFW development package with Wayland support:
+-  - Debian/Ubuntu:   sudo apt install libglfw3-dev
+-  - Fedora/RHEL:     sudo dnf install glfw-devel
+-  - Arch:            sudo pacman -S glfw-wayland" "$LINENO" 5
          fi
  
          #--------------------------------------------------------------------
@@ -618,13 +615,6 @@ index 355e8390f..d5239e068 100644
 -            if pkg-config --exists wayland-client; then
 -                found_glfw=yes
 -                AC_DEFINE([HAVE_GLFW], [1], [Define if glfw3 with Wayland support is available])
--            else
--                found_glfw=no
--                AC_MSG_ERROR([GLFW found but Wayland support not detected (missing wayland-client)
--Please rebuild GLFW with Wayland support enabled.])
--                GLFW_CFLAGS=""
--                GLFW_LIBS=""
--            fi
 +        #--------------------------------------------------------------------
 +        # wayland-scanner and wayland-protocols: the Makefile generates the
 +        # code of the protocols that Tk uses from their XML files.
@@ -636,14 +626,7 @@ index 355e8390f..d5239e068 100644
 +        fi
 +        if test -n "$WAYLAND_SCANNER"; then
 +            AC_MSG_RESULT([$WAYLAND_SCANNER])
-         else
--            AC_MSG_RESULT([glfw3 not found])
--            found_glfw=no
--            AC_MSG_ERROR([glfw3 >= 3.4 with Wayland support is required when building the Wayland backend.
--Please install GLFW development package with Wayland support:
--  - Debian/Ubuntu:   sudo apt install libglfw3-dev
--  - Fedora/RHEL:     sudo dnf install glfw-devel
--  - Arch:            sudo pacman -S glfw-wayland])
++        else
 +            AC_MSG_RESULT([no])
 +            AC_MSG_ERROR([wayland-scanner is required when building the Wayland backend.
 +Please install the Wayland development tools:
@@ -678,14 +661,27 @@ index 355e8390f..d5239e068 100644
 +            if test "$have_egl_header" = yes && test "$have_egl_lib" = yes; then
 +                EGL_LIBS="-lEGL"
 +                found_egl=yes
-+            else
+             else
+-                found_glfw=no
+-                AC_MSG_ERROR([GLFW found but Wayland support not detected (missing wayland-client)
+-Please rebuild GLFW with Wayland support enabled.])
+-                GLFW_CFLAGS=""
+-                GLFW_LIBS=""
 +                found_egl=no
 +                AC_MSG_ERROR([EGL is required when building the Wayland backend.
 +Please install the EGL development package:
 +  - Debian/Ubuntu:   sudo apt install libegl-dev
 +  - Fedora/RHEL:     sudo dnf install mesa-libEGL-devel
 +  - Arch:            sudo pacman -S libglvnd])
-+            fi
+             fi
+-        else
+-            AC_MSG_RESULT([glfw3 not found])
+-            found_glfw=no
+-            AC_MSG_ERROR([glfw3 >= 3.4 with Wayland support is required when building the Wayland backend.
+-Please install GLFW development package with Wayland support:
+-  - Debian/Ubuntu:   sudo apt install libglfw3-dev
+-  - Fedora/RHEL:     sudo dnf install glfw-devel
+-  - Arch:            sudo pacman -S glfw-wayland])
          fi
  
          #--------------------------------------------------------------------
@@ -2445,7 +2441,7 @@ index 1469f853f..163574fed 100644
 +
 +    if (om == NULL) {
 +	return;
-     }
++    }
 +    DEBUG_LOG("OfferOffer: mime=%s (now %d mimes)", mimeType, om->num + 1);
 +    om->mimes = (char **)ckrealloc((char *)om->mimes,
 +	    sizeof(char *) * (size_t)(om->num + 1));
@@ -2474,7 +2470,7 @@ index 1469f853f..163574fed 100644
 +
 +    for (i = 0; i < num; i++) {
 +	ckfree(mimes[i]);
-+    }
+     }
 +    ckfree((char *)mimes);
 +}
 +
@@ -2537,26 +2533,24 @@ index 1469f853f..163574fed 100644
 -    }
 -    for (i = 0; i < c->numOfferMimes; i++) {
 -	ckfree(c->offerMimes[i]);
--    }
--    ckfree((char *)c->offerMimes);
--    c->offerMimes = NULL;
--    c->numOfferMimes = 0;
--    c->incoming = offer;
--    wl_data_offer_add_listener(offer, &offerListener, c);
--}
 +    OfferMimes *om;
- 
++
 +    DEBUG_LOG("DeviceDataOffer: offer=%p", (void *)offer);
 +    if (c->incoming != NULL && c->incoming != c->offer
 +	    && c->incoming != c->dndOffer) {
 +	DestroyOffer(c->incoming);
-+    }
-+    c->incoming = offer;
+     }
+-    ckfree((char *)c->offerMimes);
+-    c->offerMimes = NULL;
+-    c->numOfferMimes = 0;
+     c->incoming = offer;
+-    wl_data_offer_add_listener(offer, &offerListener, c);
 +    om = (OfferMimes *)ckalloc(sizeof(OfferMimes));
 +    om->mimes = NULL;
 +    om->num = 0;
 +    wl_data_offer_add_listener(offer, &offerListener, om);
-+}
+ }
+-
  /*
   *----------------------------------------------------------------------
   *
@@ -7671,10 +7665,8 @@ index 5aa1db064..6a3d34df1 100644
 -    destroyGlfwTkInfo(glfwWindow);
 +    TkWaylandCursorForgetWindow(wlWindow);
 +    destroyWlInfo(wlWindow);
-+
-+    TkWlDestroyWindow(wlWindow);
  
-     /*
+-    /*
 -     * Workaround for GLFW 3.4 leaking the fractional scale object:
 -     * dispatch everything the compositor has already sent (notably
 -     * wp_fractional_scale_v1.preferred_scale) while the _GLFWwindow is
@@ -7687,8 +7679,9 @@ index 5aa1db064..6a3d34df1 100644
 -        wl_display_roundtrip(waylandDisplay);
 -    }
 -    glfwDestroyWindow(glfwWindow);
--
--    /*
++    TkWlDestroyWindow(wlWindow);
+ 
+     /*
 -     * GLFW is not shut down when the last main window is destroyed: the
 -     * process can create a new main window later (e.g. in another
 -     * interpreter).  TkWaylandShutdown runs as an exit handler.
@@ -8393,7 +8386,7 @@ index 7c9fbfb45..0f914f5fd 100644
   *----------------------------------------------------------------------
   *
 diff --git a/wayland/tkWaylandKey.c b/wayland/tkWaylandKey.c
-index cb98a4963..f948bfdfc 100644
+index 9bb12d596..c0103cfe6 100644
 --- a/wayland/tkWaylandKey.c
 +++ b/wayland/tkWaylandKey.c
 @@ -1,7 +1,7 @@
@@ -8415,7 +8408,7 @@ index cb98a4963..f948bfdfc 100644
  #include <string.h>
  #include <ctype.h>
  #include <sys/mman.h>
-@@ -463,7 +462,7 @@ TkpInitKeymapInfo(TkDisplay *dispPtr)
+@@ -472,7 +471,7 @@ TkpInitKeymapInfo(TkDisplay *dispPtr)
      dispPtr->bindInfoStale = 0;
  
      /*
@@ -8424,7 +8417,7 @@ index cb98a4963..f948bfdfc 100644
       * standard X11 modifier assignments.
       */
      dispPtr->modeModMask = Mod5Mask;   /* AltGr / Mode_switch. */
-@@ -650,8 +649,13 @@ InitializeXKB(void)
+@@ -659,8 +658,13 @@ InitializeXKB(void)
  {
      const char *locale;
  
@@ -8440,7 +8433,7 @@ index cb98a4963..f948bfdfc 100644
      if (!xkbState.context) {
          return false;
      }
-@@ -671,6 +675,11 @@ InitializeXKB(void)
+@@ -680,6 +684,11 @@ InitializeXKB(void)
                  xkbState.compose_table, XKB_COMPOSE_STATE_NO_FLAGS);
      }
  
@@ -8452,7 +8445,7 @@ index cb98a4963..f948bfdfc 100644
      /* Compile a keymap. */
  	struct xkb_rule_names names = {
  	    .rules = "evdev",
-@@ -696,6 +705,86 @@ InitializeXKB(void)
+@@ -705,6 +714,86 @@ InitializeXKB(void)
      return true;
  }
  
@@ -8539,7 +8532,7 @@ index cb98a4963..f948bfdfc 100644
  /*
   * ----------------------------------------------------------------------------
   * CleanupXKB --
-@@ -797,7 +886,7 @@ TkWaylandKeyCleanup() {
+@@ -806,7 +895,7 @@ TkWaylandKeyCleanup() {
  /*
   * Input Method Editor implementation.
   *
@@ -8548,7 +8541,7 @@ index cb98a4963..f948bfdfc 100644
   * support for IME despite requests dating back many years.  We use sd-bus to
   * connect to the IBus IME daemon.  IBus was chosen because it is widely used,
   * and the other primary IME library, Fcitx, provides a compatibility interface
-@@ -863,7 +952,7 @@ typedef struct IbusContext {
+@@ -872,7 +961,7 @@ typedef struct IbusContext {
      int composing;              /* Non-zero while IBus owns an active composition.
                                   * Set on UpdatePreeditText/ShowPreeditText,
                                   * cleared on CommitText/HidePreeditText.
@@ -8557,7 +8550,7 @@ index cb98a4963..f948bfdfc 100644
                                   * raw latin input during IME composition. */
      int destroyed;              /* Set to 1 when the Tk window has been
                                   * destroyed; guards signal handlers against
-@@ -1612,7 +1701,7 @@ OnHidePreeditText(
+@@ -1619,7 +1708,7 @@ OnHidePreeditText(
   *         Called when the IME wants the preëdit to be shown.  The actual
   *         text arrives via a subsequent UpdatePreeditText signal; this
   *         signal is informational.  We only set the composing flag here so
@@ -8566,7 +8559,7 @@ index cb98a4963..f948bfdfc 100644
   *
   *         Wire signature: ShowPreeditText()  — no arguments.
   *
-@@ -2017,7 +2106,7 @@ IbusReplayCaret(
+@@ -2024,7 +2113,7 @@ IbusReplayCaret(
   *         the screen-absolute rectangle to IBus via SetCursorLocationRelative
   *         so the IME candidate window appears next to the caret.
   *
@@ -8575,7 +8568,7 @@ index cb98a4963..f948bfdfc 100644
   *         screen position is unknown.  SetCursorLocationRelative accepts
   *         coordinates relative to the window surface.
   *
-@@ -2060,7 +2149,7 @@ Tk_SetCaretPos(
+@@ -2067,7 +2156,7 @@ Tk_SetCaretPos(
      if (!topPtr) return;
  
      /*
@@ -8584,7 +8577,7 @@ index cb98a4963..f948bfdfc 100644
       *
       * Tk_GetRootCoords is not used here because on this backend it returns
       * 0,0 for child windows: child widgets share the toplevel's Wayland
-@@ -2113,7 +2202,7 @@ Tk_SetCaretPos(
+@@ -2120,7 +2209,7 @@ Tk_SetCaretPos(
   * ----------------------------------------------------------------------------
   * TkWaylandIbusCreateContext --
   *
@@ -8593,7 +8586,7 @@ index cb98a4963..f948bfdfc 100644
   *          created (and on subsequent FocusIn if no context exists).
   *
   * Results:
-@@ -2471,7 +2560,7 @@ IbusBusHandler(
+@@ -2478,7 +2567,7 @@ IbusBusHandler(
  
      /*
       * Re-entrancy guard: IbusProcessKeyEvent may already be draining this
@@ -8602,7 +8595,7 @@ index cb98a4963..f948bfdfc 100644
       * sd_bus_process concurrently on the same bus is not safe; skip here
       * and let the in-progress drain handle any pending messages.  The Tcl
       * file handler will fire again on the next event-loop iteration if
-@@ -2837,7 +2926,7 @@ TkWaylandIbus_Init(Tcl_Interp *interp)
+@@ -2844,7 +2933,7 @@ TkWaylandIbus_Init(Tcl_Interp *interp)
   * If the compositor has zwp_text_input_manager_v3, Tk uses it for input
   * methods and does not connect to IBus.  The compositor runs the input
   * method (IBus, Fcitx, or another one), and the input method gets the keys
@@ -8611,7 +8604,7 @@ index cb98a4963..f948bfdfc 100644
   * preedit and commit strings to Tk on the zwp_text_input_v3 object of the
   * seat.  Tk shows them with the same virtual events and synthetic key events
   * as the IBus code above.
-@@ -2845,13 +2934,11 @@ TkWaylandIbus_Init(Tcl_Interp *interp)
+@@ -2852,13 +2941,11 @@ TkWaylandIbus_Init(Tcl_Interp *interp)
   * Tk enables the text input when a Tk surface gets the text-input focus
   * (the enter event), and sends the cursor rectangle of Tk_SetCaretPos.  The
   * strings go to the focus window of the toplevel that has the keyboard focus
@@ -8626,25 +8619,30 @@ index cb98a4963..f948bfdfc 100644
      struct zwp_text_input_v3 *textInput;
      int entered;		/* 1 between the enter and the leave event. */
      Tk_Window toplevel;		/* Toplevel with the keyboard focus, or
-@@ -3222,125 +3309,69 @@ TextInputSetCursor(
-     }
- }
+@@ -3231,123 +3318,67 @@ TextInputSetCursor(
  
--/*
-- * ----------------------------------------------------------------------------
+ /*
+  * ----------------------------------------------------------------------------
 - * TextInputRegistryGlobal, TextInputRegistryGlobalRemove --
-- *
++ * TextInputInit --
+  *
 - *         Handlers of the registry events.  Bind the text-input manager and
 - *         the first seat.
-- *
-- * Results:
++ *         Create the text input of the seat, from the text-input manager
++ *         and the seat that tkWaylandDisplay.c bound.  Its events come on
++ *         the default queue with the other events of the seat.
+  *
+  * Results:
 - *         None.
-- *
-- * Side effects:
++ *         Returns 1 if the text input exists, 0 if the compositor does not
++ *         have the protocol.
+  *
+  * Side effects:
 - *         Binds globals.
-- * ----------------------------------------------------------------------------
-- */
--
++ *         Creates the text input.
+  * ----------------------------------------------------------------------------
+  */
+ 
 -static void
 -TextInputRegistryGlobal(
 -    TCL_UNUSED(void *),
@@ -8652,7 +8650,9 @@ index cb98a4963..f948bfdfc 100644
 -    uint32_t name,
 -    const char *interface,
 -    TCL_UNUSED(uint32_t))	/* version */
--{
++static int
++TextInputInit(void)
+ {
 -    if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0
 -	    && !textInput.manager) {
 -	textInput.manager = (struct zwp_text_input_manager_v3 *)
@@ -8662,9 +8662,19 @@ index cb98a4963..f948bfdfc 100644
 -	    && !textInput.seat) {
 -	textInput.seat = (struct wl_seat *) wl_registry_bind(registry, name,
 -		&wl_seat_interface, 1);
--    }
--}
--
++    if (textInput.textInput) {
++	return 1;
+     }
++    if (!tkWl.textInputManager || !tkWl.seat) {
++	return 0;
++    }
++    textInput.textInput = zwp_text_input_manager_v3_get_text_input(
++	    tkWl.textInputManager, tkWl.seat);
++    zwp_text_input_v3_add_listener(textInput.textInput,
++	    &textInputListener, NULL);
++    return 1;
+ }
+ 
 -static void
 -TextInputRegistryGlobalRemove(
 -    TCL_UNUSED(void *),
@@ -8680,46 +8690,52 @@ index cb98a4963..f948bfdfc 100644
 -
  /*
   * ----------------------------------------------------------------------------
-  * TextInputInit --
+- * TextInputInit --
++ * TkWaylandTextInputCleanup --
   *
 - *         Bind the text-input manager and a seat, and create the text input
 - *         of the seat.  The registry uses a private queue for its roundtrip,
 - *         so that the events of GLFW stay on the default queue.  The text
 - *         input then moves to the default queue, which the notifier
 - *         dispatches with the events of GLFW.
-+ *         Create the text input of the seat, from the text-input manager
-+ *         and the seat that tkWaylandDisplay.c bound.  Its events come on
-+ *         the default queue with the other events of the seat.
++ *         Destroys the text input and frees its strings.  The shutdown calls
++ *         it before the connection to the compositor closes.
   *
   * Results:
-  *         Returns 1 if the text input exists, 0 if the compositor does not
-  *         have the protocol.
+- *         Returns 1 if the text input exists, 0 if the compositor does not
+- *         have the protocol.
++ *         None.
   *
   * Side effects:
 - *         Binds globals and creates the text input.
-+ *         Creates the text input.
++ *         Destroys the zwp_text_input_v3 object, removes the event handler
++ *         on the focus toplevel, and clears textInput.
   * ----------------------------------------------------------------------------
   */
  
- static int
- TextInputInit(void)
+-static int
+-TextInputInit(void)
++void
++TkWaylandTextInputCleanup(void)
  {
 -    struct wl_display *display, *wrapper;
 -    struct wl_event_queue *queue;
 -    struct wl_registry *registry;
 -
-     if (textInput.textInput) {
- 	return 1;
-     }
+-    if (textInput.textInput) {
+-	return 1;
+-    }
 -    display = glfwGetWaylandDisplay();
 -    if (!display) {
-+    if (!tkWl.textInputManager || !tkWl.seat) {
- 	return 0;
-     }
+-	return 0;
+-    }
 -    queue = wl_display_create_queue(display);
 -    if (!queue) {
 -	return 0;
--    }
++    if (textInput.toplevel) {
++	Tk_DeleteEventHandler(textInput.toplevel, StructureNotifyMask,
++		TextInputDestroyProc, textInput.toplevel);
+     }
 -    wrapper = (struct wl_display *) wl_proxy_create_wrapper(display);
 -    if (!wrapper) {
 -	wl_event_queue_destroy(queue);
@@ -8731,47 +8747,17 @@ index cb98a4963..f948bfdfc 100644
 -    wl_registry_add_listener(registry, &textInputRegistryListener, NULL);
 -    wl_display_roundtrip_queue(display, queue);
 -    wl_registry_destroy(registry);
-+    textInput.textInput = zwp_text_input_manager_v3_get_text_input(
-+	    tkWl.textInputManager, tkWl.seat);
-+    zwp_text_input_v3_add_listener(textInput.textInput,
-+	    &textInputListener, NULL);
-+    return 1;
-+}
- 
+-
 -    if (textInput.manager && textInput.seat) {
 -	wl_proxy_set_queue((struct wl_proxy *) textInput.manager, NULL);
 -	textInput.textInput = zwp_text_input_manager_v3_get_text_input(
 -		textInput.manager, textInput.seat);
 -	zwp_text_input_v3_add_listener(textInput.textInput,
 -		&textInputListener, NULL);
-+/*
-+ * ----------------------------------------------------------------------------
-+ * TkWaylandTextInputCleanup --
-+ *
-+ *         Destroys the text input and frees its strings.  The shutdown calls
-+ *         it before the connection to the compositor closes.
-+ *
-+ * Results:
-+ *         None.
-+ *
-+ * Side effects:
-+ *         Destroys the zwp_text_input_v3 object, removes the event handler
-+ *         on the focus toplevel, and clears textInput.
-+ * ----------------------------------------------------------------------------
-+ */
-+
-+void
-+TkWaylandTextInputCleanup(void)
-+{
-+    if (textInput.toplevel) {
-+	Tk_DeleteEventHandler(textInput.toplevel, StructureNotifyMask,
-+		TextInputDestroyProc, textInput.toplevel);
-     }
+-    }
 -    if (textInput.seat) {
 -	wl_proxy_set_queue((struct wl_proxy *) textInput.seat, NULL);
-+    if (textInput.textInput) {
-+	zwp_text_input_v3_destroy(textInput.textInput);
-     }
+-    }
 -    if (!textInput.textInput) {
 -	if (textInput.manager) {
 -	    zwp_text_input_manager_v3_destroy(textInput.manager);
@@ -8781,7 +8767,9 @@ index cb98a4963..f948bfdfc 100644
 -	    wl_seat_destroy(textInput.seat);
 -	    textInput.seat = NULL;
 -	}
--    }
++    if (textInput.textInput) {
++	zwp_text_input_v3_destroy(textInput.textInput);
+     }
 -    wl_event_queue_destroy(queue);
 -    return textInput.textInput != NULL;
 +    free(textInput.preedit);
@@ -9665,14 +9653,15 @@ index 5c783effb..ced443ff1 100644
 +TkWaylandUpdateKeyboardModifiers(int keyMods)
  {
 -    glfwModifierState = 0;
-+    tkWlModifierState = 0;
- 
+-
 -    if (glfw_mods & GLFW_MOD_SHIFT)     glfwModifierState |= ShiftMask;
 -    if (glfw_mods & GLFW_MOD_CONTROL)   glfwModifierState |= ControlMask;
 -    if (glfw_mods & GLFW_MOD_ALT)       glfwModifierState |= Mod1Mask;
 -    if (glfw_mods & GLFW_MOD_SUPER)     glfwModifierState |= Mod4Mask;
 -    if (glfw_mods & GLFW_MOD_CAPS_LOCK) glfwModifierState |= LockMask;
 -    if (glfw_mods & GLFW_MOD_NUM_LOCK)  glfwModifierState |= Mod2Mask;
++    tkWlModifierState = 0;
++
 +    if (keyMods & TKWL_MOD_SHIFT)     tkWlModifierState |= ShiftMask;
 +    if (keyMods & TKWL_MOD_CONTROL)   tkWlModifierState |= ControlMask;
 +    if (keyMods & TKWL_MOD_ALT)       tkWlModifierState |= Mod1Mask;

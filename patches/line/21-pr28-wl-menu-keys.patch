@@ -302,7 +302,7 @@ index 5b0f9acb1..4bcdb58f8 100644
  return
  
 diff --git a/wayland/tkWaylandInt.h b/wayland/tkWaylandInt.h
-index c12924027..6dfbbda0b 100644
+index c52d91dea..9275faf60 100644
 --- a/wayland/tkWaylandInt.h
 +++ b/wayland/tkWaylandInt.h
 @@ -777,6 +777,7 @@ MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
@@ -313,7 +313,7 @@ index c12924027..6dfbbda0b 100644
  MODULE_SCOPE void  TkWaylandTextInputFocus(Tk_Window tkwin, int focused);
  MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
  MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int keyMods);
-@@ -893,6 +894,7 @@ MODULE_SCOPE void TkWaylandPopupGetPosition(TkWaylandPopup *popup, int *xOut, in
+@@ -894,6 +895,7 @@ MODULE_SCOPE void TkWaylandPopupGetPosition(TkWaylandPopup *popup, int *xOut, in
  
  MODULE_SCOPE void TkWaylandMenuInit(void);
  MODULE_SCOPE void TkWaylandMenubarForget(TkWindow *winPtr);
@@ -322,10 +322,10 @@ index c12924027..6dfbbda0b 100644
  /* Non-zero if one or more menu popups are currently posted. */
  MODULE_SCOPE int  TkWaylandMenuPopupActive(void);
 diff --git a/wayland/tkWaylandMenu.c b/wayland/tkWaylandMenu.c
-index a6d527efd..1a086542c 100644
+index 07772e142..3610be5ae 100644
 --- a/wayland/tkWaylandMenu.c
 +++ b/wayland/tkWaylandMenu.c
-@@ -241,6 +241,15 @@ static TkWindow *menuKeyboardNavOwnerWinPtr = NULL;
+@@ -241,6 +241,21 @@ static TkWindow *menuKeyboardNavOwnerWinPtr = NULL;
   */
  static int pendingRootIsMenubar = 0;
  
@@ -337,11 +337,17 @@ index a6d527efd..1a086542c 100644
 + */
 +static TkMenu *postedMenubarPtr = NULL;
 +static int postingMenubar = 0;
++static uint32_t menubarGrabSerial = 0;
++				/* The serial of the press that opened the
++				 * menus of the menubar.  A menu that the
++				 * pointer or a key opens from the menubar
++				 * after that grabs with it: the user action
++				 * is the same. */
 +
  /*
   * Same idea as pendingRootIsMenubar: set by TkpPostMenu immediately
   * before a root TkWaylandPostMenuAtAnchor call, and consumed (read and
-@@ -337,8 +346,11 @@ static void TkWaylandComputeCascadeAnchor(int level, TkMenuEntry *mePtr,
+@@ -337,8 +352,11 @@ static void TkWaylandComputeCascadeAnchor(int level, TkMenuEntry *mePtr,
  
  /* Menubar helpers. */
  static int MenubarPostCascadeAtEntry(WmInfo *wmPtr, TkMenu *menuPtr, TkMenuEntry *mePtr);
@@ -353,7 +359,7 @@ index a6d527efd..1a086542c 100644
  static void MenubarResizeIdleProc(void *clientData);
  
  /* Pending image management (used during drawing). */
-@@ -463,6 +475,9 @@ TkpDestroyMenu(TkMenu *menuPtr)
+@@ -463,6 +481,9 @@ TkpDestroyMenu(TkMenu *menuPtr)
      if (menuPtr == pendingWidthMenu) {
          pendingWidthMenu = NULL;
      }
@@ -363,7 +369,7 @@ index a6d527efd..1a086542c 100644
  
      DEBUG_LOG("TkpDestroyMenu called for menu %p", (void *)menuPtr);
  
-@@ -507,34 +522,23 @@ TkpDestroyMenu(TkMenu *menuPtr)
+@@ -507,34 +528,23 @@ TkpDestroyMenu(TkMenu *menuPtr)
      }
  
      /*
@@ -407,7 +413,7 @@ index a6d527efd..1a086542c 100644
      /*
       * If wmPtr->popup refers to a different popup, destroy that too.
       * (Normally this shouldn't happen.)
-@@ -1410,7 +1414,7 @@ TkpSetWindowMenuBar(
+@@ -1410,7 +1420,7 @@ TkpSetWindowMenuBar(
  
      /* Only destroy menubar popup if we're actually removing the menubar. */
      if (!menuPtr) {
@@ -416,7 +422,7 @@ index a6d527efd..1a086542c 100644
          if (wmPtr->menubarPopup) {
              if (wmPtr->popup == wmPtr->menubarPopup) {
                  wmPtr->popup = NULL;
-@@ -1419,6 +1423,8 @@ TkpSetWindowMenuBar(
+@@ -1419,6 +1429,8 @@ TkpSetWindowMenuBar(
              wmPtr->menubarPopup = NULL;
          }
          if (wmPtr->menubar) {
@@ -425,7 +431,7 @@ index a6d527efd..1a086542c 100644
              Tk_ManageGeometry(wmPtr->menubar, NULL, NULL);
          }
          wmPtr->menubar        = NULL;
-@@ -1451,11 +1457,15 @@ TkpSetWindowMenuBar(
+@@ -1451,11 +1463,15 @@ TkpSetWindowMenuBar(
       * currently attached, if any -- the "update existing" case above
       * already returned). */
      if (wmPtr->menubar) {
@@ -441,7 +447,7 @@ index a6d527efd..1a086542c 100644
  
      TkRecomputeMenu(menuPtr);
      wmPtr->menuHeight = menuPtr->totalHeight;
-@@ -1466,9 +1476,7 @@ TkpSetWindowMenuBar(
+@@ -1466,9 +1482,7 @@ TkpSetWindowMenuBar(
              winPtr->internalBorderBottom);
  
      if (wmPtr->flags & WM_NEVER_MAPPED) {
@@ -452,7 +458,7 @@ index a6d527efd..1a086542c 100644
          return;
      }
  
-@@ -1603,9 +1611,13 @@ TkWaylandMenubarCreateOrResize(
+@@ -1603,9 +1617,13 @@ TkWaylandMenubarCreateOrResize(
  /*
   *---------------------------------------------------------------------------
   *
@@ -468,7 +474,7 @@ index a6d527efd..1a086542c 100644
   *
   * Results:
   *     None.
-@@ -1616,56 +1628,98 @@ TkWaylandMenubarCreateOrResize(
+@@ -1616,56 +1634,98 @@ TkWaylandMenubarCreateOrResize(
   *---------------------------------------------------------------------------
   */
  
@@ -588,7 +594,7 @@ index a6d527efd..1a086542c 100644
   *
   *----------------------------------------------------------------------
   */
-@@ -1674,7 +1728,10 @@ MODULE_SCOPE void
+@@ -1674,7 +1734,10 @@ MODULE_SCOPE void
  TkWaylandMenubarForget(
      TkWindow *winPtr)
  {
@@ -600,20 +606,46 @@ index a6d527efd..1a086542c 100644
  }
  
  /*
-@@ -3273,6 +3330,38 @@ TkpMenuButtonPostMenu(
+@@ -3297,6 +3360,73 @@ TkpMenuButtonPostMenu(
      return result;
  }
  
 +/*
 + *---------------------------------------------------------------------------
 + *
-+ * ClearMenubarActive --
++ * MenuIsDying, ClearMenubarActive --
 + *
-+ *     Clears the active entry of the menubar whose menus closed, so that
-+ *     the menubar shows no highlight when no menu is open.
++ *     MenuIsDying tells if a menu or a window above it, up to its
++ *     toplevel, is being destroyed.  ClearMenubarActive clears the active
++ *     entry of the menubar whose menus closed, so that the menubar shows
++ *     no highlight when no menu is open.
++ *
++ * Results:
++ *     MenuIsDying gives 1 for a menu that is being destroyed, else 0.
++ *
++ * Side effects:
++ *     ClearMenubarActive redraws the menubar, unless it is being
++ *     destroyed.
 + *
 + *---------------------------------------------------------------------------
 + */
++
++static int
++MenuIsDying(
++    TkMenu *menuPtr)
++{
++    TkWindow *winPtr = (TkWindow *) menuPtr->tkwin;
++
++    for (; winPtr != NULL; winPtr = winPtr->parentPtr) {
++        if (winPtr->flags & TK_ALREADY_DEAD) {
++            return 1;
++        }
++        if (winPtr->flags & TK_TOP_HIERARCHY) {
++            break;
++        }
++    }
++    return menuPtr->tkwin == NULL;
++}
 +
 +static void
 +ClearMenubarActive(void)
@@ -624,6 +656,7 @@ index a6d527efd..1a086542c 100644
 +        return;
 +    }
 +    postedMenubarPtr = NULL;
++    menubarGrabSerial = 0;
 +    if (barPtr->active >= 0) {
 +        /*
 +         * The menubar is not a mapped window, so TkEventuallyRedrawMenu
@@ -631,7 +664,15 @@ index a6d527efd..1a086542c 100644
 +         */
 +        TkActivateMenuEntry(barPtr, -1);
 +        Tcl_CancelIdleCall((Tcl_IdleProc *)TkpDisplayMenu, (void *)barPtr);
-+        TkpDisplayMenu((void *)barPtr);
++
++        /*
++         * While its toplevel is destroyed (at the exit, for example) the
++         * surfaces of the menubar can be gone: do not draw then.
++         */
++
++        if (!MenuIsDying(barPtr)) {
++            TkpDisplayMenu((void *)barPtr);
++        }
 +    }
 +    barPtr->postedCascade = NULL;
 +}
@@ -639,7 +680,7 @@ index a6d527efd..1a086542c 100644
  /*
   *---------------------------------------------------------------------------
   *
-@@ -3293,6 +3382,8 @@ static void
+@@ -3317,6 +3447,8 @@ static void
  MenuStackPop(
      int toDepth)
  {
@@ -648,7 +689,7 @@ index a6d527efd..1a086542c 100644
      while (menuStackDepth > toDepth) {
          menuStackDepth--;
          MenuStackEntry *entry = &menuStack[menuStackDepth];
-@@ -3329,6 +3420,9 @@ MenuStackPop(
+@@ -3353,6 +3485,9 @@ MenuStackPop(
              MenuStackWindowEventProc, poppedMenuPtr);
          }
      }
@@ -658,7 +699,7 @@ index a6d527efd..1a086542c 100644
  }
  
  /*
-@@ -3674,6 +3768,8 @@ TkWaylandMenuDismissAll(void)
+@@ -3698,6 +3833,8 @@ TkWaylandMenuDismissAll(void)
  
      if (menuStackDepth > 0) {
          MenuStackPop(0);
@@ -667,7 +708,27 @@ index a6d527efd..1a086542c 100644
      }
  
      /*
-@@ -4757,6 +4853,8 @@ TkpInitializeMenuBindings(
+@@ -4163,9 +4300,17 @@ TkWaylandPostMenuAtAnchor(
+     TkWaylandPopup *popup;
+ 
+     if (xdg) {
++        uint32_t serial = passive ? 0 : TkWlPopupGrabSerial();
++
++        if (isRoot && pendingRootIsMenubar && !passive) {
++            if (serial != 0) {
++                menubarGrabSerial = serial;
++            } else if (postingMenubar) {
++                serial = menubarGrabSerial;
++            }
++        }
+         popup = TkWaylandXdgPopupCreate(gw, parentPopup, place,
+-                ax, ay, aw, ah, popupW, popupH,
+-                passive ? 0 : TkWlPopupGrabSerial(), 1);
++                ax, ay, aw, ah, popupW, popupH, serial, 1);
+     } else {
+         popup = TkWaylandSubsurfaceCreate(gw, postX, postY, popupW, popupH);
+     }
+@@ -4849,6 +4994,8 @@ TkpInitializeMenuBindings(
  {
      Tcl_CreateObjCommand2(interp, "::tk::wayland::menuwidth",
              MenuWidthObjCmd, NULL, NULL);
@@ -676,7 +737,22 @@ index a6d527efd..1a086542c 100644
  }
  
  /*
-@@ -5924,6 +6022,15 @@ TkWaylandMenuGetScrollInfo(
+@@ -5725,7 +5872,14 @@ TkWaylandMenubarHandleMotion(
+              * If a dropdown is already open, switch to this entry's menu.
+              */
+             if (TkWaylandMenuGetDepth() > 0 && TkWaylandMenuStackRootIsMenubar()) {
++		/*
++		 * The menubar keeps its active entry while the old menu
++		 * closes: without it, the next motion over the same entry
++		 * would post the menu again.
++		 */
++		postingMenubar = 1;
+                 TkWaylandMenuPopToDepth(0);
++		postingMenubar = 0;
+                 MenubarPostCascadeAtEntry(wmPtr, menuPtr, mePtr);
+             }
+         }
+@@ -6016,6 +6170,15 @@ TkWaylandMenuGetScrollInfo(
  MODULE_SCOPE void
  TkWaylandMenuHandleEscape(void)
  {
@@ -692,7 +768,7 @@ index a6d527efd..1a086542c 100644
      TkWaylandMenuDismissAll();
  }
  
-@@ -6103,7 +6210,7 @@ TkWaylandMenuPopToDepth(int depth)
+@@ -6195,7 +6358,7 @@ TkWaylandMenuPopToDepth(int depth)
  MODULE_SCOPE Tk_Window
  TkWaylandMenuGetParentWindow(void)
  {
@@ -701,7 +777,7 @@ index a6d527efd..1a086542c 100644
          return (Tk_Window)menuStack[menuStackDepth - 2].menuPtr->tkwin;
      }
      return NULL;
-@@ -6135,7 +6242,10 @@ TkWaylandPostVirtualEvent(
+@@ -6227,7 +6390,10 @@ TkWaylandPostVirtualEvent(
      Tcl_Interp *interp;
      size_t nameLen;
      char *strippedName;
@@ -713,7 +789,7 @@ index a6d527efd..1a086542c 100644
  
      if (!winPtr || !eventName) {
          DEBUG_LOG("TkWaylandPostVirtualEvent: invalid parameters");
-@@ -6168,38 +6278,38 @@ TkWaylandPostVirtualEvent(
+@@ -6260,38 +6426,38 @@ TkWaylandPostVirtualEvent(
      strippedName[nameLen - 4] = '\0';
  
      memset(&event, 0, sizeof(event));
@@ -768,7 +844,7 @@ index a6d527efd..1a086542c 100644
      }
  }
  
-@@ -6331,7 +6441,8 @@ TkWaylandMenuActive(void)
+@@ -6423,7 +6589,8 @@ TkWaylandMenuActive(void)
  MODULE_SCOPE Tk_Window
  TkWaylandMenuGetTopmostWindow(void)
  {
@@ -778,7 +854,7 @@ index a6d527efd..1a086542c 100644
          return (Tk_Window)menuStack[menuStackDepth - 1].menuPtr->tkwin;
      }
      return NULL;
-@@ -6396,13 +6507,103 @@ MenubarPostCascadeAtEntry(
+@@ -6488,13 +6655,103 @@ MenubarPostCascadeAtEntry(
               Tcl_GetString(mePtr->namePtr), mePtr->x);
  
      pendingRootIsMenubar = 1;
@@ -882,7 +958,7 @@ index a6d527efd..1a086542c 100644
  /*
   *---------------------------------------------------------------------------
   *
-@@ -6471,7 +6672,9 @@ TkWaylandMenubarActivateFirst(TkWindow *winPtr)
+@@ -6563,7 +6820,9 @@ TkWaylandMenubarActivateFirst(TkWindow *winPtr)
          TkpDisplayMenu((void *)menuPtr);
  
          /* If it's a cascade, post its menu; either way this entry is used. */
@@ -893,7 +969,7 @@ index a6d527efd..1a086542c 100644
          return 1;
      }
  
-@@ -6514,9 +6717,14 @@ TkWaylandMenubarMove(TkWindow *winPtr, int direction)
+@@ -6606,9 +6865,14 @@ TkWaylandMenubarMove(TkWindow *winPtr, int direction)
       */
      int wasPosted = (TkWaylandMenuGetDepth() > 0);
  
@@ -962,7 +1038,7 @@ index 03a754506..c1729e70e 100644
   * Local Variables:
   * mode: c
 diff --git a/wayland/tkWaylandWm.c b/wayland/tkWaylandWm.c
-index 1f685143b..b39168927 100644
+index 4f0acd411..210dfa1fc 100644
 --- a/wayland/tkWaylandWm.c
 +++ b/wayland/tkWaylandWm.c
 @@ -1760,6 +1760,7 @@ TkWmMapWindow(TkWindow *winPtr)

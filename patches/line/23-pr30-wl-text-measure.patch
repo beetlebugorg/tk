@@ -77,11 +77,72 @@ index 477a7ba02..6439283b6 100644
  #endif
  
  /*
+diff --git a/generic/ttk/ttkEntry.c b/generic/ttk/ttkEntry.c
+index d07697efb..85207611c 100644
+--- a/generic/ttk/ttkEntry.c
++++ b/generic/ttk/ttkEntry.c
+@@ -1150,11 +1150,18 @@ EntryDoLayout(void *recordPtr)
+ {
+     Entry *entryPtr = (Entry *)recordPtr;
+     WidgetCore *corePtr = &entryPtr->core;
+-    Tk_TextLayout textLayout = entryPtr->entry.textLayout;
++    Tk_TextLayout textLayout;
+     Tcl_Size leftIndex = entryPtr->entry.xscroll.first;
+     Tcl_Size rightIndex;
+     Ttk_Box textarea;
+ 
++    /* Measure the text again: a change of the font or of the scale of
++     * the display (the world changed) can change its width.  A layout from
++     * before the change puts the insert cursor inside the last character.
++     */
++    EntryUpdateTextLayout(entryPtr);
++    textLayout = entryPtr->entry.textLayout;
++
+     Ttk_PlaceLayout(corePtr->layout,corePtr->state,Ttk_WinBox(corePtr->tkwin));
+     textarea = Ttk_ClientRegion(corePtr->layout, "textarea");
+ 
+diff --git a/tests/ttk/entry.test b/tests/ttk/entry.test
+index cdd1f0302..91246982c 100644
+--- a/tests/ttk/entry.test
++++ b/tests/ttk/entry.test
+@@ -470,6 +470,32 @@ test entry-13.1 {selected text of an unfocused entry uses the -foreground state
+     ttk::style theme use $theme
+ } -result 1
+ 
++test entry-14.1 {the text is measured again after a change of its named font} -setup {
++    font create EntryTestFont -family Helvetica -size 8
++    toplevel .t
++    ttk::entry .t.e -font EntryTestFont -width 40
++    pack .t.e
++    .t.e insert end "Sample text"
++    update
++} -body {
++    font configure EntryTestFont -size 20
++    # An entry made after the change measures with the new size.
++    ttk::entry .t.f -font EntryTestFont -width 40
++    pack .t.f
++    .t.f insert end "Sample text"
++    update
++    set out {}
++    foreach w {.t.e .t.f} {
++	lassign [$w bbox 0] x0
++	lassign [$w bbox 10] x width
++	lappend out [expr {$x - $x0}] $width
++    }
++    expr {[lrange $out 0 1] eq [lrange $out 2 3]}
++} -cleanup {
++    destroy .t
++    font delete EntryTestFont
++} -result 1
++
+ #
+ # TESTFILE CLEANUP
+ #
 diff --git a/tests/waylandScale.test b/tests/waylandScale.test
-index c461ed390..73de6f4a7 100644
+index c461ed390..8b42c44bb 100644
 --- a/tests/waylandScale.test
 +++ b/tests/waylandScale.test
-@@ -300,6 +300,60 @@ test waylandScale-3.3 {a text draws the same after a scroll at scale 1.25 (CPU)}
+@@ -300,6 +300,164 @@ test waylandScale-3.3 {a text draws the same after a scroll at scale 1.25 (CPU)}
      scaleResult cpu $scrollScript 0 150
  } -result {0 0 0 0 0 0 0 0 0}
  
@@ -139,24 +200,140 @@ index c461ed390..73de6f4a7 100644
 +    scaleResult cpu $firstMeasureScript 0 120
 +} -result {1 1}
 +
++# Counts the commits of surfaces in the protocol log between the lines
++# MARK1 and MARK2 of the child.
++proc idleCommits {out} {
++    if {![regexp {MARK1(.*)MARK2} $out -> part]} {
++	return "no marks"
++    }
++    return [regexp -all {wl_surface#[0-9]+\.commit\(\)} $part]
++}
++
++# Two toplevels have different scales: 1.5 and the scale 2 of the output.
++# A draw at one scale must not make the widgets measure again, and the
++# windows must not draw again and again while nothing changes.  The wait
++# before MARK1 is longer than the one second that a present can wait for
++# the frame callback of a window that the kiosk shell does not show.
++set twoScalesScript {
++    ttk::label .l -text "Option one and more text"
++    pack .l
++    toplevel .t
++    ttk::label .t.l -text "Second window"
++    pack .t.l
++    update
++    testwaylandscale . 180
++    after 1500 {set ::go 1}
++    vwait ::go
++    puts stderr MARK1
++    after 1000 {set ::go 2}
++    vwait ::go
++    puts stderr MARK2
++    puts "RESULT ok"
++    exit
++}
++
++test waylandScale-4.3 {two toplevels at two scales do not draw while idle} -constraints {
++    weston
++} -body {
++    lassign [scaleResult cpu $twoScalesScript 1 120] res out
++    list $res [idleCommits $out]
++} -result {ok 0}
++
++# An override-redirect toplevel, a tooltip, draws at the scale of its
++# parent from its first frame: its buffer has the size of the popup at
++# the scale 1.5, and nothing draws while it is idle.
++set tooltipScript {
++    label .l -text "A label"
++    pack .l
++    update
++    testwaylandscale . 180
++    update
++    after 300
++    toplevel .tip
++    wm overrideredirect .tip 1
++    label .tip.l -text "The text of a tooltip" -background #ffffe0
++    pack .tip.l
++    wm geometry .tip +20+20
++    after 1500 {set ::go 1}
++    vwait ::go
++    puts stderr MARK1
++    after 1000 {set ::go 2}
++    vwait ::go
++    puts stderr MARK2
++    puts "RESULT [winfo width .tip] [winfo height .tip]"
++    exit
++}
++
++test waylandScale-4.4 {a tooltip draws at the scale of its parent} -constraints {
++    weston
++} -body {
++    lassign [scaleResult cpu $tooltipScript 1 120] res out
++    lassign $res w h
++    # The popup is the last xdg_popup; its buffer is the next wl_buffer.
++    set start [string last get_popup $out]
++    regexp -start $start {create_buffer\(new id wl_buffer#[0-9]+, 0, ([0-9]+), ([0-9]+),} \
++	    $out -> bw bh
++    list [expr {$bw == round($w * 1.5)}] [expr {$bh == round($h * 1.5)}] \
++	    [idleCommits $out]
++} -result {1 1 0}
++
++# An application withdraws "." and shows its widgets in another
++# toplevel.  The scale of that toplevel is the scale of the measures.
++set withdrawnScript {
++    set s "Fine detail of the folders, and the Airplane mode."
++    wm withdraw .
++    toplevel .t
++    label .t.l -text $s -padx 0 -pady 0 -borderwidth 0 -highlightthickness 0
++    pack .t.l
++    update
++    after 300
++    update
++    set m1 [font measure TkDefaultFont $s]
++    testwaylandscale .t 180
++    update
++    after 300
++    update
++    set m2 [font measure TkDefaultFont $s]
++    puts "RESULT [expr {[winfo reqwidth .t.l] == $m2}] [expr {$m1 != $m2}]"
++    exit
++}
++
++test waylandScale-4.5 {a withdrawn main window: a shown toplevel gives the scale} -constraints {
++    weston
++} -body {
++    scaleResult cpu $withdrawnScript 0 120
++} -result {1 1}
++
  cleanupTests
  return
  
 diff --git a/wayland/tkWaylandDisplay.h b/wayland/tkWaylandDisplay.h
-index 0be2c1e22..a0c8dcf4e 100644
+index 3b3164a58..0035c928d 100644
 --- a/wayland/tkWaylandDisplay.h
 +++ b/wayland/tkWaylandDisplay.h
-@@ -291,6 +291,8 @@ MODULE_SCOPE void	TkWlSetWindowMonitor(TkWlWindow *window,
+@@ -55,6 +55,9 @@ struct TkWlWindow {
+ 				 * or 0 before the compositor sent one. */
+     char *title;
+     char *appId;
++    struct TkWlWindow *scaleParent;
++				/* A hidden window that draws for a popup
++				 * takes the scale of this window, or NULL. */
+     int minWidth, minHeight;	/* Size limits, or TKWL_DONT_CARE. */
+     int maxWidth, maxHeight;
+     int aspectNumer, aspectDenom;
+@@ -292,6 +295,10 @@ MODULE_SCOPE void	TkWlSetWindowMonitor(TkWlWindow *window,
  			    TkWlOutput *output, int x, int y, int width,
  			    int height, int refreshRate);
  MODULE_SCOPE TkWlOutput *TkWlGetWindowMonitor(TkWlWindow *window);
 +MODULE_SCOPE int	TkWlTestSetWindowScale(TkWlWindow *window,
 +			    int scale120);
++MODULE_SCOPE void	TkWlSetWindowScaleParent(TkWlWindow *window,
++			    TkWlWindow *parent);
+ MODULE_SCOPE void	TkWlApplyBufferScale(TkWlWindow *window);
  MODULE_SCOPE void	TkWlSetWindowTitle(TkWlWindow *window,
  			    const char *title);
- MODULE_SCOPE void	TkWlSetWindowAppId(TkWlWindow *window,
 diff --git a/wayland/tkWaylandInit.c b/wayland/tkWaylandInit.c
-index c406dc2e1..b5b63576c 100644
+index c406dc2e1..9e33a5834 100644
 --- a/wayland/tkWaylandInit.c
 +++ b/wayland/tkWaylandInit.c
 @@ -54,6 +54,7 @@
@@ -167,15 +344,7 @@ index c406dc2e1..b5b63576c 100644
  
  /*
   * Wayland app_id to apply to newly created toplevels - see
-@@ -1462,6 +1463,7 @@ TkWaylandBeginDraw(
-      */
-     float scale;
-     TkWlGetWindowContentScale(wlWindow, &scale, NULL);
-+    CheckMeasureScale(scale);
- 
-     /* Check if the clipRect for the child is correct. */
-     if (! Tk_IsTopLevel(childPtr)) {
-@@ -1792,6 +1794,87 @@ TkWaylandWaitForWindowVisible(
+@@ -1792,6 +1793,131 @@ TkWaylandWaitForWindowVisible(
      DEBUG_LOG("TkWaylandWaitForWindowVisible: gave up waiting");
  }
  
@@ -189,9 +358,11 @@ index c406dc2e1..b5b63576c 100644
 + *	buffer.  A
 + *	widget that measured its text before the compositor sent the scale
 + *	of the window has widths of scale 1, and its text is cut off.  So Tk
-+ *	measures at the scale of the last window that it drew.  When that
-+ *	scale changes, each widget computes its geometry again, as after a
-+ *	change of a named font.
++ *	measures at the scale of the main window.  When the compositor
++ *	changes that scale, each widget computes its geometry again, as
++ *	after a change of a named font, once in the next idle time.  A draw
++ *	never starts it: the windows of other scales (another output, or a
++ *	popup before its scale) would start it again and again.
 + *
 + *----------------------------------------------------------------------
 + */
@@ -248,8 +419,10 @@ index c406dc2e1..b5b63576c 100644
 +     * of the main window at that time, which can be 1 while the
 +     * compositor has not sent the scale yet.
 +     */
-+    stale = (measureScale != 0.0f && scale != measureScale)
-+	    || (measuredScale != 0.0f && scale != measuredScale);
++    if (scale == measureScale) {
++	return;
++    }
++    stale = measuredScale != 0.0f && scale != measuredScale;
 +    measureScale = scale;
 +    if (stale) {
 +	measuredScale = scale;
@@ -260,10 +433,50 @@ index c406dc2e1..b5b63576c 100644
 +    }
 +}
 +
++/*
++ *----------------------------------------------------------------------
++ *
++ * TkWaylandWindowScaleChanged --
++ *
++ *	Called when the size or the scale of the framebuffer of a window
++ *	changes.  A new scale of a main window (".") changes the scale of
++ *	the measures.  This runs only on a change of a size or a scale,
++ *	never on a draw.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	May schedule a new layout of all widgets.
++ *
++ *----------------------------------------------------------------------
++ */
++
++MODULE_SCOPE void
++TkWaylandWindowScaleChanged(
++    TkWlWindow *wlWindow)
++{
++    TkWindow *winPtr = wlWindow ? TkWaylandGetTkWindow(wlWindow) : NULL;
++    float scale;
++
++    /*
++     * An application that withdraws "." shows its widgets in other
++     * toplevels: then the scale of a shown toplevel counts.
++     */
++
++    if (winPtr == NULL || winPtr->mainPtr == NULL
++	    || (winPtr != winPtr->mainPtr->winPtr
++	    && Tk_IsMapped(winPtr->mainPtr->winPtr))) {
++	return;
++    }
++    TkWlGetWindowContentScale(wlWindow, &scale, NULL);
++    CheckMeasureScale(scale);
++}
++
  /*
   *----------------------------------------------------------------------
   *
-@@ -1854,6 +1937,10 @@ TkWaylandGetRendererForMeasure(void)
+@@ -1854,6 +1980,10 @@ TkWaylandGetRendererForMeasure(void)
          float scale;
          int   winW, winH;
          TkWlGetWindowContentScale(mainWlWindow, &scale, NULL);
@@ -275,10 +488,18 @@ index c406dc2e1..b5b63576c 100644
          TkWlRResetTransform(vg);
          TkWlRBeginFrame(vg, winW, winH, scale);
 diff --git a/wayland/tkWaylandInt.h b/wayland/tkWaylandInt.h
-index 6dfbbda0b..9751f30eb 100644
+index 9275faf60..bcfa68387 100644
 --- a/wayland/tkWaylandInt.h
 +++ b/wayland/tkWaylandInt.h
-@@ -778,6 +778,7 @@ MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
+@@ -592,6 +592,7 @@ MODULE_SCOPE int         TkWaylandBeginDraw(Drawable drawable, GC gc, TkWaylandD
+ MODULE_SCOPE void        TkWaylandEndDraw(TkWaylandDrawingContext *dcPtr);
+ MODULE_SCOPE TkWlRenderer *TkWaylandGetRenderer(Drawable drawable);
+ MODULE_SCOPE TkWlRenderer *TkWaylandGetRendererForMeasure(void);
++MODULE_SCOPE void	TkWaylandWindowScaleChanged(TkWlWindow *wlWindow);
+ MODULE_SCOPE void        TkWaylandFlushConfigures(void);
+ MODULE_SCOPE int         tkWaylandServerDecorations;
+ MODULE_SCOPE void        tkWaylandInitClipMask(TkWindow *winPtr);
+@@ -778,6 +779,7 @@ MODULE_SCOPE int	TkWlFdWatchIs(const TkWlFdWatch *watch, int fd);
  
  extern DLLEXPORT int	TkWlTestFdReuse(void);
  extern DLLEXPORT int	TkWlTestKey(Tk_Window tkwin, int code, int mods);
@@ -287,10 +508,19 @@ index 6dfbbda0b..9751f30eb 100644
  MODULE_SCOPE void  TkWaylandTextInputCleanup(void);
  MODULE_SCOPE void  TkWaylandUpdateKeyboardModifiers(int keyMods);
 diff --git a/wayland/tkWaylandNotify.c b/wayland/tkWaylandNotify.c
-index c1729e70e..07b2c1804 100644
+index c1729e70e..e80be4713 100644
 --- a/wayland/tkWaylandNotify.c
 +++ b/wayland/tkWaylandNotify.c
-@@ -2200,6 +2200,42 @@ TkWlTestKey(
+@@ -898,6 +898,8 @@ TkWaylandFramebufferSizeCallback(
+         return;
+     }
+ 
++    TkWaylandWindowScaleChanged(window);
++
+     TkWindow *winPtr = TkWaylandGetTkWindow(window);
+     if (!winPtr) {
+         DEBUG_LOG("FramebufferSizeCallback: No Tk window!");
+@@ -2200,6 +2202,42 @@ TkWlTestKey(
      return 1;
  }
  
@@ -334,10 +564,94 @@ index c1729e70e..07b2c1804 100644
   * Local Variables:
   * mode: c
 diff --git a/wayland/tkWaylandSurface.c b/wayland/tkWaylandSurface.c
-index 4a5422eff..9dd1ad214 100644
+index bd1183492..084437808 100644
 --- a/wayland/tkWaylandSurface.c
 +++ b/wayland/tkWaylandSurface.c
-@@ -195,6 +195,39 @@ static const struct wp_fractional_scale_v1_listener fractionalScaleListener = {
+@@ -60,6 +60,8 @@ static void	ResizeFramebuffer(TkWlWindow *win);
+ static void	SetOpaqueRegion(TkWlWindow *win);
+ static void	UpdateSizeLimits(TkWlWindow *win);
+ static void	UpdateScale(TkWlWindow *win);
++static int	WindowScale120(TkWlWindow *win);
++static void	ScaleChildren(TkWlWindow *win);
+ 
+ /*
+  *----------------------------------------------------------------------
+@@ -157,6 +159,7 @@ UpdateScale(
+     if (win->visible && CALLBACK(win, refresh)) {
+ 	win->callbacks->refresh(win);
+     }
++    ScaleChildren(win);
+ }
+ 
+ /*
+@@ -192,12 +195,106 @@ PreferredScale(
+     if (win->visible && CALLBACK(win, refresh)) {
+ 	win->callbacks->refresh(win);
+     }
++    ScaleChildren(win);
++}
++
++/*
++ *----------------------------------------------------------------------
++ *
++ * WindowScale120, ScaleChildren, TkWlSetWindowScaleParent --
++ *
++ *	The hidden window of an override-redirect toplevel or a menu is
++ *	never shown, so the compositor sends no scale for it.  It takes
++ *	the scale of the window of its popup, from the first draw on, and
++ *	follows each change of that scale.
++ *
++ * Results:
++ *	WindowScale120 returns the scale of a window times 120.
++ *
++ * Side effects:
++ *	ScaleChildren and TkWlSetWindowScaleParent resize the framebuffer
++ *	of the hidden windows.
++ *
++ *----------------------------------------------------------------------
++ */
++
++static int
++WindowScale120(
++    TkWlWindow *win)
++{
++    int depth;
++
++    for (depth = 0; win->scaleParent && depth < 8; depth++) {
++	win = win->scaleParent;
++    }
++    if (win->viewport && win->scale120 > 0) {
++	return win->scale120;
++    }
++    return win->bufferScale * 120;
++}
++
++static void
++ScaleChildren(
++    TkWlWindow *win)
++{
++    TkWlWindow *child;
++
++    for (child = windowList; child; child = child->nextPtr) {
++	if (child->scaleParent == win) {
++	    ResizeFramebuffer(child);
++	}
++    }
++}
++
++void
++TkWlSetWindowScaleParent(
++    TkWlWindow *win,
++    TkWlWindow *parent)
++{
++    if (win == NULL || parent == win || win->scaleParent == parent) {
++	return;
++    }
++    win->scaleParent = parent;
++    ResizeFramebuffer(win);
+ }
+ 
+ static const struct wp_fractional_scale_v1_listener fractionalScaleListener = {
      PreferredScale
  };
  
@@ -377,3 +691,68 @@ index 4a5422eff..9dd1ad214 100644
  /*
   *----------------------------------------------------------------------
   *
+@@ -256,7 +353,12 @@ static void
+ ResizeFramebuffer(
+     TkWlWindow *win)
+ {
+-    if (win->viewport && win->scale120 > 0) {
++    if (win->scaleParent) {
++	int scale120 = WindowScale120(win);
++
++	win->fbWidth = (win->width * scale120 + 60) / 120;
++	win->fbHeight = (win->height * scale120 + 60) / 120;
++    } else if (win->viewport && win->scale120 > 0) {
+ 	win->fbWidth = (win->width * win->scale120 + 60) / 120;
+ 	win->fbHeight = (win->height * win->scale120 + 60) / 120;
+ 	wp_viewport_set_destination(win->viewport, win->width, win->height);
+@@ -827,6 +929,15 @@ TkWlDestroyWindow(
+ 	    break;
+ 	}
+     }
++    {
++	TkWlWindow *child;
++
++	for (child = windowList; child; child = child->nextPtr) {
++	    if (child->scaleParent == win) {
++		TkWlSetWindowScaleParent(child, NULL);
++	    }
++	}
++    }
+     win->callbacks = NULL;
+     if (win->frameCallback) {
+ 	wl_callback_destroy(win->frameCallback);
+@@ -1197,8 +1308,7 @@ TkWlGetWindowContentScale(
+     float *xscale,
+     float *yscale)
+ {
+-    float scale = (win->viewport && win->scale120 > 0)
+-	    ? win->scale120 / 120.0f : (float) win->bufferScale;
++    float scale = WindowScale120(win) / 120.0f;
+ 
+     if (xscale) {
+ 	*xscale = scale;
+diff --git a/wayland/tkWaylandWm.c b/wayland/tkWaylandWm.c
+index 210dfa1fc..0e3f16d63 100644
+--- a/wayland/tkWaylandWm.c
++++ b/wayland/tkWaylandWm.c
+@@ -906,6 +906,12 @@ SetOverrideInfo(
+ 	Tcl_InitHashTable(&overridePopupTable, TCL_ONE_WORD_KEYS);
+ 	overridePopupTableReady = 1;
+     }
++    /*
++     * The hidden window draws at the scale of the popup's parent.
++     */
++
++    TkWlSetWindowScaleParent(TkWaylandGetWlWindow(winPtr),
++	    popup ? parent : NULL);
+     if (popup == NULL) {
+ 	hPtr = Tcl_FindHashEntry(&overridePopupTable, (char *) winPtr);
+ 	if (hPtr) {
+@@ -1452,6 +1458,7 @@ MapOverridePopup(
+      */
+     winPtr->changes.x = x;
+     winPtr->changes.y = y;
++    TkWlSetWindowScaleParent(TkWaylandGetWlWindow(winPtr), parent);
+     SyncBackingStoreSize(winPtr, w, h);
+ 
+     popup = TkWaylandXdgPopupCreate(parent, NULL, TKWAYLAND_POPUP_AT,

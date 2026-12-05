@@ -517,7 +517,7 @@ index d5239e068..ae0538616 100644
  AC_SUBST([ATK_LIBS])
 -AC_SUBST([SPEECHD_CFLAGS])
 -AC_SUBST([SPEECHD_LIBS])
- 
+-
 -# Add libspeechd to the link line for X11 and Wayland builds, but only
 -# when accessibility is enabled (SPEECHD_LIBS is empty otherwise, and
 -# this block is skipped entirely for Aqua, where enable_accessibility=no).
@@ -528,6 +528,7 @@ index d5239e068..ae0538616 100644
 -    LIBS="$LIBS $SPEECHD_LIBS"
 -  ])
 -])
++
 +# Tk neither needs the header of libspeechd nor links it.
 +# tkUnixSpeechd.c loads it at run time, so Tk builds and starts on a
 +# system with no Speech Dispatcher.

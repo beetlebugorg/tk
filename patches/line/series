@@ -23,4 +23,5 @@
 23-pr30-wl-text-measure.patch
 24-pr31-wl-menu-entry-colors.patch
 25-pr32-wl-base-fixes.patch
-series
+26-pr33-wl-transient-parent.patch
+27-pr34-wl-touch.patch

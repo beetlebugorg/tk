@@ -1,6 +1,6 @@
 diff --git a/doc/colorscheme.n b/doc/colorscheme.n
 new file mode 100644
-index 000000000..59e79e60a
+index 000000000..7e7d91a97
 --- /dev/null
 +++ b/doc/colorscheme.n
 @@ -0,0 +1,143 @@
@@ -50,9 +50,9 @@ index 000000000..59e79e60a
 +.
 +With no argument, returns the contrast in use: \fBhigh\fR or
 +\fBnormal\fR. With an argument, uses that contrast. The high contrast sets
-+also give these cues: a bold label on the selected tab, a dashed edge on a
-+disabled button or field, an edge of 2 pixels on a pressed button, and an
-+edge on the trough of a progress bar.
++also give these cues: a bold label on the selected tab, an edge of 2
++pixels on a pressed button, and an edge on the trough of a progress
++bar.
 +.TP
 +\fBttk::theme::modern::setAccent\fR ?\fIcolor\fR?
 +.
@@ -163,10 +163,10 @@ index b2a04b4cc..3c46ca3e5 100644
  #endif
 diff --git a/library/ttk/modernTheme.tcl b/library/ttk/modernTheme.tcl
 new file mode 100644
-index 000000000..b0df738b4
+index 000000000..23084005a
 --- /dev/null
 +++ b/library/ttk/modernTheme.tcl
-@@ -0,0 +1,1094 @@
+@@ -0,0 +1,1131 @@
 +#
 +# "modern" theme: the look of Tk on Wayland.
 +#
@@ -219,7 +219,7 @@ index 000000000..b0df738b4
 +	    ring           #5394ab
 +	    selectbg       #b4e0f0
 +	    selectfg       #201e1a
-+	    disabledfg     #95928c
++	    disabledfg     #6c6963
 +	    disabledbg     #eeede9
 +	    menubg         #fffefb
 +	    menuhover      #eae8e4
@@ -260,7 +260,7 @@ index 000000000..b0df738b4
 +	    ring           #90d3eb
 +	    selectbg       #153e4b
 +	    selectfg       #edebe7
-+	    disabledfg     #5d5a55
++	    disabledfg     #96938d
 +	    disabledbg     #23211d
 +	    menubg         #272521
 +	    menuhover      #35332e
@@ -278,7 +278,7 @@ index 000000000..b0df738b4
 +	    white          #fffdfa
 +	    ink            #13110e
 +	    ringwidth      2
-+	    ringoffset     0
++	    ringoffset     2
 +	}
 +	hc-light {
 +	    bg             #fdfcf8
@@ -592,13 +592,16 @@ index 000000000..b0df738b4
 +    array set c [Colors]
 +
 +    # The cues of the high contrast set that are not color: a bold label
-+    # on the selected tab, a dashed edge on a disabled control, and an
-+    # edge of 2 pixels on a pressed button.
++    # on the selected tab, and an edge of 2 pixels on a pressed button.
++    # A disabled control has the same edge as an enabled one, in the
++    # disabled colors.
 +    if {"ModernBoldFont" ni [font names]} {
 +	font create ModernBoldFont
 +    }
-+    font configure ModernBoldFont {*}[font actual TkDefaultFont] -weight bold
-+    set dash [expr {$contrast ? 4 : 0}]
++    # The bold font of a selected tab or segment: the spec of
++    # TkDefaultFont, so that it has the same size and baseline.
++    font configure ModernBoldFont {*}[font configure TkDefaultFont] \
++	    -weight bold
 +    set pressedWidth [expr {$contrast ? 2 : 1}]
 +
 +    ttk::style theme settings modern {
@@ -636,10 +639,10 @@ index 000000000..b0df738b4
 +	ttk::style map TButton \
 +	    -background [list disabled $c(bg) pressed $c(accent)] \
 +	    -foreground [list disabled $c(disabledfg) pressed $c(accentfg)] \
-+	    -bordercolor [list pressed $c(accent) active $c(accent)] \
++	    -bordercolor [list disabled $c(disabledfg) pressed $c(accent) \
++		    active $c(accent)] \
 +	    -borderwidth [list pressed $pressedWidth] \
-+	    -borderdash [list disabled $dash] \
-+	    -ringcolor $ring
++	    -ringcolor [list disabled {} {*}$ring]
 +	ttk::style configure Accent.TButton \
 +	    -background $c(accent) -foreground $c(accentfg) \
 +	    -bordercolor $c(accent)
@@ -652,7 +655,8 @@ index 000000000..b0df738b4
 +	ttk::style map Toolbutton \
 +	    -background [list pressed $c(accent) selected $c(accent) \
 +		    active $c(hover)] \
-+	    -foreground [list pressed $c(accentfg) selected $c(accentfg)] \
++	    -foreground [list disabled $c(disabledfg) pressed $c(accentfg) \
++		    selected $c(accentfg)] \
 +	    -bordercolor [list active $c(hover)] \
 +	    -ringcolor $ring
 +
@@ -667,10 +671,10 @@ index 000000000..b0df738b4
 +		-arrowcolor $c(muted) -background $c(bg) \
 +		-bordercolor $c(borderstrong)
 +	    ttk::style map $style \
-+		-bordercolor [list focus $c(accent) active $c(accent)] \
-+		-borderdash [list disabled $dash] \
++		-bordercolor [list disabled $c(disabledfg) invalid $c(danger) \
++			active $c(accent)] \
 +		-fieldbackground [list readonly $c(field) disabled $c(bg)] \
-+		-ringcolor [list focus $c(ring)]
++		-ringcolor [list disabled {} invalid $c(danger) focus $c(ring)]
 +	}
 +	ttk::style configure ComboboxPopdownFrame -relief flat \
 +	    -bordercolor $c(border)
@@ -682,7 +686,11 @@ index 000000000..b0df738b4
 +		-bordercolor $c(borderstrong) \
 +		-indicatormargin {0 0 8 0}
 +	    ttk::style map $style \
-+		-bordercolor [list active $c(accent)]
++		-bordercolor [list disabled $c(disabledfg) active $c(accent)] \
++		-indicatorcolor [list disabled $c(disabledfg)] \
++		-indicatorbackground [list disabled $c(bg)] \
++		-indicatorforeground [list disabled $c(bg)] \
++		-ringcolor [list disabled {} {*}$ring]
 +	}
 +
 +	ttk::style configure TLabel -padding 2
@@ -692,7 +700,8 @@ index 000000000..b0df738b4
 +	ttk::style configure TFrame -background $c(bg)
 +
 +	ttk::style configure TNotebook -padding {8 4 8 8} -tabmargins {4 0} \
-+	    -background $c(bg) -ringwidth 0 -ringgap 0
++	    -background $c(bg) -ringwidth 0 -ringgap 0 \
++	    -bordercolor $c(borderstrong)
 +	ttk::style configure TNotebook.Tab -padding {12 6} \
 +	    -background $c(bg) -foreground $c(muted) \
 +	    -bordercolor $c(bg) -lightcolor $c(bg) -darkcolor $c(bg)
@@ -707,7 +716,7 @@ index 000000000..b0df738b4
 +	# arrows, and a trough that shows on hover.
 +	ttk::style configure TScrollbar -width 10 -height 10 -arrowsize 10 \
 +	    -background $c(thumb) -inset 2 -bordercolor {} \
-+	    -troughcolor $c(bg)
++	    -troughcolor $c(bg) -troughsurround $c(bg)
 +	ttk::style map TScrollbar \
 +	    -background [list pressed $c(thumbhover) active $c(thumbhover)] \
 +	    -troughcolor [list hover $c(track)]
@@ -716,15 +725,25 @@ index 000000000..b0df738b4
 +	    -troughthickness 4 -sliderlength 16 -sliderthickness 16
 +	ttk::style map TScale -sliderbordercolor [list active $c(accent)]
 +
-+	ttk::style configure TProgressbar -background $c(accent) \
++	# The fill of a progress bar: the first accent color with a
++	# contrast of 3:1 on the trough.
++	set fill $c(accent)
++	foreach k {accent accenthover accentpressed} {
++	    if {[okl::cr $c($k) $c(track)] >= 3.0} {
++		set fill $c($k)
++		break
++	    }
++	}
++	ttk::style configure TProgressbar -background $fill \
++	    -troughsurround $c(bg) -bordercolor {} \
 +	    -troughcolor $c(track) -thickness 8 -troughthickness 8 \
 +	    -troughbordercolor [expr {$contrast ? $c(borderstrong) : ""}]
 +
 +	ttk::style configure Treeview -background $c(field) \
 +	    -fieldbackground $c(field) -foreground $c(fg)
 +	ttk::style map Treeview \
-+	    -background [list selected $c(selectbg)] \
-+	    -foreground [list selected $c(selectfg)] \
++	    -background [list selected $c(accent)] \
++	    -foreground [list selected $c(accentfg)] \
 +	    -bordercolor [list focus $c(accent)] \
 +	    -ringcolor [list focus $c(ring)]
 +	ttk::style configure Item -padding {8 4}
@@ -754,6 +773,18 @@ index 000000000..b0df738b4
 +		    Button.label -sticky nswe
 +		}
 +	    }
++	}
++	# A check or a radio button has no dotted focus box: the indicator
++	# draws the focus ring.  Switch.TCheckbutton draws a switch.
++	foreach {style indicator} {
++	    TCheckbutton Checkbutton.indicator
++	    TRadiobutton Radiobutton.indicator
++	    Switch.TCheckbutton Switch.indicator
++	} {
++	    ttk::style layout $style [list \
++		Checkbutton.padding -sticky nswe -children [list \
++		    $indicator -side left -sticky {} \
++		    Checkbutton.label -side left -sticky nswe]]
 +	}
 +	ttk::style layout TEntry {
 +	    Entry.field -sticky nswe -children {
@@ -1197,6 +1228,7 @@ index 000000000..b0df738b4
 +proc ttk::theme::modern::Retint {w} {
 +    variable last
 +    variable before
++    variable current
 +    if {$w eq "."} {
 +	# Forget the values of the widgets that are gone.
 +	foreach key [array names last] {
@@ -1211,11 +1243,16 @@ index 000000000..b0df738b4
 +		continue
 +	    }
 +	    lassign $spec opt name class dflt value
-+	    if {![string match *olor* $class]
-+		    && $class ni {Background Foreground}} {
++	    if {![regexp {olor|Background$|Foreground$} $class]} {
 +		continue
 +	    }
 +	    set new [option get $w $name $class]
++	    if {$new eq "" && $w eq "."
++		    && [info exists current(*Toplevel.$name)]} {
++		# The class of the main window is the name of the
++		# application, so the keys *Toplevel.* miss it.
++		set new $current(*Toplevel.$name)
++	    }
 +	    if {$new eq ""} {
 +		continue
 +	    }
@@ -1291,10 +1328,10 @@ index f54b8c0ac..182d2daaf 100644
      if {$userTheme ne {} && ![catch {
 diff --git a/tests/waylandTheme.test b/tests/waylandTheme.test
 new file mode 100644
-index 000000000..ade054de5
+index 000000000..87ff0d9de
 --- /dev/null
 +++ b/tests/waylandTheme.test
-@@ -0,0 +1,419 @@
+@@ -0,0 +1,807 @@
 +# This file tests the "modern" ttk theme of the Wayland port and its
 +# color schemes (library/ttk/modernTheme.tcl, wayland/ttkWaylandTheme.c).
 +#
@@ -1372,7 +1409,7 @@ index 000000000..ade054de5
 +    tk::colorscheme $s
 +    unset -nocomplain saved s c a out row scheme contrast k
 +} -result {#f4f2ef #201e1a #397b91 #fffdfa #88857f #5394ab 2 2
-+#1a1814 #edebe7 #2f7287 #fffdfa #7a7771 #90d3eb 2 0
++#1a1814 #edebe7 #2f7287 #fffdfa #7a7771 #90d3eb 2 2
 +#fdfcf8 #080705 #185f74 #fffdfa #6f6c66 #004355 3 2
 +#0a0906 #fcfaf6 #76b8d0 #13110e #98958f #9cdff7 3 2}
 +
@@ -1442,20 +1479,94 @@ index 000000000..ade054de5
 +    set out [list [ttk::theme::modern::setContrast] \
 +	[ttk::style lookup . -background] [ttk::style lookup . -ringwidth] \
 +	[ttk::style lookup TNotebook.Tab -font selected] \
-+	[ttk::style lookup TButton -borderdash disabled] \
-+	[ttk::style lookup TEntry -borderdash disabled] \
++	[ttk::style lookup TButton -bordercolor disabled] \
++	[ttk::style lookup TEntry -bordercolor disabled] \
 +	[ttk::style lookup TButton -borderwidth pressed] \
 +	[font actual ModernBoldFont -weight]]
 +    ttk::theme::modern::setContrast normal
 +    lappend out [ttk::theme::modern::setContrast] \
 +	[ttk::style lookup . -background] \
-+	[ttk::style lookup TButton -borderdash disabled]
++	[ttk::style lookup TButton -bordercolor disabled]
 +} -cleanup {
 +    lassign $saved s c
 +    ttk::theme::modern::setContrast $c
 +    tk::colorscheme $s
 +    unset -nocomplain saved s c out
-+} -result {high #fdfcf8 3 ModernBoldFont 4 4 2 bold normal #f4f2ef 0}
++} -result {high #fdfcf8 3 ModernBoldFont #6f6c66 #6f6c66 2 bold normal #f4f2ef #6c6963}
++
++test waylandTheme-2.7 {a disabled control has a whole edge, as wide as an enabled one} -constraints {
++    wayland testsnapshot
++} -setup {
++    set saved [list [tk::colorscheme] [ttk::theme::modern::setContrast]]
++    pack [ttk::frame .f -padding 6]
++    foreach {w class} {.f.b ttk::button .f.e ttk::entry .f.c ttk::combobox} {
++	$class $w
++	$class ${w}d -state disabled
++	pack $w ${w}d -side left -padx 4
++    }
++    .f.b configure -text Button
++    .f.bd configure -text Button
++    # Counts the pixels of the middle third of row Y of the snapshot of W
++    # that have the background color of the parent, and the rows from the
++    # top to the first row of edge color in the middle column.
++    proc edge {w} {
++	image create photo edgeShot
++	testsnapshot $w edgeShot
++	set bg [join [winfo rgb . [ttk::style lookup . -background]]]
++	set bg [lmap v $bg {expr {$v / 257}}]
++	set width [image width edgeShot]
++	set x [expr {$width / 2}]
++	set top 0
++	while {$top < [image height edgeShot] / 2} {
++	    set p [edgeShot get $x $top]
++	    set d 0
++	    foreach a $p b $bg {incr d [expr {abs($a - $b)}]}
++	    if {$d > 30} break
++	    incr top
++	}
++	set gaps 0
++	for {set i [expr {$width / 3}]} {$i < 2 * $width / 3} {incr i} {
++	    set d 0
++	    foreach a [edgeShot get $i $top] b $bg {incr d [expr {abs($a - $b)}]}
++	    if {$d <= 30} {incr gaps}
++	}
++	set rows 0
++	while {$top + $rows < [image height edgeShot] / 2} {
++	    set d 0
++	    foreach a [edgeShot get $x [expr {$top + $rows}]] b $bg {
++		incr d [expr {abs($a - $b)}]
++	    }
++	    if {$d <= 30} break
++	    incr rows
++	}
++	image delete edgeShot
++	list $gaps $rows
++    }
++} -body {
++    set out {}
++    foreach scheme {light dark} {
++	foreach contrast {normal high} {
++	    tk::colorscheme $scheme
++	    ttk::theme::modern::setContrast $contrast
++	    update
++	    foreach w {.f.b .f.e .f.c} {
++		lassign [edge $w] gaps rows
++		lassign [edge ${w}d] dgaps drows
++		if {$dgaps != 0 || $drows != $rows} {
++		    lappend out "$scheme $contrast $w: gaps $dgaps rows $drows/$rows"
++		}
++	    }
++	}
++    }
++    set out
++} -cleanup {
++    destroy .f
++    rename edge {}
++    lassign $saved s c
++    ttk::theme::modern::setContrast $c
++    tk::colorscheme $s
++    unset -nocomplain saved s c out scheme contrast w gaps rows dgaps drows
++} -result {}
 +
 +test waylandTheme-2.6 {an accent color of the desktop and the environment} -constraints {
 +    wayland
@@ -1712,6 +1823,320 @@ index 000000000..ade054de5
 +} -result {#fdfcf8 #d9d9d9 #d9d9d9 #fdfcf8}
 +
 +rename childResult {}
++test waylandTheme-10.1 {the main window follows a switch of the scheme} -constraints {
++    wayland
++} -setup {
++    set saved [tk::colorscheme]
++} -body {
++    set out {}
++    foreach scheme {dark light} {
++	tk::colorscheme $scheme
++	lappend out [expr {[. cget -background]
++		eq [ttk::style lookup TFrame -background]}]
++    }
++    set out
++} -cleanup {
++    tk::colorscheme $saved
++} -result {1 1}
++
++test waylandTheme-10.2 {a switch of the scheme keeps the colors of a script} -constraints {
++    wayland
++} -setup {
++    set saved [tk::colorscheme]
++    tk::colorscheme light
++} -body {
++    frame .f6 -background #102030
++    label .f6.own -background #ff0000 -foreground #00ff00
++    label .f6.dflt
++    entry .f6.e -state disabled
++    spinbox .f6.s -state readonly
++    tk::colorscheme dark
++    set bg [ttk::style lookup TFrame -background]
++    list [winfo exists .f6] [.f6 cget -background] [.f6.own cget -background] \
++	    [.f6.own cget -foreground] \
++	    [expr {[.f6.dflt cget -background] eq $bg}] \
++	    [expr {[.f6.e cget -disabledbackground] eq $bg}] \
++	    [expr {[.f6.s cget -readonlybackground] eq $bg}]
++} -cleanup {
++    destroy .f6
++    tk::colorscheme $saved
++} -result {1 #102030 #ff0000 #00ff00 1 1 1}
++
++# The contrast ratio of two colors given as lists {r g b} of 0-255.
++proc contrastRatio {a b} {
++    set l {}
++    foreach rgb [list $a $b] {
++	set sum 0.0
++	foreach v $rgb w {0.2126 0.7152 0.0722} {
++	    set v [expr {$v / 255.0}]
++	    set v [expr {$v <= 0.03928 ? $v / 12.92
++		    : pow(($v + 0.055) / 1.055, 2.4)}]
++	    set sum [expr {$sum + $w * $v}]
++	}
++	lappend l $sum
++    }
++    lassign [lsort -real -decreasing $l] hi lo
++    return [expr {($hi + 0.05) / ($lo + 0.05)}]
++}
++
++# The first row from the top of the snapshot IMG, in column X, that
++# differs from the color BG by more than 24 in a channel, or -1.
++proc firstEdgeRow {img x bg} {
++    for {set y 0} {$y < [image height $img]} {incr y} {
++	foreach a [$img get $x $y] b $bg {
++	    if {abs($a - $b) > 24} {
++		return $y
++	    }
++	}
++    }
++    return -1
++}
++
++test waylandTheme-10.3 {the pane of a notebook has one closed top edge under its tabs} -constraints {
++    wayland testsnapshot
++} -setup {
++    set saved [tk::colorscheme]
++} -body {
++    set out {}
++    foreach scheme {light dark} {
++	tk::colorscheme $scheme
++	ttk::notebook .nb10
++	foreach t {General Display Network} {
++	    .nb10 add [ttk::frame .nb10.[string tolower $t] -width 320 -height 60] -text $t
++	}
++	pack .nb10
++	update
++	image create photo nbShot
++	testsnapshot .nb10 nbShot
++	set w [image width nbShot]
++	set bg [nbShot get [expr {$w - 2}] 2]
++	# The top edge: the first row that differs from the background in
++	# a column right of the tabs.
++	set y0 [firstEdgeRow nbShot [expr {$w * 3 / 4}] $bg]
++	set gaps 0
++	for {set x 16} {$x < $w - 16} {incr x} {
++	    # Under a tab the first rows are its text: look at row y0.
++	    set hit 0
++	    foreach dy {0 1} {
++		foreach a [nbShot get $x [expr {$y0 + $dy}]] b $bg {
++		    if {abs($a - $b) > 24} {
++			set hit 1
++		    }
++		}
++	    }
++	    if {!$hit} {
++		incr gaps
++	    }
++	}
++	# The window of the pane leaves the round corners free.
++	set child [winfo x .nb10.general]
++	# The top edge has the contrast of the edge of a field.
++	set ratio 0
++	foreach dy {0 1} {
++	    set r [contrastRatio [nbShot get [expr {$w * 3 / 4}] \
++		    [expr {$y0 + $dy}]] $bg]
++	    if {$r > $ratio} {
++		set ratio $r
++	    }
++	}
++	lappend out [expr {$y0 > 0}] $gaps [expr {$child >= 3}] \
++		[expr {$ratio >= 3.0}]
++	image delete nbShot
++	destroy .nb10
++    }
++    set out
++} -cleanup {
++    destroy .nb10
++    catch {image delete nbShot}
++    tk::colorscheme $saved
++} -result {1 0 1 1 1 0 1 1}
++
++test waylandTheme-10.4 {a disabled control has the disabled text color in each set} -constraints {
++    wayland
++} -setup {
++    set saved [tk::colorscheme]
++    set c0 [ttk::theme::modern::setContrast]
++} -body {
++    set out {}
++    foreach contrast {normal high} {
++	ttk::theme::modern::setContrast $contrast
++	foreach scheme {light dark} {
++	    tk::colorscheme $scheme
++	    set fg [ttk::theme::modern::color disabledfg]
++	    foreach style {TButton Toolbutton TCheckbutton TRadiobutton TEntry} {
++		if {[ttk::style lookup $style -foreground disabled] ne $fg
++			&& $style ni {TEntry}} {
++		    lappend out $contrast $scheme $style
++		}
++	    }
++	}
++    }
++    set out
++} -cleanup {
++    ttk::theme::modern::setContrast $c0
++    tk::colorscheme $saved
++} -result {}
++
++test waylandTheme-10.5 {the bold font of a selected tab has the size of the default font} -constraints {
++    wayland
++} -setup {
++    set c0 [ttk::theme::modern::setContrast]
++    set size [font configure TkDefaultFont -size]
++} -body {
++    ttk::theme::modern::setContrast high
++    font configure TkDefaultFont -size 13
++    ttk::theme::modern::setContrast high
++    list [font configure ModernBoldFont -size] \
++	    [font configure ModernBoldFont -weight] \
++	    [expr {[font metrics ModernBoldFont -ascent]
++		== [font metrics TkDefaultFont -ascent]}]
++} -cleanup {
++    font configure TkDefaultFont -size $size
++    ttk::theme::modern::setContrast $c0
++} -result {13 bold 1}
++
++test waylandTheme-10.6 {a ttk scroll bar has the window color outside the round ends of its trough} -constraints {
++    wayland testsnapshot
++} -setup {
++    set saved [tk::colorscheme]
++} -body {
++    set out {}
++    foreach scheme {light dark} {
++	tk::colorscheme $scheme
++	ttk::scrollbar .sb10 -orient horizontal
++	.sb10 set 0.2 0.6
++	pack .sb10 -fill x -padx 10 -pady 10
++	update
++	image create photo sbShot
++	testsnapshot .sb10 sbShot
++	set w [image width sbShot]
++	set h [image height sbShot]
++	set bg [winfo rgb . [ttk::style lookup TFrame -background]]
++	set ok 1
++	foreach {x y} [list 0 0 0 [expr {$h - 1}] [expr {$w - 1}] 0 \
++		[expr {$w - 1}] [expr {$h - 1}]] {
++	    foreach a [sbShot get $x $y] b $bg {
++		if {abs($a - $b / 257) > 8} {
++		    set ok 0
++		}
++	    }
++	}
++	lappend out $ok
++	image delete sbShot
++	destroy .sb10
++    }
++    set out
++} -cleanup {
++    destroy .sb10
++    tk::colorscheme $saved
++} -result {1 1}
++
++# The color COLOR as a list {r g b} of 0-255.
++proc rgb8 {color} {
++    lmap v [winfo rgb . $color] {expr {$v / 257}}
++}
++
++test waylandTheme-10.7 {the contrast of disabled text, the progress fill, the selection of a tree, and the invalid ring} -constraints {
++    wayland
++} -setup {
++    set saved [tk::colorscheme]
++    set c0 [ttk::theme::modern::setContrast]
++} -body {
++    set out {}
++    foreach contrast {normal high} {
++	ttk::theme::modern::setContrast $contrast
++	foreach scheme {light dark} {
++	    tk::colorscheme $scheme
++	    set fg [rgb8 [ttk::theme::modern::color disabledfg]]
++	    foreach k {bg surface field raised disabledbg} {
++		set r [contrastRatio $fg [rgb8 [ttk::theme::modern::color $k]]]
++		if {$r < 4.5} {
++		    lappend out "$contrast $scheme disabled on $k [format %.2f $r]"
++		}
++	    }
++	    set r [contrastRatio [rgb8 [ttk::style lookup TProgressbar -background]] \
++		    [rgb8 [ttk::style lookup TProgressbar -troughcolor]]]
++	    if {$r < 3.0} {
++		lappend out "$contrast $scheme progress [format %.2f $r]"
++	    }
++	    if {[ttk::style lookup Treeview -background selected]
++		    ne [ttk::theme::modern::color accent]} {
++		lappend out "$contrast $scheme tree selection"
++	    }
++	    foreach style {TEntry TCombobox TSpinbox} {
++		set danger [ttk::theme::modern::color danger]
++		if {[ttk::style lookup $style -ringcolor invalid] ne $danger
++			|| [ttk::style lookup $style -bordercolor invalid] ne $danger
++			|| [ttk::style lookup $style -ringcolor {invalid focus}] ne $danger
++			|| [ttk::style lookup $style -ringcolor {}] ne ""} {
++		    lappend out "$contrast $scheme $style invalid ring"
++		}
++	    }
++	}
++    }
++    set out
++} -cleanup {
++    ttk::theme::modern::setContrast $c0
++    tk::colorscheme $saved
++} -result {}
++
++proc nearColor {a b {tol 12}} {
++    foreach x $a y $b {
++	if {abs($x - $y) > $tol} {
++	    return 0
++	}
++    }
++    return 1
++}
++
++test waylandTheme-10.9 {a check button has a ring round its box and no dotted focus box; the switch style} -constraints {
++    wayland testsnapshot
++} -setup {
++    set saved [tk::colorscheme]
++    tk::colorscheme light
++    ttk::checkbutton .cb -text Check
++    ttk::checkbutton .sw -text Switch -style Switch.TCheckbutton -variable ::swv
++    pack .cb .sw -padx 10 -pady 10
++    update
++    image create photo cbShot
++} -body {
++    set out {}
++    lappend out [string match *focus* [ttk::style layout TCheckbutton]] \
++	[string match *Switch.indicator* \
++	    [ttk::style layout Switch.TCheckbutton]]
++    focus -force .cb
++    event generate .cb <<TraverseIn>>
++    update
++    after 100 {set ::wt109 1}
++    vwait ::wt109
++    testsnapshot .cb cbShot
++    set ring [rgb8 [ttk::theme::modern::color ring]]
++    set hit 0
++    for {set x 0} {$x < 8} {incr x} {
++	if {[nearColor [cbShot get $x [expr {[image height cbShot] / 2}]] $ring]} {
++	    set hit 1
++	}
++    }
++    lappend out $hit
++    # The switch: the knob is at the right on an accent track when on.
++    set ::swv 0
++    update
++    testsnapshot .sw cbShot
++    set h [image height cbShot]
++    set off [cbShot get 8 [expr {$h / 2}]]
++    set ::swv 1
++    update
++    testsnapshot .sw cbShot
++    lappend out [expr {$off ne [cbShot get 8 [expr {$h / 2}]]}] \
++	[nearColor [cbShot get 9 [expr {$h / 2}]] \
++	    [rgb8 [ttk::theme::modern::color accent]] 40]
++} -cleanup {
++    image delete cbShot
++    destroy .cb .sw
++    tk::colorscheme $saved
++    unset -nocomplain ::swv ::wt109 out ring hit off h x saved
++} -result {0 1 1 1 1}
++
 +cleanupTests
 +return
 diff --git a/unix/Makefile.in b/unix/Makefile.in
@@ -1747,10 +2172,10 @@ index 6b42a8ec6..8247995e5 100644
  
 diff --git a/wayland/ttkWaylandTheme.c b/wayland/ttkWaylandTheme.c
 new file mode 100644
-index 000000000..7b9858419
+index 000000000..1b59527ec
 --- /dev/null
 +++ b/wayland/ttkWaylandTheme.c
-@@ -0,0 +1,1354 @@
+@@ -0,0 +1,1438 @@
 +/*
 + * ttkWaylandTheme.c --
 + *
@@ -1768,6 +2193,10 @@ index 000000000..7b9858419
 + *			 dash when alternate.
 + *	Radiobutton.indicator
 + *			 The circle of a radio button: a dot when selected.
++ *	Switch.indicator A track with round ends and a round knob, for the
++ *			 style Switch.TCheckbutton: the knob is at the right
++ *			 when selected.  The three indicators draw the focus
++ *			 ring round their shape when -ringcolor is set.
 + *	Modern.pill	 A fill with round ends, for the thumb of a scroll
 + *			 bar, the slider of a scale, and the bar of a progress
 + *			 bar.
@@ -1775,6 +2204,8 @@ index 000000000..7b9858419
 + *			 the troughs.
 + *	Modern.underline A bar at the bottom of the parcel, for the selected
 + *			 tab of a notebook.
++ *	Notebook.tab	 Nothing: the tab of clam fills its box over the
++ *			 edge of the pane.
 + *	Modern.downchevron, Modern.upchevron
 + *			 A chevron, for the arrows of a combobox and a spin
 + *			 box.
@@ -1878,7 +2309,6 @@ index 000000000..7b9858419
 +    Tcl_Obj *focusWidthObj;
 +    Tcl_Obj *focusGapObj;
 +    Tcl_Obj *surroundObj;
-+    Tcl_Obj *dashObj;
 +} RoundBorder;
 +
 +static const Ttk_ElementOptionSpec RoundBorderOptions[] = {
@@ -1898,8 +2328,6 @@ index 000000000..7b9858419
 +	offsetof(RoundBorder, focusGapObj), "1" },
 +    { "-surroundcolor", TK_OPTION_STRING,
 +	offsetof(RoundBorder, surroundObj), "" },
-+    { "-borderdash", TK_OPTION_PIXELS,
-+	offsetof(RoundBorder, dashObj), "0" },
 +    { NULL, TK_OPTION_BOOLEAN, 0, NULL }
 +};
 +
@@ -1925,71 +2353,8 @@ index 000000000..7b9858419
 +	offsetof(RoundBorder, focusGapObj), "1" },
 +    { "-surroundcolor", TK_OPTION_STRING,
 +	offsetof(RoundBorder, surroundObj), "" },
-+    { "-borderdash", TK_OPTION_PIXELS,
-+	offsetof(RoundBorder, dashObj), "0" },
 +    { NULL, TK_OPTION_BOOLEAN, 0, NULL }
 +};
-+
-+/*
-+ *----------------------------------------------------------------------
-+ * DashedLine, DashedRoundedRect --
-+ *
-+ *	Add the path of a dashed edge: dashes of length dash with gaps of
-+ *	the same length on the straight sides, and the round corners whole.
-+ *	The high contrast set draws the edge of a disabled widget so.
-+ *
-+ * Results:
-+ *	None.
-+ *
-+ * Side effects:
-+ *	Adds subpaths to the path of the renderer.
-+ *----------------------------------------------------------------------
-+ */
-+
-+static void
-+DashedLine(
-+    TkWlRenderer *r,
-+    float x0, float y0,
-+    float x1, float y1,
-+    float dash)
-+{
-+    float len = hypotf(x1 - x0, y1 - y0), t;
-+
-+    if (len <= 0) {
-+	return;
-+    }
-+    for (t = 0; t < len; t += 2 * dash) {
-+	float t1 = (t + dash < len) ? t + dash : len;
-+
-+	TkWlRMoveTo(r, x0 + (x1 - x0) * t / len, y0 + (y1 - y0) * t / len);
-+	TkWlRLineTo(r, x0 + (x1 - x0) * t1 / len, y0 + (y1 - y0) * t1 / len);
-+    }
-+}
-+
-+static void
-+DashedRoundedRect(
-+    TkWlRenderer *r,
-+    float x, float y, float w, float h,
-+    float rad,
-+    float dash)
-+{
-+    const float pi = 3.14159265f;
-+
-+    DashedLine(r, x + rad, y, x + w - rad, y, dash);
-+    DashedLine(r, x + w, y + rad, x + w, y + h - rad, dash);
-+    DashedLine(r, x + w - rad, y + h, x + rad, y + h, dash);
-+    DashedLine(r, x, y + h - rad, x, y + rad, dash);
-+    if (rad > 0) {
-+	TkWlRMoveTo(r, x + w - rad, y);
-+	TkWlRArc(r, x + w - rad, y + rad, rad, -pi / 2, 0, TKWL_CW);
-+	TkWlRMoveTo(r, x + w, y + h - rad);
-+	TkWlRArc(r, x + w - rad, y + h - rad, rad, 0, pi / 2, TKWL_CW);
-+	TkWlRMoveTo(r, x + rad, y + h);
-+	TkWlRArc(r, x + rad, y + h - rad, rad, pi / 2, pi, TKWL_CW);
-+	TkWlRMoveTo(r, x, y + rad);
-+	TkWlRArc(r, x + rad, y + rad, rad, pi, 3 * pi / 2, TKWL_CW);
-+    }
-+}
 +
 +/*
 + *----------------------------------------------------------------------
@@ -2072,16 +2437,10 @@ index 000000000..7b9858419
 +	}
 +	if (bw > 0 && GetColor(tkwin, e->borderColorObj, &edge)) {
 +	    float half = bw / 2.0f;
-+	    int dash = GetInt(tkwin, e->dashObj, 0);
 +
 +	    TkWlRBeginPath(dc.r);
-+	    if (dash > 0) {
-+		DashedRoundedRect(dc.r, x + half, y + half, w - bw, h - bw,
-+			r > half ? r - half : 0, (float) dash);
-+	    } else {
-+		TkWlRRoundedRect(dc.r, x + half, y + half, w - bw, h - bw,
-+			r > half ? r - half : 0);
-+	    }
++	    TkWlRRoundedRect(dc.r, x + half, y + half, w - bw, h - bw,
++		    r > half ? r - half : 0);
 +	    TkWlRStrokeWidth(dc.r, (float) bw);
 +	    TkWlRStrokeColor(dc.r, edge);
 +	    TkWlRStroke(dc.r);
@@ -2108,6 +2467,69 @@ index 000000000..7b9858419
 +    RoundBorderDraw
 +};
 +
++/*
++ *----------------------------------------------------------------------
++ * ClientSize --
++ *
++ *	The size of Notebook.client: the padding of RoundBorderSize, and
++ *	the room of the round corners.  The pane of a tab is a window with
++ *	square corners in the padding of the client.  Each corner of that
++ *	window stays outside the round edge: the edge is at 0.3 of the
++ *	radius from the corner of the box, on the diagonal.
++ *
++ * Results:
++ *	None.
++ *
++ * Side effects:
++ *	None.
++ *----------------------------------------------------------------------
++ */
++
++static void
++ClientSize(
++    void *clientData,
++    void *elementRecord,
++    Tk_Window tkwin,
++    Ttk_State state,
++    int *widthPtr,
++    int *heightPtr,
++    Ttk_Padding *paddingPtr)
++{
++    RoundBorder *e = (RoundBorder *) elementRecord;
++    int r = GetInt(tkwin, e->radiusObj, 6);
++
++    RoundBorderSize(clientData, elementRecord, tkwin, state, widthPtr,
++	    heightPtr, paddingPtr);
++    *paddingPtr = Ttk_AddPadding(*paddingPtr,
++	    Ttk_UniformPadding((short) ((r * 3 + 9) / 10)));
++}
++
++static const Ttk_ElementSpec ClientSpec = {
++    TK_STYLE_VERSION_2,
++    sizeof(RoundBorder),
++    RoundBorderOptions,
++    ClientSize,
++    RoundBorderDraw
++};
++
++/*
++ * Notebook.tab draws nothing: the tabs sit on the background, and the
++ * selected tab has Modern.underline.  The tab of "clam" fills its box,
++ * which covers the top edge and the round corners of the pane.
++ */
++
++static const Ttk_ElementOptionSpec NoFillOptions[] = {
++    { NULL, TK_OPTION_BOOLEAN, 0, NULL }
++};
++
++static const Ttk_ElementSpec NoFillSpec = {
++    TK_STYLE_VERSION_2,
++    sizeof(NullElement),
++    NoFillOptions,
++    TtkNullElementSize,
++    TtkNullElementDraw
++};
++
 +static const Ttk_ElementSpec RoundFieldSpec = {
 +    TK_STYLE_VERSION_2,
 +    sizeof(RoundBorder),
@@ -2118,9 +2540,17 @@ index 000000000..7b9858419
 +
 +/*
 + *----------------------------------------------------------------------
-+ * Checkbutton.indicator, Radiobutton.indicator --
++ * Checkbutton.indicator, Radiobutton.indicator, Switch.indicator --
++ *
++ *	The client data is the shape: 0 a box, 1 a circle, 2 a switch.  The
++ *	element always keeps the space of the focus ring round the shape, so
++ *	that the layout does not move when the ring shows.
 + *----------------------------------------------------------------------
 + */
++
++#define INDICATOR_BOX		0
++#define INDICATOR_CIRCLE	1
++#define INDICATOR_SWITCH	2
 +
 +typedef struct {
 +    Tcl_Obj *sizeObj;
@@ -2129,6 +2559,9 @@ index 000000000..7b9858419
 +    Tcl_Obj *borderColorObj;
 +    Tcl_Obj *selectColorObj;
 +    Tcl_Obj *markColorObj;
++    Tcl_Obj *ringColorObj;
++    Tcl_Obj *ringWidthObj;
++    Tcl_Obj *ringGapObj;
 +} Indicator;
 +
 +static const Ttk_ElementOptionSpec IndicatorOptions[] = {
@@ -2144,6 +2577,12 @@ index 000000000..7b9858419
 +	offsetof(Indicator, selectColorObj), "#397b91" },
 +    { "-indicatorforeground", TK_OPTION_COLOR,
 +	offsetof(Indicator, markColorObj), "#fffdfa" },
++    { "-ringcolor", TK_OPTION_STRING,
++	offsetof(Indicator, ringColorObj), "" },
++    { "-ringwidth", TK_OPTION_PIXELS,
++	offsetof(Indicator, ringWidthObj), "2" },
++    { "-ringgap", TK_OPTION_PIXELS,
++	offsetof(Indicator, ringGapObj), "1" },
 +    { NULL, TK_OPTION_BOOLEAN, 0, NULL }
 +};
 +
@@ -2164,7 +2603,7 @@ index 000000000..7b9858419
 +
 +static void
 +IndicatorSize(
-+    TCL_UNUSED(void *),
++    void *clientData,
 +    void *elementRecord,
 +    Tk_Window tkwin,
 +    TCL_UNUSED(Ttk_State),
@@ -2175,10 +2614,13 @@ index 000000000..7b9858419
 +    Indicator *e = (Indicator *) elementRecord;
 +    Ttk_Padding margin;
 +    int size = GetInt(tkwin, e->sizeObj, 16);
++    int width = PTR2INT(clientData) == INDICATOR_SWITCH ? size * 7 / 4 : size;
++    int ring = GetInt(tkwin, e->ringWidthObj, 2)
++	    + GetInt(tkwin, e->ringGapObj, 1);
 +
 +    Ttk_GetPaddingFromObj(NULL, tkwin, e->marginObj, &margin);
-+    *widthPtr = size + Ttk_PaddingWidth(margin);
-+    *heightPtr = size + Ttk_PaddingHeight(margin);
++    *widthPtr = width + 2 * ring + Ttk_PaddingWidth(margin);
++    *heightPtr = size + 2 * ring + Ttk_PaddingHeight(margin);
 +}
 +
 +static void
@@ -2191,17 +2633,21 @@ index 000000000..7b9858419
 +    Ttk_State state)
 +{
 +    Indicator *e = (Indicator *) elementRecord;
-+    int isRadio = (clientData != NULL);
++    int shape = PTR2INT(clientData);
++    int isRadio = (shape == INDICATOR_CIRCLE);
 +    TkWaylandDrawingContext dc;
-+    TkWlColor bg, edge, sel, mark;
++    TkWlColor bg, edge, sel, mark, ring;
 +    Ttk_Padding margin;
 +    int size = GetInt(tkwin, e->sizeObj, 16);
 +    int on = (state & (TTK_STATE_SELECTED | TTK_STATE_ALTERNATE)) != 0;
++    int rw = GetInt(tkwin, e->ringWidthObj, 2);
++    int rg = GetInt(tkwin, e->ringGapObj, 1);
 +    float x, y, s = (float) size;
++    float sw = shape == INDICATOR_SWITCH ? (float) (size * 7 / 4) : s;
 +
 +    Ttk_GetPaddingFromObj(NULL, tkwin, e->marginObj, &margin);
 +    b = Ttk_PadBox(b, margin);
-+    x = (float) b.x;
++    x = (float) (b.x + rw + rg);
 +    y = (float) (b.y + (b.height - size) / 2);
 +    if (TkWaylandBeginDraw(d, NULL, &dc) != TCL_OK) {
 +	return;
@@ -2217,9 +2663,44 @@ index 000000000..7b9858419
 +	    edge = TkWlRGB(199, 199, 204);
 +	}
 +    }
-+    if (state & TTK_STATE_DISABLED) {
-+	bg.a *= 0.5f;
-+	edge.a *= 0.5f;
++    if (GetColor(tkwin, e->ringColorObj, &ring)) {
++	float o = (float) rg + rw / 2.0f;
++
++	TkWlRBeginPath(dc.r);
++	if (isRadio) {
++	    TkWlRCircle(dc.r, x + s / 2, y + s / 2, s / 2 + o);
++	} else {
++	    TkWlRRoundedRect(dc.r, x - o, y - o, sw + 2 * o, s + 2 * o,
++		    shape == INDICATOR_SWITCH ? s / 2 + o : 3.5f + o);
++	}
++	TkWlRStrokeWidth(dc.r, (float) rw);
++	TkWlRStrokeColor(dc.r, ring);
++	TkWlRStroke(dc.r);
++    }
++    if (shape == INDICATOR_SWITCH) {
++	/*
++	 * The track, and the knob: the mark color on the accent track at
++	 * the right when selected, the edge color at the left when not.
++	 */
++	float k = s - 6, kx = on ? x + sw - 3 - k : x + 3;
++
++	TkWlRBeginPath(dc.r);
++	TkWlRRoundedRect(dc.r, x + 0.5f, y + 0.5f, sw - 1, s - 1,
++		(s - 1) / 2);
++	TkWlRFillColor(dc.r, bg);
++	TkWlRFill(dc.r);
++	TkWlRStrokeWidth(dc.r, 1.0f);
++	TkWlRStrokeColor(dc.r, edge);
++	TkWlRStroke(dc.r);
++	if (!on || !GetColor(tkwin, e->markColorObj, &mark)) {
++	    mark = edge;
++	}
++	TkWlRBeginPath(dc.r);
++	TkWlRCircle(dc.r, kx + k / 2, y + s / 2, k / 2);
++	TkWlRFillColor(dc.r, mark);
++	TkWlRFill(dc.r);
++	TkWaylandEndDraw(&dc);
++	return;
 +    }
 +    TkWlRBeginPath(dc.r);
 +    if (isRadio) {
@@ -2233,9 +2714,6 @@ index 000000000..7b9858419
 +    TkWlRStrokeColor(dc.r, edge);
 +    TkWlRStroke(dc.r);
 +    if (on && GetColor(tkwin, e->markColorObj, &mark)) {
-+	if (state & TTK_STATE_DISABLED) {
-+	    mark.a *= 0.5f;
-+	}
 +	TkWlRBeginPath(dc.r);
 +	if (isRadio) {
 +	    TkWlRCircle(dc.r, x + s / 2, y + s / 2, s / 5);
@@ -2283,6 +2761,7 @@ index 000000000..7b9858419
 +    Tcl_Obj *widthObj;
 +    Tcl_Obj *heightObj;
 +    Tcl_Obj *thicknessObj;
++    Tcl_Obj *surroundObj;
 +} Pill;
 +
 +static const Ttk_ElementOptionSpec PillOptions[] = {
@@ -2298,6 +2777,8 @@ index 000000000..7b9858419
 +	offsetof(Pill, heightObj), "0" },
 +    { "-thickness", TK_OPTION_PIXELS,
 +	offsetof(Pill, thicknessObj), "0" },
++    { "-pillsurround", TK_OPTION_STRING,
++	offsetof(Pill, surroundObj), "" },
 +    { NULL, TK_OPTION_BOOLEAN, 0, NULL }
 +};
 +
@@ -2320,6 +2801,8 @@ index 000000000..7b9858419
 +	offsetof(Pill, heightObj), "0" },
 +    { "-troughthickness", TK_OPTION_PIXELS,
 +	offsetof(Pill, thicknessObj), "0" },
++    { "-troughsurround", TK_OPTION_STRING,
++	offsetof(Pill, surroundObj), "" },
 +    { NULL, TK_OPTION_BOOLEAN, 0, NULL }
 +};
 +
@@ -2342,6 +2825,8 @@ index 000000000..7b9858419
 +	offsetof(Pill, heightObj), "16" },
 +    { "-sliderpill", TK_OPTION_PIXELS,
 +	offsetof(Pill, thicknessObj), "0" },
++    { "-pillsurround", TK_OPTION_STRING,
++	offsetof(Pill, surroundObj), "" },
 +    { NULL, TK_OPTION_BOOLEAN, 0, NULL }
 +};
 +
@@ -2400,7 +2885,24 @@ index 000000000..7b9858419
 +    float x, y, w, h, r;
 +    int haveFill = GetColor(tkwin, e->backgroundObj, &fill);
 +    int haveEdge = GetColor(tkwin, e->borderColorObj, &edge);
++    TkWlColor around;
 +
++    /*
++     * The parcel outside the round ends has the color of what is around
++     * the widget (-troughsurround), not the background of the window: a
++     * ttk::progressbar has the color of its bar as its background.  The
++     * fill goes one pixel past the parcel: at a fractional scale, the last
++     * device pixel of the window is only partly in the parcel.
++     */
++    if (GetColor(tkwin, e->surroundObj, &around)
++	    && TkWaylandBeginDraw(d, NULL, &dc) == TCL_OK) {
++	TkWlRBeginPath(dc.r);
++	TkWlRRect(dc.r, (float) b.x - 1, (float) b.y - 1,
++		(float) b.width + 2, (float) b.height + 2);
++	TkWlRFillColor(dc.r, around);
++	TkWlRFill(dc.r);
++	TkWaylandEndDraw(&dc);
++    }
 +    if (!haveFill && !haveEdge) {
 +	return;
 +    }
@@ -2492,7 +2994,8 @@ index 000000000..7b9858419
 + *----------------------------------------------------------------------
 + * UnderlineDraw --
 + *
-+ *	Draws the bar of Modern.underline at the bottom of the parcel.
++ *	Draws the bar of Modern.underline at the bottom of the parcel, on
++ *	the top edge of the pane.
 + *
 + * Results:
 + *	None.
@@ -2521,7 +3024,11 @@ index 000000000..7b9858419
 +	return;
 +    }
 +    TkWlRBeginPath(dc.r);
-+    TkWlRRoundedRect(dc.r, b.x + 8.0f, (float) (b.y + b.height - h),
++    /*
++     * The bar covers the top edge of the pane (1 pixel under the parcel),
++     * so that the selected tab sits on the pane.
++     */
++    TkWlRRoundedRect(dc.r, b.x + 8.0f, (float) (b.y + b.height + 1 - h),
 +	    b.width - 16.0f, (float) h, h / 2.0f);
 +    TkWlRFillColor(dc.r, color);
 +    TkWlRFill(dc.r);
@@ -3067,14 +3574,16 @@ index 000000000..7b9858419
 +	{"Button.border", &RoundBorderSpec, NULL},
 +	{"Menubutton.border", &RoundBorderSpec, NULL},
 +	{"Labelframe.border", &RoundBorderSpec, NULL},
-+	{"Notebook.client", &RoundBorderSpec, NULL},
++	{"Notebook.client", &ClientSpec, NULL},
++	{"Notebook.tab", &NoFillSpec, NULL},
 +	{"Modern.field", &RoundFieldSpec, NULL},
 +	{"Entry.field", &RoundFieldSpec, NULL},
 +	{"Combobox.field", &RoundFieldSpec, NULL},
 +	{"Spinbox.field", &RoundFieldSpec, NULL},
 +	{"Treeview.field", &RoundFieldSpec, NULL},
 +	{"Checkbutton.indicator", &IndicatorSpec, NULL},
-+	{"Radiobutton.indicator", &IndicatorSpec, INT2PTR(1)},
++	{"Radiobutton.indicator", &IndicatorSpec, INT2PTR(INDICATOR_CIRCLE)},
++	{"Switch.indicator", &IndicatorSpec, INT2PTR(INDICATOR_SWITCH)},
 +	{"Modern.pill", &PillSpec, NULL},
 +	{"Scrollbar.thumb", &PillSpec, NULL},
 +	{"Modern.trough", &TroughSpec, NULL},

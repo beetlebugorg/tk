@@ -1,3 +1,103 @@
+diff --git a/tests/waylandDraw.test b/tests/waylandDraw.test
+new file mode 100644
+index 000000000..20eeb1401
+--- /dev/null
++++ b/tests/waylandDraw.test
+@@ -0,0 +1,94 @@
++# This file is a Tcl script to test the Xlib drawing calls of the Wayland
++# port with snapshots of the pixels: a filled oval has no seam.  Each test
++# runs a child at the output scales 1, 1.5, and 2 (TK_WAYLAND_DEBUG_SCALE120),
++# with the renderer in use.
++#
++# Copyright © 2026 Jeremy Collins
++#
++# See the file "license.terms" for information on usage and redistribution
++# of this file, and for a DISCLAIMER OF ALL WARRANTIES.
++
++package require tcltest 2.2
++namespace import -force tcltest::*
++tcltest::loadTestedCommands
++
++testConstraint waylandSnapshot [expr {[tk windowingsystem] eq "wayland"
++	&& [llength [info commands testsnapshot]]}]
++
++# Runs BODY in a child with the scale SCALE120 (in 1/120), and returns what
++# it prints after "RESULT ".
++proc drawResult {scale120 body} {
++    set script [makeFile "package require tk\n$body" draw.tcl]
++    try {
++	set out [exec env TK_WAYLAND_DEBUG_SCALE120=$scale120 \
++		DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent \
++		[interpreter] $script 2>@1]
++    } on error msg {
++	set out $msg
++    } finally {
++	removeFile draw.tcl
++    }
++    if {[regexp {RESULT ([^\n]*)} $out -> res]} {
++	return $res
++    }
++    return "no result: $out"
++}
++
++# The child fills ovals of odd and even sizes, and counts the pixels in
++# the middle of each oval that are not the fill color.  The pie slice of a
++# full ellipse had edges to the center, and they left a dark line from the
++# center to the right edge.
++set ovalBody {
++    canvas .c -width 300 -height 110 -highlightthickness 0 \
++	    -background #1a1814
++    pack .c
++    set boxes {10 10 59 39 70 10 120 60 130 10 181 61 190 10 249 69
++	10 50 60 101}
++    foreach {a b c d} $boxes {
++	.c create oval $a $b $c $d -fill #f59e0b -outline {}
++    }
++    update
++    after 300
++    update
++    image create photo s
++    testsnapshot .c s
++    set f [expr {double([image width s]) / [winfo width .c]}]
++    set out {}
++    foreach {x0 y0 x1 y1} $boxes {
++	set cx [expr {($x0 + $x1) / 2.0 * $f}]
++	set cy [expr {($y0 + $y1) / 2.0 * $f}]
++	set rx [expr {($x1 - $x0) / 2.0 * $f}]
++	set ry [expr {($y1 - $y0) / 2.0 * $f}]
++	set n 0
++	for {set y [expr {int($cy - $ry)}]} {$y <= $cy + $ry} {incr y} {
++	    for {set x [expr {int($cx - $rx)}]} {$x <= $cx + $rx} {incr x} {
++		set dx [expr {($x + 0.5 - $cx) / $rx}]
++		set dy [expr {($y + 0.5 - $cy) / $ry}]
++		if {$dx * $dx + $dy * $dy > 0.6} {
++		    continue
++		}
++		lassign [s get $x $y] r g b
++		if {abs($r - 245) > 6 || abs($g - 158) > 6
++			|| abs($b - 11) > 6} {
++		    incr n
++		}
++	    }
++	}
++	lappend out $n
++    }
++    puts "RESULT $out"
++    exit
++}
++
++foreach scale120 {120 180 240} {
++    test waylandDraw-1.$scale120 "a filled oval has no seam (scale $scale120/120)" -constraints {
++	waylandSnapshot
++    } -body {
++	drawResult $scale120 $ovalBody
++    } -result {0 0 0 0 0}
++}
++
++rename drawResult {}
++unset ovalBody scale120
++cleanupTests
++return
 diff --git a/unix/Makefile.in b/unix/Makefile.in
 index be05cc01a..3f5e26340 100644
 --- a/unix/Makefile.in
@@ -337,7 +437,7 @@ index e736dfa68..eec7ad7cf 100644
      TkWaylandEndDraw(&dc);
  }
 diff --git a/wayland/tkWaylandDraw.c b/wayland/tkWaylandDraw.c
-index 8ad17918a..b1d50a606 100644
+index 8ad17918a..db6401361 100644
 --- a/wayland/tkWaylandDraw.c
 +++ b/wayland/tkWaylandDraw.c
 @@ -57,7 +57,7 @@ struct _XRegion {
@@ -650,17 +750,18 @@ index 8ad17918a..b1d50a606 100644
 -	nvgStrokeColor(vg, TkWaylandPixelToNVG(((TkWaylandGC *)gc)->background));
 -	nvgStroke(vg);
 -	nvgRestore(vg);
+-    }
+-    nvgBeginPath(vg);
+-    DashRuns(vg, pts, n, closed, pat, npat, phase, 1);
+-    if (!StippleStroke(vg, gc)) {
+-	nvgStroke(vg);
 +	TkWlRSave(rd);
 +	TkWlRBeginPath(rd);
 +	DashRuns(rd, pts, n, closed, pat, npat, phase, 0);
 +	TkWlRStrokeColor(rd, TkWaylandPixelToColor(((TkWaylandGC *)gc)->background));
 +	TkWlRStroke(rd);
 +	TkWlRRestore(rd);
-     }
--    nvgBeginPath(vg);
--    DashRuns(vg, pts, n, closed, pat, npat, phase, 1);
--    if (!StippleStroke(vg, gc)) {
--	nvgStroke(vg);
++    }
 +    TkWlRBeginPath(rd);
 +    DashRuns(rd, pts, n, closed, pat, npat, phase, 1);
 +    if (!StippleStroke(rd, gc)) {
@@ -1037,14 +1138,43 @@ index 8ad17918a..b1d50a606 100644
          }
      }
  
-@@ -1836,29 +1835,29 @@ XFillArc(
+@@ -1790,6 +1789,13 @@ XDrawArcs(
+     return Success;
+ }
+ 
++/*
++ * An arc of 360 degrees or more (X11 angles are in 1/64 degree) is a full
++ * ellipse.
++ */
++
++#define FullArc(angle2) ((angle2) >= 360 * 64 || (angle2) <= -360 * 64)
++
+ /*
+  *----------------------------------------------------------------------
+  *
+@@ -1820,6 +1826,7 @@ XFillArc(
+     TkWaylandDrawingContext dc;
+     XGCValues gcValues;
+     float cx, cy, rx, ry, startAngle, endAngle;
++    int pie;
+ 
+     if (width == 0 || height == 0 || angle2 == 0) return BadValue;
+     int rc = TkWaylandBeginDraw(drawable, gc, &dc);
+@@ -1836,29 +1843,35 @@ XFillArc(
      startAngle = -radians(angle1 / 64.0);
      endAngle   = -radians((angle1 + angle2) / 64.0);
  
 -    nvgBeginPath(dc.vg);
-+    TkWlRBeginPath(dc.r);
-     if (gcValues.arc_mode == ArcPieSlice)
+-    if (gcValues.arc_mode == ArcPieSlice)
 -        nvgMoveTo(dc.vg, cx, cy);
++    /*
++     * A pie slice has edges to the center.  A full ellipse has none: the
++     * two edges of the center would leave a seam from the center to the
++     * start of the arc, since each edge gets its own antialiasing.
++     */
++    pie = (gcValues.arc_mode == ArcPieSlice) && !FullArc(angle2);
++    TkWlRBeginPath(dc.r);
++    if (pie)
 +        TkWlRMoveTo(dc.r, cx, cy);
  
      if (width == height) {
@@ -1069,8 +1199,9 @@ index 8ad17918a..b1d50a606 100644
 +        TkWlRRestore(dc.r);
      }
  
-     if (gcValues.arc_mode == ArcPieSlice)
+-    if (gcValues.arc_mode == ArcPieSlice)
 -        nvgLineTo(dc.vg, cx, cy);
++    if (pie)
 +        TkWlRLineTo(dc.r, cx, cy);
  
 -    nvgClosePath(dc.vg);
@@ -1082,14 +1213,25 @@ index 8ad17918a..b1d50a606 100644
      }
  
      TkWaylandEndDraw(&dc);
-@@ -1913,29 +1912,29 @@ XFillArcs(
+@@ -1902,6 +1915,7 @@ XFillArcs(
+ 
+     for (i = 0; i < nArcs; i++) {
+         float cx, cy, rx, ry, startAngle, endAngle;
++        int pie;
+ 
+         if (arcArr[i].width == 0 || arcArr[i].height == 0 ||
+             arcArr[i].angle2 == 0) continue;
+@@ -1913,29 +1927,31 @@ XFillArcs(
          startAngle = -radians(arcArr[i].angle1 / 64.0);
          endAngle   = -radians((arcArr[i].angle1 + arcArr[i].angle2) / 64.0);
  
 -        nvgBeginPath(dc.vg);
-+        TkWlRBeginPath(dc.r);
-         if (gcValues.arc_mode == ArcPieSlice)
+-        if (gcValues.arc_mode == ArcPieSlice)
 -            nvgMoveTo(dc.vg, cx, cy);
++        pie = (gcValues.arc_mode == ArcPieSlice)
++                && !FullArc(arcArr[i].angle2);
++        TkWlRBeginPath(dc.r);
++        if (pie)
 +            TkWlRMoveTo(dc.r, cx, cy);
  
          if (arcArr[i].width == arcArr[i].height) {
@@ -1114,8 +1256,9 @@ index 8ad17918a..b1d50a606 100644
 +            TkWlRRestore(dc.r);
          }
  
-         if (gcValues.arc_mode == ArcPieSlice)
+-        if (gcValues.arc_mode == ArcPieSlice)
 -            nvgLineTo(dc.vg, cx, cy);
++        if (pie)
 +            TkWlRLineTo(dc.r, cx, cy);
  
 -        nvgClosePath(dc.vg);
@@ -1167,23 +1310,23 @@ index e21f3f699..5f90bbf60 100644
  /*
   *----------------------------------------------------------------------
   *
-@@ -2103,26 +2118,33 @@ TkWaylandPixelToNVG(unsigned long pixel)
+@@ -2102,27 +2117,34 @@ TkWaylandPixelToNVG(unsigned long pixel)
+ 
  MODULE_SCOPE void
  TkWaylandApplyGC(NVGcontext *vg, GC gc)
- {
--    XGCValues v;
--    NVGcolor  c;
++{
 +    if (!vg) return;
 +    TkWaylandRApplyGC(TkWlNVGRenderer(vg), gc);
 +}
- 
--    if (!vg || !gc || shutdownInProgress) return;
++
 +MODULE_SCOPE void
 +TkWaylandRApplyGC(TkWlRenderer *r, GC gc)
-+{
-+    XGCValues v;
+ {
+     XGCValues v;
+-    NVGcolor  c;
 +    TkWlColor c;
-+
+ 
+-    if (!vg || !gc || shutdownInProgress) return;
 +    if (!r || !gc || shutdownInProgress) return;
  
      TkWaylandGetGCValues(gc,
