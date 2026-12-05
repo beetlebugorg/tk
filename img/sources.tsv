@@ -129,9 +129,9 @@ img/tp/tklib-datefield-after.png	tklib trunk (2026-12-04), build uber-step-pr32 
 img/tp/tklib-datefield-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,378,150	copy of the crop of the test agent	yes: own capture at scale 2
 img/tp/tklib-datefield-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	8,8,378,150	copy of the crop of the test agent	yes: own capture at scale 2
 img/tp/tklib-tooltip-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	26,48,352,246	copy of the crop of the test agent	yes: own capture at scale 2
-img/tp/tklib-tooltip-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	26,48,352,246	copy of the crop of the test agent	yes: own capture at scale 2
-img/tp/tklib-tooltip-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	26,48,352,246	copy of the crop of the test agent	yes: own capture at scale 2
-img/tp/tklib-tooltip-after-hc.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene hc	26,48,352,246	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-tooltip-after.png	tklib trunk (2026-12-04), build uber-2026.12.05-4 wayland/bin/wish9.2, scene light	84,52,332,222	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-tooltip-after-dark.png	tklib trunk (2026-12-04), build uber-2026.12.05-4 wayland/bin/wish9.2, scene dark	84,52,332,222	copy of the crop of the test agent	yes: own capture at scale 2
+img/tp/tklib-tooltip-after-hc.png	tklib trunk (2026-12-04), build uber-2026.12.05-4 wayland/bin/wish9.2, scene hc	84,52,332,222	copy of the crop of the test agent	yes: own capture at scale 2
 img/tp/tklib-chatwidget-before.png	tklib trunk (2026-12-04), build uber-step-pr21 wayland/bin/wish9.2, scene light	8,8,1256,736	copy of the crop of the test agent	yes: own capture at scale 2
 img/tp/tklib-chatwidget-after.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene light	8,8,1256,736	copy of the crop of the test agent	yes: own capture at scale 2
 img/tp/tklib-chatwidget-after-dark.png	tklib trunk (2026-12-04), build uber-step-pr32 wayland/bin/wish9.2, scene dark	8,8,1256,736	copy of the crop of the test agent	yes: own capture at scale 2
