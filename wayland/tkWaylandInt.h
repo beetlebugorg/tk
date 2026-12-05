@@ -40,6 +40,7 @@ extern sd_bus *ibus_bus;
  */
 #define NANOVG_GLES3 1
 #include "nanovg.h"
+#include "tkWaylandRender.h"
 #include "nanovg_gl.h"
 #include "nanovg_gl_utils.h"
 
@@ -348,6 +349,7 @@ typedef struct TkWlInfo {
 
 typedef struct {
     NVGcontext *vg;          /* NanoVG context for this draw */
+    TkWlRenderer *r;         /* The renderer of vg (tkWaylandRender.h). */
     Drawable    drawable;    /* Target drawable */
     TkWlWindow *wlWindow;  /* Associated Wayland window */
     int         width;       /* Drawable width */
@@ -748,6 +750,11 @@ MODULE_SCOPE int TkpGetFontPixelSize(Tk_Font tkfont);
 
 MODULE_SCOPE NVGcolor TkWaylandXColorToNVG(XColor *xcolor);
 MODULE_SCOPE NVGcolor TkWaylandPixelToNVG(unsigned long pixel);
+MODULE_SCOPE TkWlColor TkWaylandPixelToColor(unsigned long pixel);
+MODULE_SCOPE TkWlColor TkWaylandXColorToColor(XColor *xcolor);
+MODULE_SCOPE void TkWaylandRApplyGC(TkWlRenderer *r, GC gc);
+MODULE_SCOPE TkWlRenderer *TkWlNVGRenderer(NVGcontext *vg);
+MODULE_SCOPE NVGcontext *TkWlNVGContext(TkWlRenderer *r);
 MODULE_SCOPE void     TkWaylandApplyGC(NVGcontext *vg, GC gc);
 
 /*
