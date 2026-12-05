@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>#11 Tell the compositor which parts of a Wayland window changed · Tk on Wayland</title>
-<meta name="description" content="Step 4 of the Tk Wayland stack: Tell the compositor which parts of a Wayland window changed.">
+<meta name="description" content="PR #11 of Tk on Wayland: Tell the compositor which parts of a Wayland window changed.">
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,78 +15,68 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr5.html">← #5 text-input-v3</a><a rel="next" href="pr12.html">#12 Drop GLFW →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
-<nav class="strip" aria-label="The stack, step by step">
-<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
-<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
-<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
-<li><a class="pill now" href="../steps/pr11.html" aria-current="page" title="Damage">#11</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
-<li><a class="pill todo" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
-<li><a class="pill todo" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
-<li><a class="pill todo" href="../steps/pr16.html" title="GL device">#16</a></li>
-<li><a class="pill todo" href="../steps/pr17.html" title="CPU device">#17</a></li>
-<li><a class="pill todo" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr5.html">← Previous: #5 Input methods</a><a rel="next" href="pr12.html">Next: #12 Talk to Wayland directly →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="Input methods">#5</a></li>
+<li><a class="pill now" href="../steps/pr11.html" aria-current="page" title="Redraw less">#11</a></li>
+<li><a class="pill todo" href="../steps/pr12.html" title="Talk to Wayland directly">#12</a></li>
+<li><a class="pill todo" href="../steps/pr13.html" title="Menus in their own windows">#13</a></li>
+<li><a class="pill todo" href="../steps/pr14.html" title="One redraw per refresh">#14</a></li>
+<li><a class="pill todo" href="../steps/pr15.html" title="One drawing interface">#15</a></li>
+<li><a class="pill todo" href="../steps/pr16.html" title="OpenGL in one place">#16</a></li>
+<li><a class="pill todo" href="../steps/pr17.html" title="Draw without a GPU">#17</a></li>
+<li><a class="pill todo" href="../steps/pr18.html" title="Keep running when IBus quits">#18</a></li>
 <li><a class="pill todo" href="../steps/pr19.html" title="Faster start">#19</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
-<li><a class="pill todo" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr20.html" title="Sharp menus at scale">#20</a></li>
+<li><a class="pill todo" href="../steps/pr21.html" title="New menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr22.html" title="Modern look and colors">#22</a></li>
 <li><a class="pill todo" href="../steps/pr23.html" title="Menu width">#23</a></li>
-<li><a class="pill todo" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
-<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
-<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr22.html" title="Modern theme">#22</a></li>
-<li><a class="pill todo" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
-<li><a class="pill todo" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
-<li><a class="pill todo" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
-<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
-</ul></div>
-</nav>
-<p class="eyebrow">Step 4 of 25 · Foundations</p>
-<h1>Tell the compositor which parts of a Wayland window changed</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/11">#11 on GitHub</a> · +384 −2 · on #5</p>
+<li><a class="pill todo" href="../steps/pr24.html" title="Clean scroll at scale">#24</a></li>
+<li><a class="pill todo" href="../steps/pr25.html" title="Modern classic widgets">#25</a></li>
+<li><a class="pill todo" href="../steps/pr26.html" title="Start without the speech library">#26</a></li>
+<li><a class="pill todo" href="../steps/pr27.html" title="Segmented buttons">#27</a></li>
+<li><a class="pill todo" href="../steps/pr28.html" title="Menu keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menu bar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Whole text at scale">#30</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Readable menu entries">#31</a></li>
+<li><a class="pill todo" href="../steps/pr32.html" title="Font size and cursors">#32</a></li>
+</ol></nav>
+<p class="eyebrow">Card 4 of 25 in the line</p>
+<h1>#11: Tell the compositor which parts of a Wayland window changed</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/11">#11 on GitHub</a> · +384 −2 lines · It needs <a href="pr5.html">#5</a>.</p>
+<p class="tipline"><span class="badge b-none">No TIP needed</span> <span class="badgewhy">It changes only how Tk works on Wayland. It needs no TIP.</span></p>
 
-<aside class="try" aria-labelledby="try11"><h2 id="try11">Try this step</h2>
-<p>This step has no test build: the release workflow cannot build its base, which still uses GLFW. Build the branch <a href="https://github.com/beetlebugorg/tk/pull/11">#11</a> from source, or try the first test build, <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">uber-step-pr12</a>, which has this step too.</p>
-<p><span class="mono">TK_WAYLAND_DEBUG_DAMAGE=1</span> <span class="mono">wayland/bin/wish</span>, focus an entry: each blink swaps a small rectangle.</p>
-<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/11">the conversation of #11</a>.</p></aside>
-<div class="cols"><div class="colmain">
-<h2>Why</h2>
-<p>A small change, such as a blink of the insertion cursor, swapped the window with full damage. With a damage list, a compositor redraws less, which saves power.</p>
-<h2>What it adds</h2>
-<ul><li>Each toplevel keeps up to 8 damaged rectangles; more merge into one bounding box.</li><li><span class="mono">TkWaylandEndDraw</span> and <span class="mono">TkScrollWindow</span> add their rectangles.</li><li>The swap uses <span class="mono">eglSwapBuffersWithDamageKHR</span> or the EXT form, else a full swap.</li></ul>
-<h2>API: a debug variable</h2><pre class="code"><code>TK_WAYLAND_DEBUG_DAMAGE=1 wish app.tcl
+<h2>What changes for a user</h2>
+<p class="user">Tk tells the compositor which parts of a window changed, so the desktop redraws less.</p>
+<h2>What changes for a script</h2><h3>API: a debug variable</h3><pre class="code"><code>TK_WAYLAND_DEBUG_DAMAGE=1 wish app.tcl
 <span class="cm"># one line per swap: the size and the rectangles,</span>
 <span class="cm"># or "full" and the reason</span></code></pre>
-<h2>Tests</h2>
+<section class="try" aria-labelledby="try11"><h2 id="try11">Test build</h2>
+<p>This step has no test build of its own. The test build of #12 has this change too: <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">download the test build of #12</a>.</p>
+<p>What to try: <span class="mono">TK_WAYLAND_DEBUG_DAMAGE=1</span> <span class="mono">wayland/bin/wish</span>, focus an entry: each blink swaps a small rectangle.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/11">the conversation of #11</a>.</p></section>
+<details class="rev"><summary>Details for reviewers</summary>
+<div class="cols"><div class="colmain">
+<h3>Why</h3>
+<p>A small change, such as a blink of the insertion cursor, swapped the window with full damage. With a damage list, a compositor redraws less, which saves power.</p>
+<h3>What the PR does</h3>
+<ul><li>Each toplevel keeps up to 8 damaged rectangles; more merge into one bounding box.</li><li><span class="mono">TkWaylandEndDraw</span> and <span class="mono">TkScrollWindow</span> add their rectangles.</li><li>The swap uses <span class="mono">eglSwapBuffersWithDamageKHR</span> or the EXT form, else a full swap.</li></ul>
+<h3>Tests</h3>
 <p>New <span class="mono">waylandDamage.test</span>: no swap in 1.5 s of idle; a cursor blink swaps 10% of the window (300×23 of 300×223), under the 25% limit.</p>
-</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+</div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly">Renderer interface</li></ul>
 <ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
 <ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
-<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+5 −1</span></h3><ul class="files">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h3>Files by layer</h3><h3 class="fg">Xlib &amp; widgets <span class="muted">+5 −1</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/11/files"><code>wayland/tkWaylandDraw.c</code></a> <span class="num">+5 −1</span></li>
 </ul>
 <h3 class="fg">Window &amp; events <span class="muted">+245 −1</span></h3><ul class="files">
@@ -96,17 +86,17 @@
 <h3 class="fg">Build &amp; tests <span class="muted">+134 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/11/files"><code>tests/waylandDamage.test</code></a> <span class="num">+134 −0</span></li>
 </ul></div></div>
-<h2>Fixes after the review</h2>
-<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<h3>Fixes after the review</h3>
+<p>These fixes are part of this PR now.</p>
 <ul>
 <li>The damage boxes stay inside 0..32767. A merge of boxes can no longer wrap the width of the unsigned short.</li>
 </ul>
-<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
-<h2>Details</h2><p>The back buffer stays complete, because renderFBO still blits the whole backing store; the damage limits what the compositor draws again. A forced present, a new framebuffer size, an empty list, or an EGL without the extension gives a full swap. The EGL display and surface come from the current context. Measured in CI: the swap damage drops from 100% to 10% during a cursor blink. At the compositor the damage stays full in CI, because the software driver of Mesa sends full damage for each commit; a hardware driver sends the rectangles as wl_surface.damage_buffer. TK_WAYLAND_DEBUG_DAMAGE prints one line per swap, and the EGL vendor and extensions on the first swap.</p>
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr5.html">← #5 text-input-v3</a><a rel="next" href="pr12.html">#12 Drop GLFW →</a></nav>
+<p>With all PRs up to (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
+<h3>More detail</h3><p>The back buffer stays complete, because renderFBO still blits the whole backing store; the damage limits what the compositor draws again. A forced present, a new framebuffer size, an empty list, or an EGL without the extension gives a full swap. The EGL display and surface come from the current context. Measured in CI: the swap damage drops from 100% to 10% during a cursor blink. At the compositor the damage stays full in CI, because the software driver of Mesa sends full damage for each commit; a hardware driver sends the rectangles as wl_surface.damage_buffer. TK_WAYLAND_DEBUG_DAMAGE prints one line per swap, and the EGL vendor and extensions on the first swap.</p></details>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr5.html">← Previous: #5 Input methods</a><a rel="next" href="pr12.html">Next: #12 Talk to Wayland directly →</a></nav>
 </main>
 <footer class="foot">
-<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
 </footer>
 </body>
 </html>

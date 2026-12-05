@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>#20 Draw menus and popups at the scale of their window · Tk on Wayland</title>
-<meta name="description" content="Step 13 of the Tk Wayland stack: Draw menus and popups at the scale of their window.">
+<meta name="description" content="PR #20 of Tk on Wayland: Draw menus and popups at the scale of their window.">
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,75 +15,65 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr19.html">← #19 Faster start</a><a rel="next" href="pr21.html">#21 Menu look →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
-<nav class="strip" aria-label="The stack, step by step">
-<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
-<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
-<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
-<li><a class="pill done" href="../steps/pr11.html" title="Damage">#11</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
-<li><a class="pill done" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
-<li><a class="pill done" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
-<li><a class="pill done" href="../steps/pr16.html" title="GL device">#16</a></li>
-<li><a class="pill done" href="../steps/pr17.html" title="CPU device">#17</a></li>
-<li><a class="pill done" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr19.html">← Previous: #19 Faster start</a><a rel="next" href="pr21.html">Next: #21 New menu look →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="Input methods">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Redraw less">#11</a></li>
+<li><a class="pill done" href="../steps/pr12.html" title="Talk to Wayland directly">#12</a></li>
+<li><a class="pill done" href="../steps/pr13.html" title="Menus in their own windows">#13</a></li>
+<li><a class="pill done" href="../steps/pr14.html" title="One redraw per refresh">#14</a></li>
+<li><a class="pill done" href="../steps/pr15.html" title="One drawing interface">#15</a></li>
+<li><a class="pill done" href="../steps/pr16.html" title="OpenGL in one place">#16</a></li>
+<li><a class="pill done" href="../steps/pr17.html" title="Draw without a GPU">#17</a></li>
+<li><a class="pill done" href="../steps/pr18.html" title="Keep running when IBus quits">#18</a></li>
 <li><a class="pill done" href="../steps/pr19.html" title="Faster start">#19</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
-<li><a class="pill now" href="../steps/pr20.html" aria-current="page" title="Popups at scale">#20</a></li>
-<li><a class="pill todo" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill now" href="../steps/pr20.html" aria-current="page" title="Sharp menus at scale">#20</a></li>
+<li><a class="pill todo" href="../steps/pr21.html" title="New menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr22.html" title="Modern look and colors">#22</a></li>
 <li><a class="pill todo" href="../steps/pr23.html" title="Menu width">#23</a></li>
-<li><a class="pill todo" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
-<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
-<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr22.html" title="Modern theme">#22</a></li>
-<li><a class="pill todo" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
-<li><a class="pill todo" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
-<li><a class="pill todo" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
-<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
-</ul></div>
-</nav>
-<p class="eyebrow">Step 13 of 25 · Menus</p>
-<h1>Draw menus and popups at the scale of their window</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/20">#20 on GitHub</a> · +359 −44 · on #19</p>
+<li><a class="pill todo" href="../steps/pr24.html" title="Clean scroll at scale">#24</a></li>
+<li><a class="pill todo" href="../steps/pr25.html" title="Modern classic widgets">#25</a></li>
+<li><a class="pill todo" href="../steps/pr26.html" title="Start without the speech library">#26</a></li>
+<li><a class="pill todo" href="../steps/pr27.html" title="Segmented buttons">#27</a></li>
+<li><a class="pill todo" href="../steps/pr28.html" title="Menu keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menu bar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Whole text at scale">#30</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Readable menu entries">#31</a></li>
+<li><a class="pill todo" href="../steps/pr32.html" title="Font size and cursors">#32</a></li>
+</ol></nav>
+<p class="eyebrow">Card 13 of 25 in the line</p>
+<h1>#20: Draw menus and popups at the scale of their window</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/20">#20 on GitHub</a> · +359 −44 lines · It needs <a href="pr19.html">#19</a>.</p>
+<p class="tipline"><span class="badge b-none">No TIP needed</span> <span class="badgewhy">It changes only how Tk works on Wayland. It needs no TIP.</span></p>
 <p class="tag">Accessibility: Sharp text at scale</p>
-<aside class="try" aria-labelledby="try20"><h2 id="try20">Try this step</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr20">Test build uber-step-pr20</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
-<p>At scale 1.5, open a menu: its text is as sharp as a label.</p>
-<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/20">the conversation of #20</a>.</p></aside>
+<h2>What changes for a user</h2>
+<p class="user">At a scale such as 1.5, menu text is as sharp as the rest of the window.</p>
+<section class="try" aria-labelledby="try20"><h2 id="try20">Test build</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr20">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p>What to try: At scale 1.5, open a menu: its text is as sharp as a label.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/20">the conversation of #20</a>.</p></section>
+<details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
-<h2>Why</h2>
+<h3>Why</h3>
 <p>At scale 1.5 a popup drew at scale 1 and the compositor scaled it up, so menu text was soft. Popups now draw with the device pixels of their parent.</p>
-<h2>What it adds</h2>
+<h3>What the PR does</h3>
 <ul><li>The popup buffer has the device pixels; a <span class="mono">wp_viewport</span> shows it at the logical size. Without viewporter, the buffer scale rounds up.</li><li>Check and radio indicators of a menu get a 1 px border in the mark color at 60% alpha.</li><li>CPU device: each draw resets the stencil rows that it wrote, which fixes <span class="mono">canvas-28.1</span>.</li></ul>
-<h2>Tests</h2>
+<h3>Tests</h3>
 <p><span class="mono">waylandScale.test</span> runs a headless weston at scale 2 and checks a 2× menu buffer, the viewport size, and dark pixels in each indicator: <span class="mono">0 1 1 0 0</span> before, <span class="mono">1 1 1 1 1</span> after, on CPU and GL.</p>
-</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+</div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly">Renderer interface</li></ul>
 <ul class="lr"><li class="ly">GL device</li><li class="ly on">CPU device <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
-<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+20 −5</span></h3><ul class="files">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h3>Files by layer</h3><h3 class="fg">Xlib &amp; widgets <span class="muted">+20 −5</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/20/files"><code>wayland/tkWaylandMenu.c</code></a> <span class="num">+20 −5</span></li>
 </ul>
 <h3 class="fg">Window &amp; events <span class="muted">+227 −36</span></h3><ul class="files">
@@ -96,20 +86,20 @@
 <h3 class="fg">Build &amp; tests <span class="muted">+88 −3</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/20/files"><code>tests/waylandScale.test</code></a> <span class="num">+88 −3</span></li>
 </ul></div></div>
-<h2>Fixes after the review</h2>
-<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<h3>Fixes after the review</h3>
+<p>These fixes are part of this PR now.</p>
 <ul>
 <li>Each popup is in a list. The xdg role of a child popup is destroyed before the role of its parent, as xdg-shell requires. A freed parent clears the parentPopup of its children.</li>
 <li>The shutdown destroys the objects of each popup before the disconnect.</li>
 <li>The error paths of the subsurface popup destroy the viewport.</li>
 <li>The buffer of a popup is at most 16384 x 16384 pixels.</li>
 </ul>
-<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
-<h2>Details</h2><p>Override-redirect windows such as tooltips are no longer filtered down to the logical size. The canvas-28.1 failure of #17 came from a stencil count that a skipped pixel kept after button.test and canvText.test; the reset of the written rows fixes it in the full suite. On Hyprland at scale 1.5 a posted menu has text as sharp as the label in its window, on GL and CPU. Open: a change of scale while a popup is open keeps the old scale. The new look of the menus comes in #21.</p>
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr19.html">← #19 Faster start</a><a rel="next" href="pr21.html">#21 Menu look →</a></nav>
+<p>With all PRs up to (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
+<h3>More detail</h3><p>Override-redirect windows such as tooltips are no longer filtered down to the logical size. The canvas-28.1 failure of #17 came from a stencil count that a skipped pixel kept after button.test and canvText.test; the reset of the written rows fixes it in the full suite. On Hyprland at scale 1.5 a posted menu has text as sharp as the label in its window, on GL and CPU. Open: a change of scale while a popup is open keeps the old scale. The new look of the menus comes in #21.</p></details>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr19.html">← Previous: #19 Faster start</a><a rel="next" href="pr21.html">Next: #21 New menu look →</a></nav>
 </main>
 <footer class="foot">
-<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
 </footer>
 </body>
 </html>

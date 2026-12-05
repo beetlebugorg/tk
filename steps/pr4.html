@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>#4 Make XCopyArea copy pixels on Wayland · Tk on Wayland</title>
-<meta name="description" content="Step 2 of the Tk Wayland stack: Make XCopyArea copy pixels on Wayland.">
+<meta name="description" content="PR #4 of Tk on Wayland: Make XCopyArea copy pixels on Wayland.">
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,86 +15,76 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr3.html">← #3 testsnapshot</a><a rel="next" href="pr5.html">#5 text-input-v3 →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
-<nav class="strip" aria-label="The stack, step by step">
-<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
-<li><a class="pill now" href="../steps/pr4.html" aria-current="page" title="XCopyArea">#4</a></li>
-<li><a class="pill todo" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
-<li><a class="pill todo" href="../steps/pr11.html" title="Damage">#11</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
-<li><a class="pill todo" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
-<li><a class="pill todo" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
-<li><a class="pill todo" href="../steps/pr16.html" title="GL device">#16</a></li>
-<li><a class="pill todo" href="../steps/pr17.html" title="CPU device">#17</a></li>
-<li><a class="pill todo" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr3.html">← Previous: #3 Pixel tests</a><a rel="next" href="pr5.html">Next: #5 Input methods →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
+<li><a class="pill now" href="../steps/pr4.html" aria-current="page" title="Off-screen copies">#4</a></li>
+<li><a class="pill todo" href="../steps/pr5.html" title="Input methods">#5</a></li>
+<li><a class="pill todo" href="../steps/pr11.html" title="Redraw less">#11</a></li>
+<li><a class="pill todo" href="../steps/pr12.html" title="Talk to Wayland directly">#12</a></li>
+<li><a class="pill todo" href="../steps/pr13.html" title="Menus in their own windows">#13</a></li>
+<li><a class="pill todo" href="../steps/pr14.html" title="One redraw per refresh">#14</a></li>
+<li><a class="pill todo" href="../steps/pr15.html" title="One drawing interface">#15</a></li>
+<li><a class="pill todo" href="../steps/pr16.html" title="OpenGL in one place">#16</a></li>
+<li><a class="pill todo" href="../steps/pr17.html" title="Draw without a GPU">#17</a></li>
+<li><a class="pill todo" href="../steps/pr18.html" title="Keep running when IBus quits">#18</a></li>
 <li><a class="pill todo" href="../steps/pr19.html" title="Faster start">#19</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
-<li><a class="pill todo" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr20.html" title="Sharp menus at scale">#20</a></li>
+<li><a class="pill todo" href="../steps/pr21.html" title="New menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr22.html" title="Modern look and colors">#22</a></li>
 <li><a class="pill todo" href="../steps/pr23.html" title="Menu width">#23</a></li>
-<li><a class="pill todo" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
-<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
-<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr22.html" title="Modern theme">#22</a></li>
-<li><a class="pill todo" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
-<li><a class="pill todo" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
-<li><a class="pill todo" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
-<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
-</ul></div>
-</nav>
-<p class="eyebrow">Step 2 of 25 · Foundations</p>
-<h1>Make XCopyArea copy pixels on Wayland</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/4">#4 on GitHub</a> · +266 −46 · on #3</p>
+<li><a class="pill todo" href="../steps/pr24.html" title="Clean scroll at scale">#24</a></li>
+<li><a class="pill todo" href="../steps/pr25.html" title="Modern classic widgets">#25</a></li>
+<li><a class="pill todo" href="../steps/pr26.html" title="Start without the speech library">#26</a></li>
+<li><a class="pill todo" href="../steps/pr27.html" title="Segmented buttons">#27</a></li>
+<li><a class="pill todo" href="../steps/pr28.html" title="Menu keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menu bar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Whole text at scale">#30</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Readable menu entries">#31</a></li>
+<li><a class="pill todo" href="../steps/pr32.html" title="Font size and cursors">#32</a></li>
+</ol></nav>
+<p class="eyebrow">Card 2 of 25 in the line</p>
+<h1>#4: Make XCopyArea copy pixels on Wayland</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/4">#4 on GitHub</a> · +266 −46 lines · It needs <a href="pr3.html">#3</a>.</p>
+<p class="tipline"><span class="badge b-none">No TIP needed</span> <span class="badgewhy">It changes only how Tk works on Wayland. It needs no TIP.</span></p>
 
-<aside class="try" aria-labelledby="try4"><h2 id="try4">Try this step</h2>
-<p>This step has no test build: the release workflow cannot build its base, which still uses GLFW. Build the branch <a href="https://github.com/beetlebugorg/tk/pull/4">#4</a> from source, or try the first test build, <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">uber-step-pr12</a>, which has this step too.</p>
-<p>In <span class="mono">wayland/bin/wish</span>: a photo with <span class="mono">-gamma 2</span> in a label shows its pixels.</p>
-<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/4">the conversation of #4</a>.</p></aside>
+<h2>What changes for a user</h2>
+<p class="user">Widgets that draw off screen first, such as a photo with a gamma, now show their pixels on Wayland.</p>
+<section class="try" aria-labelledby="try4"><h2 id="try4">Test build</h2>
+<p>This step has no test build of its own. The test build of #12 has this change too: <a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">download the test build of #12</a>.</p>
+<p>What to try: In <span class="mono">wayland/bin/wish</span>: a photo with <span class="mono">-gamma 2</span> in a label shows its pixels.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/4">the conversation of #4</a>.</p></section>
+<details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
-<h2>Why</h2>
+<h3>Why</h3>
 <p>A widget that draws into a pixmap and copies it to its window needs <span class="mono">XCopyArea</span>. The test widget <span class="mono">square</span>, photos with a gamma or a palette, and extensions that double-buffer all do this.</p>
-<h2>What it adds</h2>
+<h3>What the PR does</h3>
 <ul><li><span class="mono">GetFramebuffer</span> finds the source: the FBO of a pixmap, or the backing store of a toplevel.</li><li><span class="mono">glCopyTexImage2D</span> copies the rectangle to a shared texture. NanoVG draws it with <span class="mono">NVG_COPY</span>, so the clip of the destination applies.</li><li>A fence orders the two GL contexts. A copy inside one framebuffer works too.</li></ul>
-<h2>Tests</h2>
-<p>2 new tests with the <span class="mono">square</span> widget: the pixels of a copy, and <span class="mono">-dbl 1</span> compared with <span class="mono">-dbl 0</span>. Classic: 9032 passed, the same 4 failures as the base.</p>
-</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+<h3>Tests</h3>
+<p>2 new tests with the <span class="mono">square</span> widget: the pixels of a copy, and <span class="mono">-dbl 1</span> compared with <span class="mono">-dbl 0</span>. Classic: 9032 passed, the same 4 failures as the code before this PR.</p>
+</div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly">Window &amp; events</li></ul>
 <ul class="lr"><li class="ly">Renderer interface</li></ul>
 <ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
 <ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
-<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+230 −46</span></h3><ul class="files">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h3>Files by layer</h3><h3 class="fg">Xlib &amp; widgets <span class="muted">+230 −46</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/4/files"><code>wayland/tkWaylandImage.c</code></a> <span class="num">+230 −46</span></li>
 </ul>
 <h3 class="fg">Build &amp; tests <span class="muted">+36 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/4/files"><code>tests/snapshot.test</code></a> <span class="num">+36 −0</span></li>
 </ul></div></div>
 
-<h2>Details</h2><p>Before this PR, XCopyArea on the port returned Success and left the destination as it was, so a double-buffered widget showed an empty window. The source rectangle is clipped to the framebuffer, and the destination moves by the same amount. The copy goes through a texture, so a copy inside one framebuffer (source and destination in one toplevel) also works. TkScrollWindow keeps its own copy inside the backing store. Not tested in this PR: a scale other than 1, a copy between two toplevels, and the GC clip region (the Wayland GC has no clip region yet, as for the other drawing calls). From #16, the copy moves into the device interface.</p>
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr3.html">← #3 testsnapshot</a><a rel="next" href="pr5.html">#5 text-input-v3 →</a></nav>
+<h3>More detail</h3><p>Before this PR, XCopyArea on the port returned Success and left the destination as it was, so a double-buffered widget showed an empty window. The source rectangle is clipped to the framebuffer, and the destination moves by the same amount. The copy goes through a texture, so a copy inside one framebuffer (source and destination in one toplevel) also works. TkScrollWindow keeps its own copy inside the backing store. Not tested in this PR: a scale other than 1, a copy between two toplevels, and the GC clip region (the Wayland GC has no clip region yet, as for the other drawing calls). From #16, the copy moves into the device interface.</p></details>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr3.html">← Previous: #3 Pixel tests</a><a rel="next" href="pr5.html">Next: #5 Input methods →</a></nav>
 </main>
 <footer class="foot">
-<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
 </footer>
 </body>
 </html>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>#27 Wayland: segmented controls, theme text on canvases, and space in menus · Tk on Wayland</title>
-<meta name="description" content="Step 20 of the Tk Wayland stack: Wayland: segmented controls, theme text on canvases, and space in menus.">
+<meta name="description" content="PR #27 of Tk on Wayland: Wayland: segmented controls, theme text on canvases, and space in menus.">
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,75 +15,85 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr26.html">← #26 libspeechd at run time</a><a rel="next" href="pr28.html">#28 Menubar keys →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
-<nav class="strip" aria-label="The stack, step by step">
-<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
-<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
-<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
-<li><a class="pill done" href="../steps/pr11.html" title="Damage">#11</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
-<li><a class="pill done" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
-<li><a class="pill done" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
-<li><a class="pill done" href="../steps/pr16.html" title="GL device">#16</a></li>
-<li><a class="pill done" href="../steps/pr17.html" title="CPU device">#17</a></li>
-<li><a class="pill done" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr26.html">← Previous: #26 Start without the speech library</a><a rel="next" href="pr28.html">Next: #28 Menu keys →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="Input methods">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Redraw less">#11</a></li>
+<li><a class="pill done" href="../steps/pr12.html" title="Talk to Wayland directly">#12</a></li>
+<li><a class="pill done" href="../steps/pr13.html" title="Menus in their own windows">#13</a></li>
+<li><a class="pill done" href="../steps/pr14.html" title="One redraw per refresh">#14</a></li>
+<li><a class="pill done" href="../steps/pr15.html" title="One drawing interface">#15</a></li>
+<li><a class="pill done" href="../steps/pr16.html" title="OpenGL in one place">#16</a></li>
+<li><a class="pill done" href="../steps/pr17.html" title="Draw without a GPU">#17</a></li>
+<li><a class="pill done" href="../steps/pr18.html" title="Keep running when IBus quits">#18</a></li>
 <li><a class="pill done" href="../steps/pr19.html" title="Faster start">#19</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
-<li><a class="pill done" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill done" href="../steps/pr20.html" title="Sharp menus at scale">#20</a></li>
+<li><a class="pill done" href="../steps/pr21.html" title="New menu look">#21</a></li>
+<li><a class="pill done" href="../steps/pr22.html" title="Modern look and colors">#22</a></li>
 <li><a class="pill done" href="../steps/pr23.html" title="Menu width">#23</a></li>
-<li><a class="pill todo" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
-<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
-<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr22.html" title="Modern theme">#22</a></li>
-<li><a class="pill done" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
-<li><a class="pill done" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
-<li><a class="pill now" href="../steps/pr27.html" aria-current="page" title="Segments, canvas text">#27</a></li>
-<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
-</ul></div>
-</nav>
-<p class="eyebrow">Step 20 of 25 · Modern look</p>
-<h1>Wayland: segmented controls, theme text on canvases, and space in menus</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/27">#27 on GitHub</a> · +353 −19 · on #26</p>
+<li><a class="pill done" href="../steps/pr24.html" title="Clean scroll at scale">#24</a></li>
+<li><a class="pill done" href="../steps/pr25.html" title="Modern classic widgets">#25</a></li>
+<li><a class="pill done" href="../steps/pr26.html" title="Start without the speech library">#26</a></li>
+<li><a class="pill now" href="../steps/pr27.html" aria-current="page" title="Segmented buttons">#27</a></li>
+<li><a class="pill todo" href="../steps/pr28.html" title="Menu keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menu bar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Whole text at scale">#30</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Readable menu entries">#31</a></li>
+<li><a class="pill todo" href="../steps/pr32.html" title="Font size and cursors">#32</a></li>
+</ol></nav>
+<p class="eyebrow">Card 20 of 25 in the line</p>
+<h1>#27: Wayland: segmented controls, theme text on canvases, and space in menus</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/27">#27 on GitHub</a> · +353 −19 lines · It needs <a href="pr26.html">#26</a>.</p>
+<p class="tipline"><span class="badge b-need">Needs a TIP</span> <span class="badgewhy">It changes the default look of some buttons and of canvas text. The Tk team decides this with a TIP.</span></p>
 <p class="tag">Accessibility: Contrast cue</p>
-<aside class="try" aria-labelledby="try27"><h2 id="try27">Try this step</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr27">Test build uber-step-pr27</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
-<p>A row of radio buttons with <span class="mono">-indicatoron 0</span>: one segmented control.</p>
-<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/27">the conversation of #27</a>.</p></aside>
+<h2>What changes for a user</h2>
+<p class="user">A row of radio buttons looks like one segmented control, and canvas text is readable in dark mode.</p>
+<h2>Pictures: segments, canvas text, and menu space</h2>
+<figure class="ba">
+<figcaption>Top: radio buttons with -indicatoron 0, light scheme. Bottom: canvas text in the dark scheme.</figcaption>
+<div class="bacol"><p class="balbl">Before</p>
+<img src="../img/pr27b-before.png" width="760" height="404" alt="Before: The gallery in light and dark: segments and canvas text, before and after" loading="lazy"></div>
+<div class="bacol"><p class="balbl">After <span class="muted">· marked: One segmented control; Readable text</span></p>
+<div class="hlwrap"><img src="../img/pr27b-after.png" width="760" height="404" alt="After: The gallery in light and dark: segments and canvas text, before and after. Marked: One segmented control; Readable text." loading="lazy"><span class="hl" style="--d:0;left:1.05%;top:42.57%;width:32.63%;height:12.87%"><span class="hlt">One segmented control</span></span><span class="hl b" style="--d:1;left:24.21%;top:88.61%;width:18.95%;height:9.90%"><span class="hlt">Readable text</span></span></div></div>
+<div class="zoom"><p class="balbl">Zoom ×3: One segmented control</p>
+<img src="../img/pr27b-zoom.png" width="384" height="90" alt="After, 3 times larger: One segmented control" loading="lazy"></div>
+</figure>
+<h3>More space in menu rows</h3>
+<figure class="ba">
+<figcaption>A menu in the light scheme, GL device.</figcaption>
+<div class="bacol"><p class="balbl">Before</p>
+<img src="../img/pr27c-before.png" width="680" height="960" alt="Before: More space in menu rows" loading="lazy"></div>
+<div class="bacol"><p class="balbl">After <span class="muted">· marked: More row space</span></p>
+<div class="hlwrap"><img src="../img/pr27c-after.png" width="680" height="960" alt="After: More space in menu rows. Marked: More row space." loading="lazy"><span class="hl r" style="--d:0;left:3.53%;top:4.17%;width:95.00%;height:45.83%"><span class="hlt">More row space</span></span></div></div>
+<div class="zoom"><p class="balbl">Zoom ×3: More row space</p>
+<img src="../img/pr27c-zoom.png" width="600" height="345" alt="After, 3 times larger: More row space" loading="lazy"></div>
+</figure>
+<section class="try" aria-labelledby="try27"><h2 id="try27">Test build</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr27">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p>What to try: A row of radio buttons with <span class="mono">-indicatoron 0</span>: one segmented control.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/27">the conversation of #27</a>.</p></section>
+<details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
-<h2>Why</h2>
+<h3>Why</h3>
 <p>Three gaps of the modern look showed in the gallery and in menus. This PR closes them.</p>
-<h2>What it adds</h2>
+<h3>What the PR does</h3>
 <ul><li>A row of check or radio buttons with <span class="mono">-indicatoron 0</span> draws as one segmented control with an accent segment.</li><li>In the dark scheme, a new canvas text or line item with no <span class="mono">-fill</span> gets the text color of the theme.</li><li>Menu rows get 8 px above and below, 12 px from the edge, and 24 px before an accelerator.</li></ul>
-<h2>Tests</h2>
+<h3>Tests</h3>
 <p><span class="mono">waylandTheme-5.1</span> changes for the row height; new 6.1 (canvas item colors) and 6.2 (segment size, and a script option that keeps the classic look). Classic: 9023 passed.</p>
-</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+</div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly on">Tk core <span class="vh">(changed)</span></li><li class="ly on">Theme <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly">Renderer interface</li></ul>
 <ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
 <ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
-<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Tk core <span class="muted">+11 −0</span></h3><ul class="files">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h3>Files by layer</h3><h3 class="fg">Tk core <span class="muted">+11 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/27/files"><code>generic/tkCanvas.c</code></a> <span class="num">+11 −0</span></li>
 </ul>
 <h3 class="fg">Theme <span class="muted">+69 −0</span></h3><ul class="files">
@@ -100,39 +110,19 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/27/files"><code>tests/waylandTheme.test</code></a> <span class="num">+34 −2</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/27/files"><code>doc/colorscheme.n</code></a> <span class="num">+3 −2</span></li>
 </ul></div></div>
-<h2>Fixes after the review: the palette</h2>
+<h3>Fixes after the review: the palette</h3>
 <ul>
-<li>The base of this PR is now <a href="pr26.html">#26</a> (<code>wl-speechd-dlopen</code>), so that each step after <a href="pr25.html">#25</a> loads libspeechd at run time.</li>
+<li>The PR before this one is now <a href="pr26.html">#26</a> (<code>wl-speechd-dlopen</code>), so that each step after <a href="pr25.html">#25</a> loads libspeechd at run time.</li>
 <li>A segment uses <code>controlBorderColor</code> for its edge. In the high contrast set, the selected segment has a check mark before its label and an edge of 2 pixels.</li>
 </ul>
 <ul>
 <li><code>doc/colorscheme.n</code> (from <a href="pr22.html">#22</a>) names the high contrast cue of the selected segment.</li>
 </ul>
-<h2>Segments, canvas text, and menu space</h2>
-<figure class="ba">
-<figcaption>Top: radio buttons with -indicatoron 0, light scheme. Bottom: canvas text in the dark scheme.</figcaption>
-<div class="bacol"><p class="balbl">Before</p>
-<img src="../img/pr27b-before.png" width="760" height="404" alt="Before: The gallery in light and dark: segments and canvas text, before and after" loading="lazy"></div>
-<div class="bacol"><p class="balbl">After <span class="muted">· marked: One segmented control; Readable text</span></p>
-<div class="hlwrap"><img src="../img/pr27b-after.png" width="760" height="404" alt="After: The gallery in light and dark: segments and canvas text, before and after. Marked: One segmented control; Readable text." loading="lazy"><span class="hl" style="--d:0;left:1.05%;top:42.57%;width:32.63%;height:12.87%"><span class="hlt">One segmented control</span></span><span class="hl b" style="--d:1;left:24.21%;top:88.61%;width:18.95%;height:9.90%"><span class="hlt">Readable text</span></span></div></div>
-<div class="zoom"><p class="balbl">Zoom ×3: One segmented control</p>
-<img src="../img/pr27b-zoom.png" width="384" height="90" alt="After, 3 times larger: One segmented control" loading="lazy"></div>
-</figure>
-<h3>More space in menu rows</h3>
-<figure class="ba">
-<figcaption>A menu in the light scheme, GL device.</figcaption>
-<div class="bacol"><p class="balbl">Before</p>
-<img src="../img/pr27c-before.png" width="680" height="960" alt="Before: More space in menu rows" loading="lazy"></div>
-<div class="bacol"><p class="balbl">After <span class="muted">· marked: More row space</span></p>
-<div class="hlwrap"><img src="../img/pr27c-after.png" width="680" height="960" alt="After: More space in menu rows. Marked: More row space." loading="lazy"><span class="hl" style="--d:0;left:3.53%;top:4.17%;width:95.00%;height:45.83%"><span class="hlt">More row space</span></span></div></div>
-<div class="zoom"><p class="balbl">Zoom ×3: More row space</p>
-<img src="../img/pr27c-zoom.png" width="600" height="345" alt="After, 3 times larger: More row space" loading="lazy"></div>
-</figure>
-<h2>Details</h2><p>Segments that touch in a row make one round track in the field color; only the two ends are round, and a thin line divides two segments. A segment asks for 10 more pixels at each side and 3 above and below; a -width or -height of the script stays exact, and -offrelief, -relief, -borderwidth, or -background from a script gives the classic look. In the light scheme canvas items stay black. Open: the gap before an accelerator looks about 5 px short at scale 1.5, because text drew wider than its measure; #30 addresses that. A scheme change does not recolor canvas items that exist.</p><p>Pictures: branch shots/wayland-look, gaps/gallery-segments-canvas-before-after-gl.png and gaps/menu-spacing-before-after-gl.png, test windows only. Before is #25.</p>
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr26.html">← #26 libspeechd at run time</a><a rel="next" href="pr28.html">#28 Menubar keys →</a></nav>
+<h3>More detail</h3><p>Segments that touch in a row make one round track in the field color; only the two ends are round, and a thin line divides two segments. A segment asks for 10 more pixels at each side and 3 above and below; a -width or -height of the script stays exact, and -offrelief, -relief, -borderwidth, or -background from a script gives the classic look. In the light scheme canvas items stay black. Open: the gap before an accelerator looks about 5 px short at scale 1.5, because text drew wider than its measure; #30 addresses that. A scheme change does not recolor canvas items that exist.</p><p>png and gaps/menu-spacing-before-after-gl.png, test windows only. Before is #25.</p></details>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr26.html">← Previous: #26 Start without the speech library</a><a rel="next" href="pr28.html">Next: #28 Menu keys →</a></nav>
 </main>
 <footer class="foot">
-<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
 </footer>
 </body>
 </html>

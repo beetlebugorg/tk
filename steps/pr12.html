@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>#12 Drop GLFW: talk to the compositor with libwayland-client · Tk on Wayland</title>
-<meta name="description" content="Step 5 of the Tk Wayland stack: Drop GLFW: talk to the compositor with libwayland-client.">
+<meta name="description" content="PR #12 of Tk on Wayland: Drop GLFW: talk to the compositor with libwayland-client.">
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,75 +15,75 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr11.html">← #11 Damage</a><a rel="next" href="pr13.html">#13 xdg_popup →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
-<nav class="strip" aria-label="The stack, step by step">
-<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
-<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
-<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
-<li><a class="pill done" href="../steps/pr11.html" title="Damage">#11</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
-<li><a class="pill now" href="../steps/pr12.html" aria-current="page" title="Drop GLFW">#12</a></li>
-<li><a class="pill todo" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
-<li><a class="pill todo" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
-<li><a class="pill todo" href="../steps/pr16.html" title="GL device">#16</a></li>
-<li><a class="pill todo" href="../steps/pr17.html" title="CPU device">#17</a></li>
-<li><a class="pill todo" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr11.html">← Previous: #11 Redraw less</a><a rel="next" href="pr13.html">Next: #13 Menus in their own windows →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="Input methods">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Redraw less">#11</a></li>
+<li><a class="pill now" href="../steps/pr12.html" aria-current="page" title="Talk to Wayland directly">#12</a></li>
+<li><a class="pill todo" href="../steps/pr13.html" title="Menus in their own windows">#13</a></li>
+<li><a class="pill todo" href="../steps/pr14.html" title="One redraw per refresh">#14</a></li>
+<li><a class="pill todo" href="../steps/pr15.html" title="One drawing interface">#15</a></li>
+<li><a class="pill todo" href="../steps/pr16.html" title="OpenGL in one place">#16</a></li>
+<li><a class="pill todo" href="../steps/pr17.html" title="Draw without a GPU">#17</a></li>
+<li><a class="pill todo" href="../steps/pr18.html" title="Keep running when IBus quits">#18</a></li>
 <li><a class="pill todo" href="../steps/pr19.html" title="Faster start">#19</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
-<li><a class="pill todo" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr20.html" title="Sharp menus at scale">#20</a></li>
+<li><a class="pill todo" href="../steps/pr21.html" title="New menu look">#21</a></li>
+<li><a class="pill todo" href="../steps/pr22.html" title="Modern look and colors">#22</a></li>
 <li><a class="pill todo" href="../steps/pr23.html" title="Menu width">#23</a></li>
-<li><a class="pill todo" href="../steps/pr28.html" title="Menubar keys">#28</a></li>
-<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
-<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr22.html" title="Modern theme">#22</a></li>
-<li><a class="pill todo" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
-<li><a class="pill todo" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
-<li><a class="pill todo" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
-<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
-</ul></div>
-</nav>
-<p class="eyebrow">Step 5 of 25 · Protocol</p>
-<h1>Drop GLFW: talk to the compositor with libwayland-client</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/12">#12 on GitHub</a> · +5,790 −12,893 · on #11</p>
+<li><a class="pill todo" href="../steps/pr24.html" title="Clean scroll at scale">#24</a></li>
+<li><a class="pill todo" href="../steps/pr25.html" title="Modern classic widgets">#25</a></li>
+<li><a class="pill todo" href="../steps/pr26.html" title="Start without the speech library">#26</a></li>
+<li><a class="pill todo" href="../steps/pr27.html" title="Segmented buttons">#27</a></li>
+<li><a class="pill todo" href="../steps/pr28.html" title="Menu keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menu bar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Whole text at scale">#30</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Readable menu entries">#31</a></li>
+<li><a class="pill todo" href="../steps/pr32.html" title="Font size and cursors">#32</a></li>
+</ol></nav>
+<p class="eyebrow">Card 5 of 25 in the line</p>
+<h1>#12: Drop GLFW: talk to the compositor with libwayland-client</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/12">#12 on GitHub</a> · +5,790 −12,893 lines · It needs <a href="pr11.html">#11</a>.</p>
+<p class="tipline"><span class="badge b-none">No TIP needed</span> <span class="badgewhy">It changes only how Tk works on Wayland. It needs no TIP.</span></p>
 
-<aside class="try" aria-labelledby="try12"><h2 id="try12">Try this step</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">Test build uber-step-pr12</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
-<p>The widget demo in <span class="mono">wayland/bin/wish</span>: windows, keys, cursors, and the clipboard work; no libglfw.</p>
-<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/12">the conversation of #12</a>.</p></aside>
+<h2>What changes for a user</h2>
+<p class="user">Tk no longer needs the GLFW library. Windows, keys, cursors, and the clipboard work as before.</p>
+<h2>What changes for a script</h2><h3>The protocols that Tk binds, and the build</h3>
+<h4>Globals in the registry (tkWaylandDisplay.c)</h4>
+<pre class="code"><code>wl_compositor · wl_subcompositor · wl_shm · wl_output
+wl_seat <span class="cm">(version 8 or lower)</span> · xdg_wm_base
+zxdg_decoration_manager_v1 <span class="cm">or libdecor</span>
+wp_fractional_scale_manager_v1 · wp_viewporter
+wp_cursor_shape_manager_v1 · xdg_activation_v1
+zwp_text_input_manager_v3</code></pre>
+<h4>Build</h4>
+<ul><li><span class="mono">configure</span> looks for EGL in place of glfw3; <span class="mono">HAVE_GLFW</span> is gone.</li><li>The Makefile runs <span class="mono">wayland-scanner</span> on wayland-protocols 1.32 or later.</li><li>C API of the client: <span class="mono">TkWl*</span> in <span class="mono">wayland/tkWaylandDisplay.h</span>.</li></ul>
+<section class="try" aria-labelledby="try12"><h2 id="try12">Test build</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr12">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p>What to try: The widget demo in <span class="mono">wayland/bin/wish</span>: windows, keys, cursors, and the clipboard work; no libglfw.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/12">the conversation of #12</a>.</p></section>
+<details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
-<h2>Why</h2>
+<h3>Why</h3>
 <p>Menus with a grab, frame callbacks, and text input on the shared registry need surfaces and serials that GLFW keeps inside. This PR gives Tk that control.</p>
-<h2>What it adds</h2>
+<h3>What the PR does</h3>
 <ul><li><span class="mono">tkWaylandDisplay.c</span>: the connection, registry, event pump, outputs, seat, xkbcommon keys, key repeat on a Tcl timer, and cursors.</li><li><span class="mono">tkWaylandSurface.c</span>: each toplevel with its EGL window, scale, decorations, and xdg-activation.</li><li>The port calls <span class="mono">TkWl*</span> in place of <span class="mono">glfw*</span>, so its logic stays the same.</li><li>The build makes the protocol code with wayland-scanner; 10,925 lines of copies leave the tree.</li></ul>
-<h2>Tests</h2>
-<p>The same totals as the base: classic 9033 passed, ttk 2036 passed. New <span class="mono">waylandClipboard.test</span>. Each of the 8 commits builds.</p>
-</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+<h3>Tests</h3>
+<p>The same totals as the code before this PR: classic 9033 passed, ttk 2036 passed. New <span class="mono">waylandClipboard.test</span>. Each of the 8 commits builds.</p>
+</div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly">Tk core</li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly">Renderer interface</li></ul>
 <ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
 <ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
-<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Xlib &amp; widgets <span class="muted">+199 −322</span></h3><ul class="files">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h3>Files by layer</h3><h3 class="fg">Xlib &amp; widgets <span class="muted">+199 −322</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandGC.c</code></a> <span class="num">+53 −174</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandMenu.c</code></a> <span class="num">+82 −83</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/tkWaylandXlib.c</code></a> <span class="num">+17 −17</span></li>
@@ -131,33 +131,23 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>wayland/README</code></a> <span class="num">+32 −29</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/12/files"><code>unix/tkConfig.h.in</code></a> <span class="num">+0 −3</span></li>
 </ul></div></div>
-<h2>Fixes after the review</h2>
-<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<h3>Fixes after the review</h3>
+<p>These fixes are part of this PR now.</p>
 <ul>
 <li>Exit: before the shutdown closes the connection, it now clears the Wayland windows of each Tk window (ForgetWlWindows). Tk_FreePixmap checks that its window still exists (TkWlWindowIsLive). This fixes the use-after-free at each exit with live windows that ASan found.</li>
 <li>Drag and drop: each wl_data_offer has its own list of MIME types. A drag offer no longer replaces the list of the selection. The drag offer is destroyed on leave and on drop.</li>
 <li>The zwp_text_input_v3 object and its strings are freed before the disconnect (TkWaylandTextInputCleanup).</li>
 </ul>
-<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
-<h2>Fixes after the review: X11 and Aqua builds</h2>
+<p>With all PRs up to (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
+<h3>Fixes after the review: X11 and Aqua builds</h3>
 <ul>
-<li>The rule that makes the objects of the Wayland port depend on the generated protocol headers now names <code>WAYLAND_PORT_OBJS</code>: <code>WAYLAND_OBJS</code> without <code>SheenBidi.o</code>, <code>tkPointer.o</code>, and the objects of <code>WAYLAND_UNIX_OBJS</code>. The X11 and Aqua builds also compile these objects, and they have no protocol headers. This fix was in <a href="pr25.html">#25</a> before. Built here as X11 at the heads of <a href="pr12.html">#12</a>, <a href="pr13.html">#13</a>, <a href="pr16.html">#16</a>, <a href="pr22.html">#22</a>, <a href="pr24.html">#24</a>, and <a href="pr32.html">#32</a>.</li>
+<li>The rule that makes the objects of the Wayland port depend on the generated protocol headers now names <code>WAYLAND_PORT_OBJS</code>: <code>WAYLAND_OBJS</code> without <code>SheenBidi.o</code>, <code>tkPointer.o</code>, and the objects of <code>WAYLAND_UNIX_OBJS</code>. The X11 and Aqua builds also compile these objects, and they have no protocol headers. This fix was in<a href="pr25.html">#25</a> before. Built here as X11 with <a href="pr12.html">#12</a>, <a href="pr13.html">#13</a>, <a href="pr16.html">#16</a>, <a href="pr22.html">#22</a>, <a href="pr24.html">#24</a>, and <a href="pr32.html">#32</a>.</li>
 </ul>
-<h2>The protocols that Tk binds, and the build</h2>
-<h3>Globals in the registry (tkWaylandDisplay.c)</h3>
-<pre class="code"><code>wl_compositor · wl_subcompositor · wl_shm · wl_output
-wl_seat <span class="cm">(version 8 or lower)</span> · xdg_wm_base
-zxdg_decoration_manager_v1 <span class="cm">or libdecor</span>
-wp_fractional_scale_manager_v1 · wp_viewporter
-wp_cursor_shape_manager_v1 · xdg_activation_v1
-zwp_text_input_manager_v3</code></pre>
-<h3>Build</h3>
-<ul><li><span class="mono">configure</span> looks for EGL in place of glfw3; <span class="mono">HAVE_GLFW</span> is gone.</li><li>The Makefile runs <span class="mono">wayland-scanner</span> on wayland-protocols 1.32 or later.</li><li>C API of the client: <span class="mono">TkWl*</span> in <span class="mono">wayland/tkWaylandDisplay.h</span>.</li></ul>
-<h2>Details</h2><p>This PR reverses the choice of GLFW that the port made at its start. GLFW gave the port a window, a GL context, and input quickly, and that start made the rest possible. Commits 1 to 5 add code that nothing calls yet; commit 6 switches the port; commit 7 drops glfw3 from the build; commit 8 gives each event of the data device a handler, which fixes an abort at start on Hyprland when another client owns the clipboard. GLFW details that go away: a roundtrip before each window destroy, notifier wakeups for key repeat, and a probe connection for the seat. Size: 41 files, 5,356 lines added, 12,851 removed, of which 10,925 are the copies of generated protocol code and libwayland headers. Not tested in CI: server-side decorations (mutter has none), hardware EGL, a scale above 1, and real GNOME, KDE, and Sway sessions.</p><p>Each global is bound when the compositor announces it. The seat is bound at version 8 or lower, so pointer frames come with axis and axis_value120 for high-resolution scroll. Cursors use cursor-shape-v1 when the compositor has it, else the cursor theme through wayland-cursor; image cursors are shm buffers. Scale uses fractional-scale-v1 with viewporter when the compositor has them, else the integer scale of the outputs that the surface is on. Decorations use xdg-decoration in server-side mode when the compositor has it, else libdecor. Focus requests use xdg-activation-v1. The data device manager is bound at version 3 in tkWaylandClipboard.c. The header tkWaylandDisplay.h (339 lines) is the API of the client for the rest of the port.</p>
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr11.html">← #11 Damage</a><a rel="next" href="pr13.html">#13 xdg_popup →</a></nav>
+<h3>More detail</h3><p>This PR reverses the choice of GLFW that the port made at its start. GLFW gave the port a window, a GL context, and input quickly, and that start made the rest possible. Commits 1 to 5 add code that nothing calls yet; commit 6 switches the port; commit 7 drops glfw3 from the build; commit 8 gives each event of the data device a handler, which fixes an abort at start on Hyprland when another client owns the clipboard. GLFW details that go away: a roundtrip before each window destroy, notifier wakeups for key repeat, and a probe connection for the seat. Size: 41 files, 5,356 lines added, 12,851 removed, of which 10,925 are the copies of generated protocol code and libwayland headers. Not tested in CI: server-side decorations (mutter has none), hardware EGL, a scale above 1, and real GNOME, KDE, and Sway sessions.</p><p>Each global is bound when the compositor announces it. The seat is bound at version 8 or lower, so pointer frames come with axis and axis_value120 for high-resolution scroll. Cursors use cursor-shape-v1 when the compositor has it, else the cursor theme through wayland-cursor; image cursors are shm buffers. Scale uses fractional-scale-v1 with viewporter when the compositor has them, else the integer scale of the outputs that the surface is on. Decorations use xdg-decoration in server-side mode when the compositor has it, else libdecor. Focus requests use xdg-activation-v1. The data device manager is bound at version 3 in tkWaylandClipboard.c. The header tkWaylandDisplay.h (339 lines) is the API of the client for the rest of the port.</p></details>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr11.html">← Previous: #11 Redraw less</a><a rel="next" href="pr13.html">Next: #13 Menus in their own windows →</a></nav>
 </main>
 <footer class="foot">
-<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
 </footer>
 </body>
 </html>

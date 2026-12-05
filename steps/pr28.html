@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>#28 Wayland: fix Alt mnemonics, Escape, and the highlight of the menubar · Tk on Wayland</title>
-<meta name="description" content="Step 21 of the Tk Wayland stack: Wayland: fix Alt mnemonics, Escape, and the highlight of the menubar.">
+<meta name="description" content="PR #28 of Tk on Wayland: Wayland: fix Alt mnemonics, Escape, and the highlight of the menubar.">
 <meta name="color-scheme" content="light dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,75 +15,75 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top">
 <p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site"><ul><li><a href="../index.html">Home</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#stack">Stack</a></li><li><a href="../architecture.html">Architecture</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review</a></li><li><a href="../palette.html">Palette</a></li><li><a href="../speed.html">Speed</a></li></ul></nav>
+<nav aria-label="Site"><ul><li><a href="../index.html">Start here</a></li><li><a href="../index.html#fit">How the PRs fit</a></li><li><a href="../index.html#features">Features</a></li><li><a href="../index.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../index.html#words">Words</a></li></ul></nav>
 </header>
 <main id="main">
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr27.html">← #27 Segments, canvas text</a><a rel="next" href="pr29.html">#29 Menubar look →</a></nav>
-<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#stack">↑ Stack</a> <a href="../architecture.html">Architecture</a></nav>
-<nav class="strip" aria-label="The stack, step by step">
-<div class="sg"><p class="sgl">Foundations</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr3.html" title="testsnapshot">#3</a></li>
-<li><a class="pill done" href="../steps/pr4.html" title="XCopyArea">#4</a></li>
-<li><a class="pill done" href="../steps/pr5.html" title="text-input-v3">#5</a></li>
-<li><a class="pill done" href="../steps/pr11.html" title="Damage">#11</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Protocol</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr12.html" title="Drop GLFW">#12</a></li>
-<li><a class="pill done" href="../steps/pr13.html" title="xdg_popup">#13</a></li>
-<li><a class="pill done" href="../steps/pr14.html" title="Frame pacing">#14</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Renderers</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr15.html" title="Renderer interface">#15</a></li>
-<li><a class="pill done" href="../steps/pr16.html" title="GL device">#16</a></li>
-<li><a class="pill done" href="../steps/pr17.html" title="CPU device">#17</a></li>
-<li><a class="pill done" href="../steps/pr18.html" title="Notifier copies">#18</a></li>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr27.html">← Previous: #27 Segmented buttons</a><a rel="next" href="pr29.html">Next: #29 Menu bar look →</a></nav>
+<nav class="crumbs" aria-label="Back"><a href="../index.html#features">← Features</a> <a href="../index.html#fit">↑ How the PRs fit</a></nav>
+<nav class="strip" aria-label="Order of the PRs"><ol class="sgp">
+<li><a class="pill done" href="../steps/pr3.html" title="Pixel tests">#3</a></li>
+<li><a class="pill done" href="../steps/pr4.html" title="Off-screen copies">#4</a></li>
+<li><a class="pill done" href="../steps/pr5.html" title="Input methods">#5</a></li>
+<li><a class="pill done" href="../steps/pr11.html" title="Redraw less">#11</a></li>
+<li><a class="pill done" href="../steps/pr12.html" title="Talk to Wayland directly">#12</a></li>
+<li><a class="pill done" href="../steps/pr13.html" title="Menus in their own windows">#13</a></li>
+<li><a class="pill done" href="../steps/pr14.html" title="One redraw per refresh">#14</a></li>
+<li><a class="pill done" href="../steps/pr15.html" title="One drawing interface">#15</a></li>
+<li><a class="pill done" href="../steps/pr16.html" title="OpenGL in one place">#16</a></li>
+<li><a class="pill done" href="../steps/pr17.html" title="Draw without a GPU">#17</a></li>
+<li><a class="pill done" href="../steps/pr18.html" title="Keep running when IBus quits">#18</a></li>
 <li><a class="pill done" href="../steps/pr19.html" title="Faster start">#19</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Menus</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr20.html" title="Popups at scale">#20</a></li>
-<li><a class="pill done" href="../steps/pr21.html" title="Menu look">#21</a></li>
+<li><a class="pill done" href="../steps/pr20.html" title="Sharp menus at scale">#20</a></li>
+<li><a class="pill done" href="../steps/pr21.html" title="New menu look">#21</a></li>
+<li><a class="pill done" href="../steps/pr22.html" title="Modern look and colors">#22</a></li>
 <li><a class="pill done" href="../steps/pr23.html" title="Menu width">#23</a></li>
-<li><a class="pill now" href="../steps/pr28.html" aria-current="page" title="Menubar keys">#28</a></li>
-<li><a class="pill todo" href="../steps/pr29.html" title="Menubar look">#29</a></li>
-<li><a class="pill todo" href="../steps/pr31.html" title="Menu entry colors">#31</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Modern look</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr22.html" title="Modern theme">#22</a></li>
-<li><a class="pill done" href="../steps/pr24.html" title="Whole-pixel clips">#24</a></li>
-<li><a class="pill done" href="../steps/pr25.html" title="Classic widgets">#25</a></li>
-<li><a class="pill done" href="../steps/pr27.html" title="Segments, canvas text">#27</a></li>
-<li><a class="pill todo" href="../steps/pr30.html" title="Text at scale">#30</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Packaging</p><ul class="sgp">
-<li><a class="pill done" href="../steps/pr26.html" title="libspeechd at run time">#26</a></li>
-</ul></div>
-<div class="sg"><p class="sgl">Base fixes</p><ul class="sgp">
-<li><a class="pill todo" href="../steps/pr32.html" title="DPI and cursors">#32</a></li>
-</ul></div>
-</nav>
-<p class="eyebrow">Step 21 of 25 · Menus</p>
-<h1>Wayland: fix Alt mnemonics, Escape, and the highlight of the menubar</h1>
-<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/28">#28 on GitHub</a> · +563 −76 · on #27</p>
+<li><a class="pill done" href="../steps/pr24.html" title="Clean scroll at scale">#24</a></li>
+<li><a class="pill done" href="../steps/pr25.html" title="Modern classic widgets">#25</a></li>
+<li><a class="pill done" href="../steps/pr26.html" title="Start without the speech library">#26</a></li>
+<li><a class="pill done" href="../steps/pr27.html" title="Segmented buttons">#27</a></li>
+<li><a class="pill now" href="../steps/pr28.html" aria-current="page" title="Menu keys">#28</a></li>
+<li><a class="pill todo" href="../steps/pr29.html" title="Menu bar look">#29</a></li>
+<li><a class="pill todo" href="../steps/pr30.html" title="Whole text at scale">#30</a></li>
+<li><a class="pill todo" href="../steps/pr31.html" title="Readable menu entries">#31</a></li>
+<li><a class="pill todo" href="../steps/pr32.html" title="Font size and cursors">#32</a></li>
+</ol></nav>
+<p class="eyebrow">Card 21 of 25 in the line</p>
+<h1>#28: Wayland: fix Alt mnemonics, Escape, and the highlight of the menubar</h1>
+<p class="meta"><a href="https://github.com/beetlebugorg/tk/pull/28">#28 on GitHub</a> · +563 −76 lines · It needs <a href="pr27.html">#27</a>.</p>
+<p class="tipline"><span class="badge b-wait">Waits for a TIP</span> <span class="badgewhy">It needs #22, and #22 waits for a TIP. So this PR waits too.</span></p>
 <p class="tag">Accessibility: Keyboard menus</p>
-<aside class="try" aria-labelledby="try28"><h2 id="try28">Try this step</h2>
-<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr28">Test build uber-step-pr28</a> for Linux x86_64 and arm64, macOS arm64, and Windows x86_64. <a href="../testing.html">How to test a step</a>.</p>
-<p>Menu demo: Alt and a letter post a menu; Escape closes one level.</p>
-<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/28">the conversation of #28</a>.</p></aside>
+<h2>What changes for a user</h2>
+<p class="user">Alt and a letter open a menu, F10 goes to the menu bar, and Escape closes one level.</p>
+<h2>Pictures: menubar keys, before and after</h2>
+<figure class="ba">
+<figcaption>Top: after Alt+I. Bottom: after Escape once in a submenu. Dark scheme, GL device.</figcaption>
+<div class="bacol"><p class="balbl">Before</p>
+<img src="../img/pr28b-before.png" width="900" height="1164" alt="Before: The menu demo: Alt+I, F10 twice, Escape three times, and Escape in a submenu, before and after" loading="lazy"></div>
+<div class="bacol"><p class="balbl">After <span class="muted">· marked: Alt+I posts Icons; Escape closes one level</span></p>
+<div class="hlwrap"><img src="../img/pr28b-after.png" width="1120" height="1164" alt="After: The menu demo: Alt+I, F10 twice, Escape three times, and Escape in a submenu, before and after. Marked: Alt+I posts Icons; Escape closes one level." loading="lazy"><span class="hl r" style="--d:0;left:42.50%;top:0.34%;width:56.07%;height:42.61%"><span class="hlt">Alt+I posts Icons</span></span><span class="hl b" style="--d:1;left:21.79%;top:52.92%;width:56.07%;height:46.74%"><span class="hlt">Escape closes one level</span></span></div></div>
+<div class="zoom"><p class="balbl">Zoom ×3: Alt+I posts Icons</p>
+<img src="../img/pr28b-zoom.png" width="270" height="96" alt="After, 3 times larger: Alt+I posts Icons" loading="lazy"></div>
+</figure>
+<section class="try" aria-labelledby="try28"><h2 id="try28">Test build</h2>
+<p><a href="https://github.com/beetlebugorg/tk/releases/tag/uber-step-pr28">Download the test build of this step</a>. It has this PR and every PR before it in the line. It runs on Linux, macOS, and Windows. <a href="../testing.html">How to use a test build</a>.</p>
+<p>What to try: Menu demo: Alt and a letter post a menu; Escape closes one level.</p>
+<p>Tell us what you see in <a href="https://github.com/beetlebugorg/tk/pull/28">the conversation of #28</a>.</p></section>
+<details class="rev"><summary>Details for reviewers</summary>
 <div class="cols"><div class="colmain">
-<h2>Why</h2>
+<h3>Why</h3>
 <p>The QA sweep found four menubar key items. This PR makes the menubar work from the keyboard as users expect.</p>
-<h2>What it adds</h2>
+<h3>What the PR does</h3>
 <ul><li>Alt and a letter post the menu of that entry through <span class="mono">::tk::wayland::menubarkey</span>, as F10 does.</li><li>Escape closes one level; a submenu goes back to its parent.</li><li>The menubar highlight clears when the last menu closes.</li><li>A menubar set before the map waits up to 5 s with a timer.</li></ul>
-<h2>Tests</h2>
+<h3>Tests</h3>
 <p>New <span class="mono">waylandPopup-3.1</span> sends Alt+E, Escape, F10, arrows, and Escape keys through the Wayland key path and checks the active entry after each one. Classic: 9024 passed.</p>
-</div><div class="colside"><h2>Where it sits</h2><div class="loc" role="group" aria-label="Layers that this step changes">
+</div><div class="colside"><h3>Code layers that change</h3><div class="loc" role="group" aria-label="Layers that this step changes">
 <ul class="lr"><li class="ly on">Tk core <span class="vh">(changed)</span></li><li class="ly">Theme</li></ul>
 <ul class="lr"><li class="ly on">Xlib &amp; widgets <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly on">Window &amp; events <span class="vh">(changed)</span></li></ul>
 <ul class="lr"><li class="ly">Renderer interface</li></ul>
 <ul class="lr"><li class="ly">GL device</li><li class="ly">CPU device</li></ul>
 <ul class="lr"><li class="ly ext">Compositor</li></ul><hr class="lysep">
-<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h2>Files by layer</h2><h3 class="fg">Tk core <span class="muted">+5 −0</span></h3><ul class="files">
+<ul class="lr"><li class="ly on">Build &amp; tests <span class="vh">(changed)</span></li></ul></div><h3>Files by layer</h3><h3 class="fg">Tk core <span class="muted">+5 −0</span></h3><ul class="files">
 <li><a href="https://github.com/beetlebugorg/tk/pull/28/files"><code>library/menu.tcl</code></a> <span class="num">+5 −0</span></li>
 </ul>
 <h3 class="fg">Xlib &amp; widgets <span class="muted">+277 −69</span></h3><ul class="files">
@@ -98,32 +98,22 @@
 <li><a href="https://github.com/beetlebugorg/tk/pull/28/files"><code>tests/waylandPopup.test</code></a> <span class="num">+185 −7</span></li>
 <li><a href="https://github.com/beetlebugorg/tk/pull/28/files"><code>generic/tkTest.c</code></a> <span class="num">+52 −0</span></li>
 </ul></div></div>
-<h2>Fixes after the review</h2>
-<p>These fixes are squashed into the commits of this PR. The stack is rebased on the current main.</p>
+<h3>Fixes after the review</h3>
+<p>These fixes are part of this PR now.</p>
 <ul>
 <li>The menubar setup no longer uses a global timer. It is an idle call that the map of the toplevel starts. This fixes a use-after-free (ASan A7).</li>
 <li>A StructureNotify handler on the toplevel cancels the setup and forgets the menubar at its destroy. This fixes the use-after-free in TkWmDeadWindow (ASan A3, A4).</li>
-<li>TkpDestroyMenu removes a dying menu from the menu stack. This fixes the NULL dereference after the destroy of a toplevel with a posted menubar (ASan A8).</li>
+<li>TkpDestroyMenu removes a dying menu from the list of posted menus. This fixes the NULL dereference after the destroy of a toplevel with a posted menubar (ASan A8).</li>
 <li>TkWaylandPostVirtualEvent uses a union of XEvent and XVirtualEvent (ASan A6).</li>
 <li>The key test hook is now the command testwaylandkey in generic/tkTest.c. TK_WAYLAND_TEST is gone.</li>
 <li>New tests: waylandPopup-3.2 (destroy of one toplevel with a menubar), 3.3 (Escape after the destroy of a toplevel with a posted menubar), 3.4 (a menubar is replaced and removed), and 5.1 (a cascade is posted again and destroyed, and a menu stays posted at exit).</li>
 </ul>
-<p>At the top of the stack (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
-<h2>Menubar keys, before and after</h2>
-<figure class="ba">
-<figcaption>Top: after Alt+I. Bottom: after Escape once in a submenu. Dark scheme, GL device.</figcaption>
-<div class="bacol"><p class="balbl">Before</p>
-<img src="../img/pr28b-before.png" width="900" height="1164" alt="Before: The menu demo: Alt+I, F10 twice, Escape three times, and Escape in a submenu, before and after" loading="lazy"></div>
-<div class="bacol"><p class="balbl">After <span class="muted">· marked: Alt+I posts Icons; Escape closes one level</span></p>
-<div class="hlwrap"><img src="../img/pr28b-after.png" width="1120" height="1164" alt="After: The menu demo: Alt+I, F10 twice, Escape three times, and Escape in a submenu, before and after. Marked: Alt+I posts Icons; Escape closes one level." loading="lazy"><span class="hl" style="--d:0;left:42.50%;top:0.34%;width:56.07%;height:42.61%"><span class="hlt">Alt+I posts Icons</span></span><span class="hl b" style="--d:1;left:21.79%;top:52.92%;width:56.07%;height:46.74%"><span class="hlt">Escape closes one level</span></span></div></div>
-<div class="zoom"><p class="balbl">Zoom ×3: Alt+I posts Icons</p>
-<img src="../img/pr28b-zoom.png" width="270" height="96" alt="After, 3 times larger: Alt+I posts Icons" loading="lazy"></div>
-</figure>
-<h2>Details</h2><p>Before, ::tk::TraverseToMenu left Alt+letter to a native menubar, and the menubar setup waited with idle callbacks, which one update can run before the compositor maps the window. The expected sequence of the test is: Edit - File Edit - File File File File -. The test command is testwaylandkey in tktest. The review found two items in this PR: one timer token is shared by all toplevels, and a destroyed toplevel can leave a menu stack entry; both have fixes in progress.</p><p>Picture: branch shots/wayland-look, menus/menu-keys-before-after.png, test windows only. menu.tcl calls menubarkey from ::tk::TraverseToMenu on Wayland. testkey sends a key through the same path as the keys of the compositor: F10, Alt, and the keys of an open menu.</p>
-<nav class="prevnext" aria-label="Steps"><a rel="prev" href="pr27.html">← #27 Segments, canvas text</a><a rel="next" href="pr29.html">#29 Menubar look →</a></nav>
+<p>With all PRs up to (<a href="pr31.html">#31</a>), the suites (headless weston, CPU device, -singleproc 1) have the same failures as before: classic 10014 / 9031 / 942 / 41, ttk 2066 / 2004 / 30 / 32. <a href="pr32.html">#32</a> removes the failures that come from the DPI of the headless output.</p>
+<h3>More detail</h3><p>Before, ::tk::TraverseToMenu left Alt+letter to a native menubar, and the menubar setup waited with idle callbacks, which one update can run before the compositor maps the window. The expected sequence of the test is: Edit - File Edit - File File File File -. The test command is testwaylandkey in tktest. The review found two items in this PR: one timer token is shared by all toplevels, and a destroyed toplevel can leave a entry in the list of posted menus; both are fixed now (see the fixes after the review).</p><p>png, test windows only. menu.tcl calls menubarkey from ::tk::TraverseToMenu on Wayland. testkey sends a key through the same path as the keys of the compositor: F10, Alt, and the keys of an open menu.</p></details>
+<nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr27.html">← Previous: #27 Segmented buttons</a><a rel="next" href="pr29.html">Next: #29 Menu bar look →</a></nav>
 </main>
 <footer class="foot">
-<p>The Wayland stack of the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step links to its pull request and its test build.</p>
+<p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each card links to its pull request and its test build.</p>
 </footer>
 </body>
 </html>
