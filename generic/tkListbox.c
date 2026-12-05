@@ -3582,7 +3582,7 @@ MigrateHashEntries(
     Tcl_HashEntry *entry;
     void *clientData;
 
-    if (offset == 0) {
+    if (offset == 0 || table->numEntries == 0) {
 	return;
     }
 
