@@ -9,17 +9,57 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
-<script>(function(){var d=document.documentElement;d.classList.add('js');try{var t=localStorage.getItem('tk-theme');if(t==='light'||t==='dark')d.setAttribute('data-theme',t)}catch(e){}})()</script>
+<script>try{var t=localStorage.getItem("beetlebug-theme");if(t=="light"||t=="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+<script>document.documentElement.classList.add('js')</script>
+<link rel="stylesheet" href="../kit/bb.css">
 <link rel="stylesheet" href="../site.css">
+<script src="../kit/bb.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
-<header class="top">
-<p class="brand"><a href="../index.html">Tk on Wayland</a></p>
-<nav aria-label="Site" id="sitenav"><ul><li><a href="../index.html">Step by step</a></li><li><a href="../about.html">Start here</a></li><li><a href="../about.html#fit">How the PRs fit</a></li><li><a href="../about.html#features">Features</a></li><li><a href="../about.html#accessibility">Accessibility</a></li><li><a href="../architecture.html">How it works</a></li><li><a href="../testing.html">How to test</a></li><li><a href="../review.html">Review results</a></li><li><a href="../palette.html">Colors</a></li><li><a href="../thirdparty.html">Third-party widgets</a></li><li><a href="../speed.html">Speed PRs</a></li><li><a href="../patches/index.html">Patches</a></li><li><a href="../about.html#words">Words</a></li></ul></nav>
-<button type="button" class="menubtn" aria-expanded="false" aria-controls="sitenav">Menu</button>
-<button type="button" class="themebtn" aria-label="Theme: Auto" title="Theme: Auto. Click to change."><svg class="i-auto" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><svg class="i-light" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg><svg class="i-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg></button>
-</header>
+<header class="bb-top"><div class="bb-wrap">
+  <details class="bb-switch">
+    <summary aria-label="beetlebug projects"><svg width="18" height="18" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 6.5 8.5 3.5M21 6.5l2.5-3"/><circle cx="16" cy="9" r="4"/><path d="M16 13c-5.5 0-8.5 4-8.5 8.5S11 29 16 29s8.5-3 8.5-7.5S21.5 13 16 13Z"/><path d="M16 13v16"/><path d="M7.5 18 4 16.5M7.6 23.5 4 25M24.5 18l3.5-1.5M24.4 23.5 28 25"/></svg><span>beetlebug</span><span class="bb-caret">▾</span></summary>
+    <div class="bb-menu" role="menu">
+      <a class="bb-home" href="https://beetlebug.org/"><span class="bb-glyph"><svg width="16" height="16" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 6.5 8.5 3.5M21 6.5l2.5-3"/><circle cx="16" cy="9" r="4"/><path d="M16 13c-5.5 0-8.5 4-8.5 8.5S11 29 16 29s8.5-3 8.5-7.5S21.5 13 16 13Z"/><path d="M16 13v16"/><path d="M7.5 18 4 16.5M7.6 23.5 4 25M24.5 18l3.5-1.5M24.4 23.5 28 25"/></svg></span><span class="bb-name">beetlebug.org</span><small>All projects and builds</small></a>
+      <p>Toolkit</p>
+      <a href="https://beetlebug.org/ztcl/"><span class="bb-glyph">tcl</span><span class="bb-name">ztcl</span><small>Tcl in Zig</small></a>
+      <a href="https://beetlebug.org/ztk/"><span class="bb-glyph">tk</span><span class="bb-name">ztk</span><small>Tk in Zig</small></a>
+      <a href="https://beetlebug.org/flight-manual/"><span class="bb-glyph">fm</span><span class="bb-name">Flight Manual</span><small>Docs sites in ztcl</small></a>
+      <a href="https://beetlebug.org/hangar-floor/"><span class="bb-glyph">hf</span><span class="bb-name">Hangar Floor</span><small>Projects run by AI</small></a>
+      <a href="https://beetlebug.org/jcode/"><span class="bb-glyph">jc</span><span class="bb-name">jcode</span><small>Coding agents in a sandbox</small></a>
+      <a href="https://beetlebug.org/tk/" aria-current="page"><span class="bb-glyph">wl</span><span class="bb-name">Tk on Wayland</span><small>Tk, step by step</small></a>
+      <p>Apps and games</p>
+      <a href="https://beetlebug.org/lamplighter/"><span class="bb-glyph">ll</span><span class="bb-name">Lamplighter</span><small>A platform game in ztk</small></a>
+      <a href="https://beetlebug.org/dark-alley/"><span class="bb-glyph">da</span><span class="bb-name">Dark Alley</span><small>A system monitor in ztk</small></a>
+      <a href="https://beetlebug.org/ztk-outliner/"><span class="bb-glyph">ol</span><span class="bb-name">Outliner</span><small>Notes in plain files</small></a>
+      <p>Desktop</p>
+      <a href="https://beetlebug.org/boxedin/"><span class="bb-glyph">bx</span><span class="bb-name">BoxedIn</span><small>Tiling for macOS</small></a>
+      <p>Printing</p>
+      <a href="https://zslice.beetlebug.org/docs.html"><span class="bb-glyph">zs</span><span class="bb-name">zslice</span><small>FDM slicer in Zig</small></a>
+      <a href="https://beetlebug.org/printdeck/"><span class="bb-glyph">pd</span><span class="bb-name">printdeck</span><small>Klipper touch deck</small></a>
+      <a href="https://printdeck.beetlebug.org/"><span class="bb-glyph">pc</span><span class="bb-name">printdeck cloud</span><small>Prints from anywhere</small></a>
+      <a href="https://beetlebug.org/tolerance/"><span class="bb-glyph">tl</span><span class="bb-name">tolerance</span><small>Prints that fit</small></a>
+      <a href="https://beetlebug.org/espresso-cup-holder/"><span class="bb-glyph">ec</span><span class="bb-name">Espresso cup holder</span><small>A stand for a glass cup</small></a>
+      <p>Hardware</p>
+      <a href="https://beetlebug.org/bittlex/"><span class="bb-glyph">bt</span><span class="bb-name">Bittle X pod</span><small>Parts for the robot dog</small></a>
+      <a href="https://beetlebug.org/mini/"><span class="bb-glyph">bm</span><span class="bb-name">Bluespeaker Mini</span><small>A printed desk speaker</small></a>
+      <p>Marine</p>
+      <a href="https://beetlebug.org/lookout-marine/"><span class="bb-glyph">lm</span><span class="bb-name">lookout marine</span><small>ENC chartplotter</small></a>
+      <a href="https://beetlebug.org/chartplotter/"><span class="bb-glyph">cp</span><span class="bb-name">chartplotter</span><small>Chart plotter in Go</small></a>
+      <a href="https://beetlebug.org/tile57/"><span class="bb-glyph">57</span><span class="bb-name">tile57</span><small>Chart engine</small></a>
+      <a href="https://beetlebug.org/tile57-opencpn-plugin/"><span class="bb-glyph">oc</span><span class="bb-name">tile57 for OpenCPN</span><small>OpenCPN plugin</small></a>
+      <p>Images and services</p>
+      <a href="https://beetlebug.org/go-dims/"><span class="bb-glyph">gd</span><span class="bb-name">go-dims</span><small>Image server in Go</small></a>
+      <a href="https://beetlebug.org/mod_dims/"><span class="bb-glyph">md</span><span class="bb-name">mod_dims</span><small>Image module for Apache</small></a>
+      <a href="https://beetlebug.org/tekmetric-mcp/"><span class="bb-glyph">tm</span><span class="bb-name">Tekmetric MCP</span><small>Shop data in plain words</small></a>
+      <a href="https://beetlebug.org/zinkywhat/"><span class="bb-glyph">zw</span><span class="bb-name">zinkywhat</span><small>Inky wHAT driver</small></a>
+    </div>
+  </details>
+  <span class="bb-sep">/</span>
+  <a class="bb-logo" href="../index.html"><span class="bb-glyph">wl</span>Tk on Wayland</a>
+  <nav class="bb-links" aria-label="Site"><a class="bb-keep" href="../index.html">Step by step</a><a href="../about.html">Start here</a><a href="../architecture.html">How it works</a><a href="../testing.html">How to test</a><a href="../patches/index.html">Patches</a><button class="bb-theme" type="button"></button></nav>
+</div></header>
 <main id="main">
 <nav class="prevnext" aria-label="Previous and next PR"><a rel="prev" href="pr33.html">← Previous: #33 Transient windows</a><a href="../review.html">Next: review results →</a></nav>
 <nav class="crumbs" aria-label="Back"><a href="../about.html#features">← Features</a> <a href="../about.html#fit">↑ How the PRs fit</a></nav>
@@ -142,10 +182,5 @@ up, then frame:
 <p>Pull requests that make Tk work well on Wayland, in the Tk fork <a href="https://github.com/beetlebugorg/tk">beetlebugorg/tk</a>. Each step has a test build.</p>
 <p class="lic">Text <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="license">CC BY-NC-SA 4.0</a> · Patches under <a href="https://github.com/tcltk/tk/blob/main/license.terms">the Tk license</a></p>
 </footer>
-<script>(function(){var d=document.documentElement,t='auto',b=document.querySelector('.themebtn'),m=document.querySelector('.menubtn'),N={auto:'Auto',light:'Light',dark:'Dark'};
-try{t=localStorage.getItem('tk-theme')||'auto'}catch(e){}
-function set(v){t=v;if(v==='auto')d.removeAttribute('data-theme');else d.setAttribute('data-theme',v);b.dataset.t=v;b.setAttribute('aria-label','Theme: '+N[v]);b.title='Theme: '+N[v]+'. Click to change.';}
-set(t);b.addEventListener('click',function(){var v={auto:'light',light:'dark',dark:'auto'}[t];set(v);try{localStorage.setItem('tk-theme',v)}catch(e){}});
-m.addEventListener('click',function(){var o=m.getAttribute('aria-expanded')!=='true';m.setAttribute('aria-expanded',o);d.classList.toggle('navopen',o)});})()</script>
 </body>
 </html>

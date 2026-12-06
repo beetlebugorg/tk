@@ -11,7 +11,7 @@
   var sp = d.getElementById('sideprev'), sn = d.getElementById('sidenext');
   var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   var base = d.title;
-  var hdr = d.querySelector('.top');
+  var hdr = d.querySelector('.bb-top');
   function sizeHdr() { d.documentElement.style.setProperty('--hdr', hdr.offsetHeight + 'px'); }
   sizeHdr(); addEventListener('resize', sizeHdr);
   if (window.ResizeObserver) new ResizeObserver(sizeHdr).observe(hdr);
